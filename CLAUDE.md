@@ -61,7 +61,7 @@ Running the app:
 6. Rejections keep the previous value. `POST /api/reset` clears the baseline, e.g. after long downtime.
 
 **Config:**
-- All config reads and writes go through `config_utils.py`, which uses ruamel.yaml so comments survive. Routes change the config through `config_changes.py`, which saves and applies one change after the other. `load_runtime_config()` is the only loader for the running service: it resolves `${MQTT_...}` in `mqtt.username` and `mqtt.password`, so never save or return its result. New config fields must be added to its validation schema.
+- All config reads and writes go through `config_utils.py`, which uses ruamel.yaml so comments survive. New config fields must be added to its validation schema.
 - The repo-root `config.yaml` is the shipped default. The Dockerfile copies it to `/config_default`, and `docker-entrypoint.sh` copies it to `/config` on first run.
 - The entrypoint also:
   - remaps the user to `PUID`/`PGID`;

@@ -40,6 +40,8 @@ A target that is empty or starts with NUL is an interrupted write: the next read
 
 A process-wide lock covers load, change and save. All routes use `update_config`, or `rewrite_config` if they build a new document from the stored one. `config_changes.change_config` runs this in a worker thread and then applies the result to the running service. A second, asynchronous lock around both steps keeps the reloads in the order of the saves. A save that has started is finished and applied even if its request is cancelled.
 
+`reload_config` is the only way a saved config gets into the service, also for regions and model activation, so that every part sees it. It reconnects MQTT, loads the models and restarts the cyclic wait only if their own settings changed. The switch for Home Assistant publishing is not stored in the file; it stays as it is unless `homeassistant.enabled` changed. Activating the active model again still loads it, because its files can be new.
+
 Secrets are restored and checked inside the lock. The camera address check needs a name lookup, so it runs before; inside the lock the save is refused if the address to be written is not the checked one.
 
 The YAML editor receives a version of the file and sends it back. Another version is answered with 409, and the editor keeps its text. The version is an HMAC over content and modification time with a random key of the process. A plain hash would let a client guess a short password offline, because it knows the rest of the file. Without the modification time, saving guesses and comparing versions would do the same online. After a restart of the service an open editor has to reload. A save without a version is accepted, for scripts.
