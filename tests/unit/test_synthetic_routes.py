@@ -2,15 +2,21 @@
 
 from unittest.mock import MagicMock
 
+import pytest
+
+import watermeter.routes.synthetic as synthetic_module
+
 
 class TestSyntheticRoutes:
     """Tests for /api/synthetic/* endpoints."""
 
-    def _reset_status(self):
-        """Reset module-level generation status between tests."""
-        import watermeter.routes.synthetic as synthetic_module
+    @pytest.fixture(autouse=True)
+    def isolated_generation(self, monkeypatch):
+        """Own status for every test, and no real generation.
 
-        synthetic_module._generation_status.update(
+        A generation thread outlives the test that started it and resets ``running`` in a later one.
+        """
+        status = synthetic_module._GenerationStatus(
             {
                 "running": False,
                 "job_id": None,
@@ -20,11 +26,10 @@ class TestSyntheticRoutes:
                 "type": None,
             }
         )
+        monkeypatch.setattr(synthetic_module, "_generation_status", status)
+        monkeypatch.setattr(synthetic_module, "_run_generation", lambda config, job_id: None)
 
     def test_generate_endpoint_exists(self, test_client, monkeypatch):
-        self._reset_status()
-        import watermeter.routes.synthetic as synthetic_module
-
         mock_tm = MagicMock()
         mock_tm.active_training_job = None
         monkeypatch.setattr(synthetic_module, "get_training_manager", lambda: mock_tm)
@@ -37,12 +42,9 @@ class TestSyntheticRoutes:
                 "seed": 42,
             },
         )
-        assert response.status_code in (200, 409)
+        assert response.status_code == 200
 
     def test_generate_returns_job_id(self, test_client, monkeypatch):
-        self._reset_status()
-        import watermeter.routes.synthetic as synthetic_module
-
         mock_tm = MagicMock()
         mock_tm.active_training_job = None
         monkeypatch.setattr(synthetic_module, "get_training_manager", lambda: mock_tm)
@@ -55,13 +57,12 @@ class TestSyntheticRoutes:
                 "seed": 42,
             },
         )
+        assert response.status_code == 200
         data = response.json()
-        if response.status_code == 200:
-            assert "job_id" in data
-            assert data["success"] is True
+        assert "job_id" in data
+        assert data["success"] is True
 
     def test_generate_invalid_type(self, test_client):
-        self._reset_status()
         response = test_client.post(
             "/api/synthetic/generate",
             json={
@@ -73,12 +74,10 @@ class TestSyntheticRoutes:
         assert response.status_code == 422
 
     def test_status_endpoint_exists(self, test_client):
-        self._reset_status()
         response = test_client.get("/api/synthetic/status")
         assert response.status_code == 200
 
     def test_status_returns_fields(self, test_client):
-        self._reset_status()
         response = test_client.get("/api/synthetic/status")
         data = response.json()
         assert "running" in data
@@ -87,9 +86,6 @@ class TestSyntheticRoutes:
         assert "message" in data
 
     def test_delete_endpoint_exists(self, test_client, monkeypatch):
-        self._reset_status()
-        import watermeter.routes.synthetic as synthetic_module
-
         mock_gen = MagicMock()
         mock_gen.delete_synthetic.return_value = 0
         monkeypatch.setattr(synthetic_module, "SyntheticGenerator", lambda base_dir: mock_gen)
@@ -98,9 +94,6 @@ class TestSyntheticRoutes:
         assert response.status_code == 200
 
     def test_delete_returns_count(self, test_client, monkeypatch):
-        self._reset_status()
-        import watermeter.routes.synthetic as synthetic_module
-
         mock_gen = MagicMock()
         mock_gen.delete_synthetic.return_value = 42
         monkeypatch.setattr(synthetic_module, "SyntheticGenerator", lambda base_dir: mock_gen)
@@ -111,14 +104,11 @@ class TestSyntheticRoutes:
         assert data["deleted"] == 42
 
     def test_delete_invalid_type(self, test_client):
-        self._reset_status()
         response = test_client.delete("/api/synthetic/invalid")
         assert response.status_code == 400
 
     def test_generate_conflict_when_running(self, test_client, monkeypatch):
         """POST /generate returns 409 when generation is already running."""
-        import watermeter.routes.synthetic as synthetic_module
-
         synthetic_module._generation_status["running"] = True
 
         response = test_client.post(
@@ -130,13 +120,9 @@ class TestSyntheticRoutes:
             },
         )
         assert response.status_code == 409
-        self._reset_status()
 
     def test_generate_conflict_when_training(self, test_client, monkeypatch):
         """POST /generate returns 409 when training is active."""
-        self._reset_status()
-        import watermeter.routes.synthetic as synthetic_module
-
         mock_job = MagicMock()
         mock_job.status.value = "running"
         mock_tm = MagicMock()
@@ -155,11 +141,7 @@ class TestSyntheticRoutes:
 
     def test_delete_conflict_when_running(self, test_client, monkeypatch):
         """DELETE returns 409 when generation is running."""
-        import watermeter.routes.synthetic as synthetic_module
-
         synthetic_module._generation_status["running"] = True
 
         response = test_client.delete("/api/synthetic/digits")
         assert response.status_code == 409
-        self._reset_status()
-
