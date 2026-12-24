@@ -7,10 +7,10 @@
 
 ## 2. Switch
 
-- [ ] 2.1 Change the base image, package installation and user creation (D1, D4); verify the image builds and reports OpenVINO 2026.5.1 and Python 3.12
-- [ ] 2.2 Add the CPU check to the entrypoint (D3); verify with a faked `cpuinfo` that it stops with the message, and that a normal start is unaffected
+- [x] 2.1 Change the base image, package installation and user creation (D1, D4); verify the image builds and reports OpenVINO 2026.5.1 and Python 3.12
+- [x] 2.2 Add the CPU check to the entrypoint (D3); verify with a faked `cpuinfo` that it stops with the message, and that a normal start is unaffected
 - [ ] 2.3 Set the same version range in `requirements.txt` and both `ci.yml` files; verify unit and regression tests pass locally and in CI
-- [ ] 2.4 Verify file ownership with default and custom `PUID`/`PGID` on existing directories
+- [x] 2.4 Verify file ownership with default and custom `PUID`/`PGID` on existing directories
 
 ## 3. Compare
 

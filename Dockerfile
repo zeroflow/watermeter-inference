@@ -1,4 +1,4 @@
-FROM openvino/ubuntu22_runtime:2025.0.0
+FROM openvino/ubuntu24_runtime:2026.5.1
 USER root
 
 # Install system dependencies
@@ -12,18 +12,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxcb-xfixes0 \
     && rm -rf /var/lib/apt/lists/*
 
-# Install PyTorch CPU-only FIRST (before timm/other deps that depend on torch)
-RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu
+# Python and pip are those of the virtual environment /opt/venv, which the base image puts first in PATH.
+# Install PyTorch CPU-only FIRST (before timm/other deps that depend on torch).
+# Below 2.16: that version removed torch.jit.trace, which the model export after a training needs.
+RUN pip install --no-cache-dir "torch>=2.1.0,<2.16.0" torchvision --index-url https://download.pytorch.org/whl/cpu
 
 # Install remaining Python dependencies (timm will reuse the CPU-only torch)
 COPY requirements-docker.txt /tmp/requirements-docker.txt
 RUN pip install --no-cache-dir -r /tmp/requirements-docker.txt && rm /tmp/requirements-docker.txt
 
 # Create non-root user (UID 1000 to match typical host user for volume mounts).
-# Base image ships an 'openvino' user/group at UID/GID 1000 — remove it first.
-RUN userdel openvino 2>/dev/null; groupdel openvino 2>/dev/null; \
-    groupadd -g 1000 watermeter && \
-    useradd -u 1000 -g watermeter -d /app -s /sbin/nologin watermeter
+# Remove all regular users and groups of the base image first, whatever their names are: one of them holds
+# id 1000, and any other would block a PUID/PGID with its id. The build fails if 1000:1000 is not free.
+RUN set -e; \
+    for name in $(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' /etc/passwd); do userdel "$name"; done; \
+    for name in $(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' /etc/group); do groupdel "$name"; done; \
+    groupadd -g 1000 watermeter; \
+    useradd -u 1000 -g watermeter -d /app -s /sbin/nologin watermeter; \
+    test "$(id -u watermeter):$(id -g watermeter)" = "1000:1000"
 
 # Set up directory structure (owned by watermeter user)
 WORKDIR /app
@@ -49,8 +55,8 @@ COPY pretrained/arrows/ /app/arrows/selected/
 COPY config.yaml /config_default/config.yaml
 
 # Copy and configure entrypoint
-COPY docker-entrypoint.sh /docker-entrypoint.sh
-RUN chmod +x /docker-entrypoint.sh
+COPY docker-entrypoint.sh docker-check-cpu.sh /
+RUN chmod +x /docker-entrypoint.sh /docker-check-cpu.sh
 
 # Fix ownership of copied files
 RUN chown -R watermeter:watermeter /app /config_default

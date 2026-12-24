@@ -38,10 +38,10 @@ jobs:
         run: |
           pip install --upgrade pip
           # CPU-only torch first, same as the Dockerfile
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch>=2.1.0,<2.16.0" torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements-docker.txt -r requirements-dev.txt
           # openvino comes from the base image in Docker; install it explicitly here
-          pip install "openvino>=2025.0.0,<2026.0.0"
+          pip install "openvino>=2026.5.1,<2026.6.0"
           pip install pytest-cov
 
       # pytest-randomly shuffles the order; the seed is in the log header (repeat with --randomly-seed)
