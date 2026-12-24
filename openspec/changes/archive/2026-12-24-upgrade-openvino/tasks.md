@@ -9,7 +9,7 @@
 
 - [x] 2.1 Change the base image, package installation and user creation (D1, D4); verify the image builds and reports OpenVINO 2026.5.1 and Python 3.12
 - [x] 2.2 Add the CPU check to the entrypoint (D3); verify with a faked `cpuinfo` that it stops with the message, and that a normal start is unaffected
-- [ ] 2.3 Set the same version range in `requirements.txt` and both `ci.yml` files; verify unit and regression tests pass locally and in CI
+- [x] 2.3 Set the same version range in `requirements.txt` and both `ci.yml` files; verify unit and regression tests pass locally and in CI
 - [x] 2.4 Verify file ownership with default and custom `PUID`/`PGID` on existing directories
 
 ## 3. Compare
@@ -21,4 +21,4 @@
 ## 4. Docs
 
 - [x] 4.1 Add the CPU requirement (AVX2, no image for older CPUs) and the upgrade note to `README.md` and `DOCKER.md` (part of BL-50); verify the documented commands
-- [ ] 4.2 Update the debug instance after telling the maintainer; verify the first readings are accepted and match the previous value
+- [x] 4.2 Update the debug instance after telling the maintainer; verify the first readings are accepted and match the previous value
