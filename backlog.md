@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-94
+Next ID: BL-95
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -311,3 +311,4 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 - **BL-93** `done` — **Changes of the trigger settings apply late**: a new `trigger.cyclic_interval` applies only after the current wait, and switching `trigger.mode` from `mqtt` to `cyclic` starts no cyclic readings until the container restarts, although saving says "applied". Restart the cyclic loop on reload. Fits `stabilize-service-runtime`.
   - Done there: the loop is started, stopped or restarted on reload, and the subscription to the trigger topic follows the mode
   - **Ref**: `scheduling.py`, `reload_config` in `watermeter_service.py`, `app.py` (the only caller of `start_cyclic_loop`)
+- **BL-94** `idea` — **No INFO messages in `docker logs` without a log file**: with `logging.file: null` the app's INFO messages reach neither a file nor stdout.
