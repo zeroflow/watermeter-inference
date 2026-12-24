@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-96
+Next ID: BL-97
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -313,3 +313,4 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `scheduling.py`, `reload_config` in `watermeter_service.py`, `app.py` (the only caller of `start_cyclic_loop`)
 - **BL-94** `idea` — **No INFO messages in `docker logs` without a log file**: with `logging.file: null` the app's INFO messages reach neither a file nor stdout.
 - **BL-95** `idea` — **Some settings still need a restart**: `alignment.marker_confidence_threshold`, `inference.data_collection`, `logging` and `persistence` are read only at the start, although saving says "applied" (found by reading the code).
+- **BL-96** `idea` — **ZIP upload can fill the disk and delay readings**: there is no limit on the unpacked size, and the upload is read into memory (up to 200 MB) and unpacked on the event loop. Limit the unpacked size and move the work into a thread; the prune preview, its confirmation and the deduplication run on the event loop too.
