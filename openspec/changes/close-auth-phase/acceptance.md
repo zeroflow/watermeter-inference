@@ -20,3 +20,9 @@ real containers.
 
 The benchmark accuracy gate (90 %) applies only to trained models. The model shipped with the image is a bootstrap model
 documented with about 30 % accuracy, so a self-started test container can never reach it.
+
+## Debug instance (task 5.3)
+
+Rebuilt on 2026-12-24 with the maintainer's approval; about 8 seconds without a service. `/health` answers, MQTT is
+connected and automatic readings are accepted again. The old baseline was corrected by hand in the web UI after two
+rejected readings, so the automatic forward re-anchor was **not** exercised on this instance.
