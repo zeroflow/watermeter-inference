@@ -34,7 +34,7 @@ def save(test_client, mock_service, tmp_path):
         before = path.read_text()
         mock_service.reload_config.reset_mock()
         if route == "form":
-            mqtt = {"broker": broker, "port": port, "username": username}
+            mqtt = {"broker": "" if broker == '""' else broker, "port": port, "username": username}
             mqtt.update({} if password is None else {"password": password})
             response = test_client.post("/api/mqtt/config", json={"mqtt": mqtt})
         else:
@@ -209,7 +209,8 @@ class TestVariableNames:
     @both_routes
     @pytest.mark.parametrize("field", ["username", "password"])
     def test_mqtt_names(self, save, route, field):
-        assert save(route, config(), **{field: "${MQTT_ANY}"}).status_code == 200
+        """On the first setup."""
+        assert save(route, config("''", broker="192.168.x.x"), **{field: "${MQTT_ANY}"}).status_code == 200
 
     @pytest.mark.parametrize("password", ["${BROKER_PW}", "x${BROKER_PW}"])
     def test_hand_edited_config(self, test_client, save, password):
@@ -236,21 +237,144 @@ class TestVariableNames:
         client.connect.assert_not_called()
 
 
+FIELDS = pytest.mark.parametrize("field", ["username", "password"])
+
+
+@both_routes
+class TestReferencesAreKeptOnly:
+    """Once a broker is saved. Otherwise it could be changed first, and the reference added in a second save."""
+
+    @FIELDS
+    def test_kept(self, save, route, field):
+        stored = config(**{field: REFERENCE})
+        assert save(route, stored, port=1883, **{field: REFERENCE}).status_code == 200
+        assert yaml.safe_load(save.path.read_text())["mqtt"][field] == REFERENCE
+
+    @FIELDS
+    @pytest.mark.parametrize("old", ["typed", "''", "x${MQTT_BROKER_PW}", "${MQTT_OTHER}"])
+    def test_added_or_changed(self, save, route, field, old):
+        response = save(route, config(**{field: old}), **{field: REFERENCE})
+        assert response.status_code == 400
+        assert HINT in response.json()["message"]
+        assert not response.json().get("password_required")
+
+    def test_moved_to_the_other_field(self, save, route):
+        """The reference is stored, but not there."""
+        assert save(route, config(username=REFERENCE), username=REFERENCE, password=REFERENCE).status_code == 400
+        assert save(route, config(REFERENCE), username=REFERENCE, password=REFERENCE).status_code == 400
+
+    @FIELDS
+    def test_replaced_by_a_value(self, save, route, field):
+        assert save(route, config(**{field: REFERENCE}), **{field: "plain"}).status_code == 200
+        assert save(route, None, **{field: REFERENCE}).status_code == 400
+
+    @pytest.mark.parametrize("change", OTHER_BROKERS)
+    def test_reference_in_the_username_locks_the_broker(self, save, route, change):
+        """Whatever the password is."""
+        for password in (None, "new"):
+            response = save(route, config(username=REFERENCE), username=REFERENCE, password=password, **change)
+            assert response.status_code == 400 and HINT in response.json()["message"]
+        assert save(route, config(username=REFERENCE), username="plain", password="new", port=1884).status_code == 200
+
+    @pytest.mark.parametrize("broker", ['""', "192.168.x.x"])
+    def test_saved_broker_cannot_be_removed(self, save, route, broker):
+        """The next save would count as the first setup, with a new reference and any broker."""
+        response = save(route, config(), broker=broker, password="new")
+        assert response.status_code == 400
+        assert HINT in response.json()["message"]
+
+    @FIELDS
+    @pytest.mark.parametrize("value", [[REFERENCE], {"a": REFERENCE}, [], {}])
+    def test_values_that_are_not_text(self, save, route, field, value):
+        for stored in (config(), config(broker="192.168.x.x")):
+            response = save(route, stored, **{field: value})
+            assert response.status_code == 400
+            assert "must be text" in response.json()["message"]
+
+
+class TestOtherValues:
+    def test_binary_password(self, save):
+        """The bytes of ${MQTT_X}."""
+        response = save("editor", config(), password="!!binary JHtNUVRUX1h9")
+        assert response.status_code == 400 and "must be text" in response.json()["message"]
+
+    def test_numbers_stay_allowed(self, save):
+        assert save("editor", config("1234"), username="5678").status_code == 200
+
+    def test_two_saves_and_a_test(self, test_client, save, monkeypatch):
+        """The reported way to send an environment value to another broker."""
+        client = MagicMock()
+        monkeypatch.setattr(mqtt_module, "mqtt_client_class", MagicMock(return_value=client))
+        monkeypatch.setenv("MQTT_X", "from-the-environment")
+        assert save("form", config("'${MQTT_X}'"), broker="evil.example", password="typed").status_code == 200
+        body = {"broker": "evil.example", "port": 1883, "username": "meter", "password": "${MQTT_X}"}
+        for extra in ({"password": "${MQTT_X}"}, {"username": "${MQTT_X}"}, {"client_id": "${MQTT_X}"}):
+            test_client.post("/api/mqtt/config", json={"mqtt": extra})
+            for change in ({}, {"password": "typed", "username": "${MQTT_X}"}, {"username": ["${MQTT_X}"]}):
+                assert test_client.post("/api/mqtt/test", json={**body, **change}).status_code == 400
+        client.connect.assert_not_called()
+
+
+class TestReferencesInTheConnectionTest:
+    @pytest.fixture
+    def client(self, monkeypatch):
+        client = MagicMock()
+        monkeypatch.setattr(mqtt_module, "mqtt_client_class", MagicMock(return_value=client))
+        monkeypatch.setenv("MQTT_USER", "resolved-user")
+        monkeypatch.setenv("MQTT_BROKER_PW", "resolved-password")
+        return client
+
+    def test_each_field_is_compared_with_itself(self, test_client, save, client):
+        save.path.write_text(config(REFERENCE, username="${MQTT_USER}"))
+        good = {"broker": "broker.example", "port": 1883, "username": "${MQTT_USER}", "password": REFERENCE}
+        assert test_client.post("/api/mqtt/test", json=good).json()["success"] is True
+        client.username_pw_set.assert_called_once_with("resolved-user", "resolved-password")
+        client.reset_mock()
+        for change in (
+            {"username": REFERENCE},
+            {"password": "${MQTT_USER}"},
+            {"username": "x${MQTT_USER}"},
+            {"broker": "evil.example", "password": "typed"},
+        ):
+            response = test_client.post("/api/mqtt/test", json={**good, **change})
+            assert response.status_code == 400
+            assert HINT in response.json()["message"]
+        client.connect.assert_not_called()
+
+    def test_references_in_other_fields_do_not_count(self, test_client, save, client):
+        save.path.write_text(config().replace("mqtt:\n", f"mqtt:\n  client_id: {REFERENCE}\n"))
+        body = {"broker": "broker.example", "port": 1883, "username": "meter", "password": REFERENCE}
+        assert test_client.post("/api/mqtt/test", json=body).status_code == 400
+        client.connect.assert_not_called()
+
+    @FIELDS
+    @pytest.mark.parametrize("value", [[REFERENCE], {"a": REFERENCE}])
+    def test_values_that_are_not_text(self, test_client, save, client, field, value):
+        """Lists are resolved element by element."""
+        save.path.write_text(config(REFERENCE, username=REFERENCE))
+        body = {"broker": "broker.example", "port": 1883, "username": REFERENCE, field: value}
+        response = test_client.post("/api/mqtt/test", json=body)
+        assert response.status_code == 400 and "must be text" in response.json()["message"]
+        client.connect.assert_not_called()
+
+
 class TestLockedForm:
-    """What the form needs to show the lock."""
+    """What the form needs to show the lock: where the environment comes in."""
 
     def lock(self, test_client, save, text):
         save.path.write_text(text)
         return test_client.get("/api/mqtt/config").json()["broker_lock"]
 
     def test_lock_state(self, test_client, save):
-        assert self.lock(test_client, save, config()) is None
-        assert self.lock(test_client, save, config(REFERENCE)) == "reference"
-        assert self.lock(test_client, save, config("x" + REFERENCE)) == "reference"
-        assert self.lock(test_client, save, config(REFERENCE, broker="192.168.x.x")) is None
+        assert self.lock(test_client, save, config()) == []
+        assert self.lock(test_client, save, config(REFERENCE)) == ["password"]
+        assert self.lock(test_client, save, config("x" + REFERENCE)) == ["password"]
+        assert self.lock(test_client, save, config(username=REFERENCE)) == ["username"]
+        assert self.lock(test_client, save, config(REFERENCE, username=REFERENCE)) == ["username", "password"]
+        assert self.lock(test_client, save, config(REFERENCE, broker="192.168.x.x")) == []
 
     def test_lock_state_with_the_variable(self, test_client, save, env_password):
-        assert self.lock(test_client, save, config()) == "environment"
-        assert self.lock(test_client, save, config(REFERENCE)) == "environment"
-        assert self.lock(test_client, save, SHIPPED) is None
+        assert self.lock(test_client, save, config()) == ["MQTT_PASSWORD"]
+        assert self.lock(test_client, save, config(username=REFERENCE)) == ["MQTT_PASSWORD"]
+        assert self.lock(test_client, save, SHIPPED) == []
         assert "from-the-environment" not in test_client.get("/api/mqtt/config").text

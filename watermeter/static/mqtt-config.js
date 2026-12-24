@@ -135,14 +135,15 @@ const MqttConfig = (function () {
     // Broker lock: a password from the environment only goes to the saved broker
     // ============================================================
 
-    let _brokerLock = null;        // "environment", "reference" or null, from the server
+    let _brokerLock = [];          // from the server: MQTT_PASSWORD, or the fields that contain a reference
     let _savedBroker = {};         // values of the broker and port fields as loaded
 
-    // A typed password without a reference, or removing the password, ends a "reference" lock
+    // Replacing every reference by a value ends the lock, unless the variable MQTT_PASSWORD is set
     function _brokerLocked() {
-        if (_brokerLock !== 'reference') return _brokerLock === 'environment';
-        const typed = _getVal('mqtt-password');
-        return !_passwordRemoved() && (typed === '' || /\$\{\w+\}/.test(typed));
+        const kept = { username: false, password: !_passwordRemoved() && _getVal('mqtt-password') === '' };
+        return _brokerLock.some(function (source) {
+            return source === 'MQTT_PASSWORD' || kept[source] || /\$\{\w+\}/.test(_getVal('mqtt-' + source));
+        });
     }
 
     function _renderBrokerLock() {
@@ -156,10 +157,19 @@ const MqttConfig = (function () {
         const reason = document.getElementById('mqtt-broker-lock');
         if (!reason) return;
         reason.hidden = !locked;
-        reason.textContent = 'Locked, because the password comes from ' +
-            (_brokerLock === 'environment' ? 'the variable MQTT_PASSWORD. ' : 'an environment variable. ') +
+        const variable = _brokerLock[0] === 'MQTT_PASSWORD';
+        reason.textContent = 'Locked, because the login uses ' +
+            (variable ? 'the variable MQTT_PASSWORD. ' : 'an environment variable. ') +
             'Change the broker in config.yaml on the host and restart the container' +
-            (_brokerLock === 'reference' ? ', or enter a password here.' : '.');
+            (variable ? '.' : ', or replace the ${...} reference by a value here.');
+    }
+
+    // New references are accepted on the first setup only, so do not suggest them afterwards
+    function _hideReferenceHints(broker) {
+        if (!broker || broker === '192.168.x.x') return;
+        _emptyPlaceholder = '';
+        const username = document.getElementById('mqtt-username');
+        if (username) username.placeholder = '';
     }
 
     function _setupPasswordClear() {
@@ -216,12 +226,13 @@ const MqttConfig = (function () {
             _setVal('mqtt-broker', mqtt.broker);
             _setVal('mqtt-port', mqtt.port !== undefined ? mqtt.port : 1883);
             _setVal('mqtt-username', mqtt.username);
+            _hideReferenceHints(mqtt.broker);
             _passwordStored = !!data.password_stored;
             _loadedReference = _passwordStored ? '' : String(mqtt.password || '');
             _clearPassword = false;
             _setVal('mqtt-password', _loadedReference);
             _renderPassword();
-            _brokerLock = data.broker_lock || null;
+            _brokerLock = data.broker_lock || [];
             _savedBroker = { 'mqtt-broker': _getVal('mqtt-broker'), 'mqtt-port': _getVal('mqtt-port') };
             _renderBrokerLock();
             _setVal('mqtt-client-id', mqtt.client_id);
@@ -487,6 +498,8 @@ const MqttConfig = (function () {
         _setupHaToggle();
         _setupPasswordToggle();
         _setupPasswordClear();
+        const username = document.getElementById('mqtt-username');
+        if (username) username.addEventListener('input', _renderBrokerLock);
         loadConfig();
     }
 

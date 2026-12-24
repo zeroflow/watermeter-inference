@@ -190,6 +190,9 @@ SECRET_PATHS = {("mqtt", "password"): "value", ("images", "src"): "url"}
 # Broker values that count as not set: empty, or the one in the shipped config.yaml
 NO_BROKER = ("", "192.168.x.x")
 
+# Fields of the mqtt section that can reference environment variables
+CREDENTIALS = ("username", "password")
+
 _ENV_REFERENCE = re.compile(r"\$\{\w+\}")
 # URL parameters that are shown. Every other value is hidden: cameras use too many names for credentials to list them.
 _HARMLESS_NAMES = frozenset(
@@ -336,19 +339,28 @@ def restore_url(submitted: str, stored: Any) -> str:
     return restored
 
 
-def env_names(*values: Any) -> set[str]:
-    """Names of all ${VAR} references in the given values."""
-    return {name for value in values if isinstance(value, str) for name in re.findall(r"\$\{(\w+)\}", value)}
+def _env_names(value: Any) -> list[str]:
+    """Names of all ${VAR} references in a value."""
+    return re.findall(r"\$\{(\w+)\}", value) if isinstance(value, str) else []
 
 
-def refuse_foreign_names(*credentials: Any) -> None:
-    """Raise if MQTT credentials reference a variable that is not meant for MQTT, for example another password."""
-    foreign = sorted(name for name in env_names(*credentials) if not name.startswith("MQTT_"))
-    if foreign:
-        raise SecretError(
-            f"The MQTT username and password can only use variables whose names start with MQTT_, not {foreign[0]}. "
-            "Rename the variable in the container environment and here."
-        )
+def check_credentials(mqtt: Dict[str, Any]) -> None:
+    """Raise if the MQTT username or password is a list or similar, or references a variable not meant for MQTT."""
+    for field in CREDENTIALS:
+        value = mqtt.get(field)
+        if isinstance(value, (dict, list, set, tuple, bytes)):  # could hide a reference; the client needs text
+            raise SecretError(f"The MQTT {field} must be text.")
+        foreign = [name for name in _env_names(value) if not name.startswith("MQTT_")]
+        if foreign:
+            raise SecretError(
+                f"The MQTT username and password can only use variables whose names start with MQTT_, not {foreign[0]}. "
+                "Rename the variable in the container environment and in config.yaml on the host."
+            )
+
+
+def new_reference(mqtt: Dict[str, Any], stored: Dict[str, Any]) -> Optional[str]:
+    """The credential field with a ${VAR} reference that is not stored exactly like this in the same field, or None."""
+    return next((f for f in CREDENTIALS if _env_names(mqtt.get(f)) and mqtt[f] != stored.get(f)), None)
 
 
 def service_mqtt(config: Any) -> Dict[str, Any]:
@@ -369,37 +381,46 @@ def service_mqtt(config: Any) -> Dict[str, Any]:
         ) from None
 
 
-def broker_lock(mqtt: Dict[str, Any], password: Any) -> Optional[str]:
-    """Why the broker of a saved mqtt section must stay, if ``password`` is the configured one, or None.
+def has_broker(mqtt: Any) -> bool:
+    return broker_address(mqtt)[0] not in NO_BROKER
 
-    "environment": MQTT_PASSWORD overrides every configured password. "reference": the password contains a ${VAR}.
+
+def broker_lock(mqtt: Dict[str, Any]) -> list[str]:
+    """Where the credentials of an mqtt section come from the environment. If anywhere, a saved broker must stay.
+
+    ["MQTT_PASSWORD"] if that variable is set, because it overrides every configured password. Otherwise the fields
+    that contain a ${VAR} reference.
     """
-    if broker_address(mqtt)[0] in NO_BROKER:
-        return None
     if os.environ.get("MQTT_PASSWORD"):  # same test as in mqtt_publisher.py
-        return "environment"
-    return "reference" if env_names(password) else None
+        return ["MQTT_PASSWORD"]
+    return [field for field in CREDENTIALS if _env_names(mqtt.get(field))]
 
 
 def _check_mqtt(submitted: Any, stored: Any) -> None:
-    """Raise if environment credentials would reach another broker, or if they are not meant for MQTT."""
+    """Raise if a value from the environment could reach another broker than the saved one."""
     mqtt = service_mqtt(submitted)
-    refuse_foreign_names(mqtt.get("username"), mqtt.get("password"))
+    check_credentials(mqtt)
     try:
-        stored_mqtt = None if stored is None else service_mqtt(stored)
+        saved = None if stored is None else service_mqtt(stored)
     except SecretError:
-        stored_mqtt = None
-    if stored_mqtt is None:  # unreadable: it can have a broker, so any broker counts as another one
-        lock, changed = broker_lock({"broker": "unknown"}, mqtt.get("password")), True
-    else:
-        lock = broker_lock(stored_mqtt, mqtt.get("password"))
-        changed = broker_address(mqtt) != broker_address(stored_mqtt)
-    if lock and changed:
-        source = "the variable MQTT_PASSWORD" if lock == "environment" else "an environment variable"
-        problem = "the saved config cannot be read" if stored_mqtt is None else "broker and port are locked"
+        saved = None
+    if saved is not None and not has_broker(saved):
+        return  # first setup
+
+    host = "in config.yaml on the host and restart the container."
+    lock = broker_lock(mqtt)
+    # An unreadable config can have a broker, so any broker counts as another one
+    if lock and (saved is None or broker_address(mqtt) != broker_address(saved)):
+        source = "the variable MQTT_PASSWORD" if lock == ["MQTT_PASSWORD"] else "an environment variable"
+        problem = "the saved config cannot be read" if saved is None else "broker and port are locked"
+        raise SecretError(f"The MQTT login uses {source}, and {problem}. Change the broker {host}")
+    if not has_broker(mqtt):  # the next save would count as the first setup
+        raise SecretError(f"A saved MQTT broker cannot be removed here. Remove it {host}")
+    field = new_reference(mqtt, saved or {})
+    if field:
         raise SecretError(
-            f"The MQTT password comes from {source}, and {problem}. "
-            "Change the broker in config.yaml on the host and restart the container."
+            f"The MQTT {field} can keep a saved ${{VAR}} reference, but a new or changed one is not accepted here. "
+            f"Add it {host}"
         )
 
 

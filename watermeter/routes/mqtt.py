@@ -75,9 +75,9 @@ async def get_mqtt_config():
         }
         # Lets the form say "password set" without knowing the placeholder
         result["password_stored"] = result["mqtt"].get("password") == config_utils.SECRET_PLACEHOLDER
-        # Why the form must not offer another broker: "environment", "reference" (until it is replaced) or None
+        # Why the form must not offer another broker: MQTT_PASSWORD, or the fields with a reference
         stored_mqtt = config_utils.service_mqtt(stored)
-        result["broker_lock"] = config_utils.broker_lock(stored_mqtt, stored_mqtt.get("password"))
+        result["broker_lock"] = config_utils.broker_lock(stored_mqtt) if config_utils.has_broker(stored_mqtt) else []
         return JSONResponse(result)
 
     except Exception as e:
@@ -220,24 +220,20 @@ async def test_mqtt_connection(request: Request):
                 status_code=400,
             )
 
+        credentials = {"username": raw_username, "password": raw_password}
         try:
-            config_utils.refuse_foreign_names(raw_username, raw_password)
+            config_utils.check_credentials(credentials)
         except config_utils.SecretError as e:
             return JSONResponse({"success": False, "message": str(e)}, status_code=400)
 
-        # The value of a ${VAR} is a secret too: only what is saved for this broker is resolved
-        used = config_utils.env_names(raw_username, raw_password)
-        if used and not (is_saved_broker and used <= config_utils.env_names(*stored.values())):
-            return JSONResponse(
-                {
-                    "success": False,
-                    "message": (
-                        "The test uses ${VAR} references only as they are saved, and only with the saved broker. "
-                        "Save the settings first and test then, or enter the value itself."
-                    ),
-                },
-                status_code=400,
-            )
+        # The value of a ${VAR} is a secret too: a reference is resolved only as saved, and only for the saved broker
+        if config_utils.new_reference(credentials, stored if is_saved_broker else {}):
+            message = "The test uses ${VAR} references only as they are saved, and only with the saved broker. "
+            if config_utils.has_broker(stored):
+                message += "Enter the value itself, or change the reference or broker in config.yaml on the host."
+            else:
+                message += "Save the settings first and test then, or enter the value itself."
+            return JSONResponse({"success": False, "message": message}, status_code=400)
 
         # Resolve ${ENV_VAR} tokens in credentials
         username = config_utils.resolve_env_vars(raw_username) if raw_username else ""
