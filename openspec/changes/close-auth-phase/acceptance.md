@@ -12,7 +12,7 @@ built from this change. Repeat the browser checks with `scripts/auth_browser_che
 | 5 | Setup page in both themes, interactive recovery command | Screenshots in both themes and a scripted terminal session passed. **Open: maintainer, on the debug instance** |
 | 6 | Navigation at 360 and 390 px | Passed in an emulated phone, both themes. **Open: maintainer, real phone** |
 | 7 | Integration tests | Passed: 33 of 33 in 47 s (before: 29 passed, 4 failed) |
-| 8 | CSRF verdict depends only on the request, no off switch | Passed: 1344 combinations in two random orders, plus a check that the gate reads no such setting |
+| 8 | CSRF verdict depends only on the request, no off switch | Passed: 4032 combinations in two random orders, plus a check that the gate reads no such setting |
 
 Further checks: 1335 unit and regression tests in random order, `ruff`, `debug_clean.sh`, `oneshot_test.sh`, a seed
 with `$`, `#` and spaces through `debug.sh`, failed seeds (too short, missing file) and an unwritable data directory in
