@@ -15,6 +15,8 @@ Several known weaknesses can still stop readings or lose settings: a reset can b
 - Upload sizes and temporary results are limited.
 - The image has a health check, logs are limited in the compose file, and a memory limit is documented.
 - The debug container restarts after a host reboot when started in the background.
+- Changed trigger settings apply at once, without a restart.
+- A crash writes no core dump into the container, because it could contain passwords.
 
 ## Capabilities
 
@@ -34,6 +36,7 @@ None.
 - **Two reconnect mechanisms run in parallel.** Verified: `on_disconnect` starts its own loop, and paho's background loop also reconnects by itself.
 - **Environment references are not resolved in the service.** Verified: `resolve_env_vars` is only called by the MQTT connection test, while the form suggests `${MQTT_USER}`. The password works only because `MQTT_PASSWORD` is read separately.
 - **Configuration is written in place without a lock.** Verified in `save_config`.
+- **A new `cyclic_interval` applies only after the current wait, and switching to `cyclic` needs a restart.** Verified in `scheduling.py` and `app.py`: only the start of the app calls `start_cyclic_loop`.
 
 ## Out of Scope
 
@@ -45,4 +48,4 @@ None.
 - Code: `watermeter_service.py`, `image_pipeline.py`, `scheduling.py`, `mqtt_publisher.py`, `persistence.py`, `rate_tracker.py`, `config_utils.py`, `routes/{service,label,models}.py`.
 - Deployment: `Dockerfile`, `docker-compose.yml`, `debug.sh`.
 - `state.json` gains the rate history; older versions ignore it.
-- Backlog: BL-28, BL-58, BL-61 and BL-63.
+- Backlog: BL-28, BL-58, BL-61, BL-63, BL-87 (core dumps only; the cause of the crash stays open) and BL-93.

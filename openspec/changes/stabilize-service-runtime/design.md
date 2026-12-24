@@ -16,7 +16,7 @@ See proposal.md for motivation. Readings are serialized by an `asyncio.Lock`. Th
 Both become coroutines that acquire the lock. HTTP callers wait, limited by D2. The MQTT reset is scheduled on the event loop. This replaces the current 409 for a manual value during a reading.
 
 ### D2: Time limit on the fetch phase
-`asyncio.timeout` or its Python 3.10 equivalent wraps the whole fetch. Inference and image work are local and bounded, and cancelling their threads is not possible. New key `images.max_fetch_seconds`: default 120, with a schema entry; absent means default. With separate images the limit covers all of them.
+`asyncio.timeout` wraps the whole fetch. Inference and image work are local and bounded, and cancelling their threads is not possible. New key `images.max_fetch_seconds`: default 120, with a schema entry; absent means default. With separate images the limit covers all of them.
 
 ### D3: Merge triggers with a pending flag
 A trigger during a reading sets "one more". The running reading starts it when done. Cyclic ticks during a reading are dropped, because the next tick follows anyway.
@@ -39,21 +39,24 @@ Resolving has to respect the rules of the `secret-protection` spec:
 
 - In the MQTT username and password, only names that start with `MQTT_` are resolved.
 - A resolved value is never shown, logged or written back to the file. That includes routes that return the running configuration.
+- Existing configs can use other names for the MQTT login, such as `${BROKER_PW}`. The service has never resolved them and still does not. The log and the MQTT page name the variable and the rule, like for a missing variable. The health result does not change: a refused login already shows there.
 - `MQTT_USERNAME` and `MQTT_PASSWORD` keep their precedence over the config.
 - The notes that the service does not resolve references are removed then: in the README (Stored secrets, twice) and in the MQTT connection test (`unresolved_by_service` in `config_utils.py`).
 
 ### D8: Limits
 Request bodies: 10 MB for JSON, unchanged for the training ZIP upload, enforced while reading. Previews and scan results: 30 minutes and at most 4 entries.
 
+### D9: Restart the cyclic loop when its settings change
+Reloading the configuration compares trigger mode and interval with the running loop. If one changed, the loop is stopped, started or restarted with the new values, and a new wait begins. A reading in progress is never cancelled by this. Unchanged settings leave the loop alone, so frequent saves do not postpone readings.
+
+### D10: No core dumps
+The entrypoint sets the core size limit to 0 before it starts the app. A dump of several GB would fill the disk and can contain passwords.
+
 ## Risks / Trade-offs
 
 - [A manual value waits up to the fetch limit] → The UI shows that it is waiting for the running reading.
 - [A literal `${...}` in an existing value is now resolved] → Unset names stay unchanged, as today in the connection test; a warning names them.
 - [A restored history hides a meter replacement] → Reset clears it, as today.
-
-## Open Questions
-
-- Existing configs can use other names for the MQTT login, such as `${BROKER_PW}`. The service has never resolved them, and the rule above keeps it that way. To decide: only log a warning that names the variable and the rule, or also show it on the MQTT page and in the health result.
 
 ## Migration Plan
 

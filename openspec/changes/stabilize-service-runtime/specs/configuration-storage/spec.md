@@ -37,3 +37,7 @@ A `${NAME}` reference in the configuration SHALL be resolved for the running ser
 #### Scenario: Missing variable
 - **WHEN** a referenced variable is not set
 - **THEN** the log and the MQTT page name the missing variable
+
+#### Scenario: MQTT login with another variable name
+- **WHEN** the MQTT username or password references a variable whose name does not start with `MQTT_`
+- **THEN** it is not resolved, and the log and the MQTT page name the variable and the rule

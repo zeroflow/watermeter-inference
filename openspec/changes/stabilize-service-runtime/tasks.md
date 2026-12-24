@@ -6,6 +6,7 @@
 - [ ] 1.2 Fetch time limit with `images.max_fetch_seconds` (D2); verify with a test server that sends one byte per second, for whole and separate images
 - [ ] 1.3 Merge triggers (D3); verify 20 triggers during a reading lead to one more
 - [ ] 1.4 Persist the rate history (D4, BL-28); verify round trip, old state file, damaged entries, reset, and that a new state file loads in the previous version
+- [ ] 1.5 Apply changed trigger settings at once (D9, BL-93); verify tests for a new interval, each change of mode, unchanged settings, and a change during a reading
 
 ## 2. MQTT connection
 
@@ -30,6 +31,7 @@
 - [ ] 5.1 Health check in the Dockerfile and log limits in the compose file (BL-61, BL-63); verify with `docker run` and `docker inspect`
 - [ ] 5.2 Measure training memory, document a limit (BL-58) and test running out of memory on a throwaway instance; verify readings continue after the restart
 - [ ] 5.3 Restart policy in `debug.sh --detach`; verify with `docker inspect`
+- [ ] 5.4 Disable core dumps in the entrypoint (D10, BL-87); verify that the app process has the limit and that a forced crash leaves no dump
 
 ## 6. Integration check
 

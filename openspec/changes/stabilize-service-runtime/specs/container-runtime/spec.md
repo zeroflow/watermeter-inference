@@ -27,6 +27,13 @@ The documentation SHALL give a tested memory limit for training. If training run
 - **WHEN** a training job exceeds the memory limit
 - **THEN** the container restarts and readings continue with the previous state
 
+### Requirement: No core dumps
+The container MUST NOT write core dumps, because they can contain passwords.
+
+#### Scenario: Crash of the app
+- **WHEN** the app process crashes
+- **THEN** no core dump is left in the container or its volumes
+
 ### Requirement: Background instances return after a reboot
 An instance started in the background, including the debug instance, SHALL start again after a host reboot.
 

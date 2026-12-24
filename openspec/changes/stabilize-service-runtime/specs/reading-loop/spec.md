@@ -27,6 +27,17 @@ While a reading is running, at most one further reading SHALL wait. Additional t
 - **WHEN** 20 triggers arrive during one reading
 - **THEN** exactly one more reading follows
 
+### Requirement: Trigger settings apply at once
+A changed trigger mode or interval SHALL take effect when it is saved, without a restart. A running reading MUST NOT be cancelled by it.
+
+#### Scenario: Shorter interval
+- **WHEN** the owner shortens the interval while the service waits for the next reading
+- **THEN** the next reading starts after the new interval, counted from the change
+
+#### Scenario: Switching to cyclic readings
+- **WHEN** the owner changes the mode from `mqtt` to `cyclic`
+- **THEN** cyclic readings start without a restart
+
 ### Requirement: Rate history survives a restart
 The recent readings used for plausibility and leak detection SHALL be restored after a restart. Entries that do not fit the stored value SHALL be ignored.
 
