@@ -13,9 +13,8 @@ NETWORK_NAME="watermeter-oneshot-net-$$"
 
 for arg in "$@"; do
     case "$arg" in
-        --image=*) IMAGE="${arg#--image=}" ;;
-        --image) shift; IMAGE="$1" ;;
-        *) echo "Unknown option: $arg"; echo "Usage: $0 [--image <tag>]"; exit 1 ;;
+        --image=?*) IMAGE="${arg#--image=}" ;;
+        *) echo "Unknown option: $arg"; echo "Usage: $0 [--image=<tag>]"; exit 1 ;;
     esac
 done
 
