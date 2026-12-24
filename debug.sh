@@ -35,6 +35,8 @@ docker build . -t watermeter-dashboard
 
 echo "Creating local directories for volumes..."
 mkdir -p ./config_debug ./data_debug ./models_debug
+# Docker would create a missing directory as root, and the app could not write its downloads there
+mkdir -p "${HF_HOME:-$HOME/.cache/huggingface}"
 
 if [[ $PURGE_MODELS -eq 1 ]]; then
     echo "Purging models directory (--purge-models)..."
@@ -87,7 +89,7 @@ if [[ $DETACH -eq 1 ]]; then
     -v $(pwd)/models_debug:/app/models \
     -v ./arrows/:/training/arrows \
     -v ./digits/:/training/digits \
-    -v ${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface \
+    -v ${HF_HOME:-$HOME/.cache/huggingface}:/app/.cache/huggingface \
     "${ENV_FLAGS[@]}" \
     watermeter-dashboard
 
@@ -122,7 +124,7 @@ else
     -v $(pwd)/models_debug:/app/models \
     -v ./arrows/:/training/arrows \
     -v ./digits/:/training/digits \
-    -v ${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface \
+    -v ${HF_HOME:-$HOME/.cache/huggingface}:/app/.cache/huggingface \
     "${ENV_FLAGS[@]}" \
     watermeter-dashboard
 fi

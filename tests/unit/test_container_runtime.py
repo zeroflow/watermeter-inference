@@ -4,14 +4,17 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
+from watermeter import config_store
+
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / "docker-check-cpu.sh"
-SET_MODEL = ROOT / "docker-set-model.sh"
+SET_MODEL = ROOT / "docker-set-model.py"
 
 
 def run_check(tmp_path, content):
@@ -146,59 +149,77 @@ def test_debug_script_stops_a_container_that_fails_at_the_start(tmp_path, state)
     assert "stop watermeter-dashboard-debug" in calls
 
 
-CONFIG = "# my notes\ninference:\n  digits_model: \"{}\"  # old\n  arrows_model: \"/a.xml\"\nend: 1 # ü"
+CONFIG = """# my notes: ü
+inference:
+  # digits_model: "/commented.xml"
+  digits_model: {}  # keep this
+  arrows_model: "/a.xml"
+"""
+NEW_PATH = "/app/models/digits/a_much_longer_name/a_much_longer_name.xml"
 
 
-def set_model(config, path, env=None):
-    command = ["bash", str(SET_MODEL), "digits_model", path, str(config)]
-    return subprocess.run(command, capture_output=True, text=True, timeout=10, env=env)
+def set_model(config):
+    command = [sys.executable, str(SET_MODEL), "digits_model", NEW_PATH, str(config)]
+    return subprocess.run(
+        command, capture_output=True, text=True, timeout=20, env={**os.environ, "PYTHONPATH": str(ROOT)}
+    )
 
 
-@pytest.fixture(params=["replace", "in place"])
-def config_file(request, tmp_path):
-    """A config file; "in place" refuses a replacement, like a bind mount of the file itself."""
-    if request.param == "in place" and os.geteuid() == 0:
-        pytest.skip("root may write into a read-only directory")
+@pytest.fixture
+def config_file(tmp_path):
     config = tmp_path / "mount" / "config.yaml"
     config.parent.mkdir()
-    config.write_text(CONFIG.format("/some/old/model.xml"))
+    config.write_text(CONFIG.format('"/old.xml"'))
     config.chmod(0o640)
-    if request.param == "in place":
-        config.parent.chmod(0o555)
     yield config
     config.parent.chmod(0o755)
 
 
-@pytest.mark.parametrize("path", ["/app/models/digits/a_much_longer_name/a_much_longer_name.xml", "/s.xml"])
-def test_model_path_is_written_and_the_rest_is_kept(config_file, path):
-    replaceable = os.access(config_file.parent, os.W_OK)
-    inode = config_file.stat().st_ino
-    result = set_model(config_file, path)
-    assert result.returncode == 0, result.stderr
-    assert config_file.read_text() == CONFIG.format(path).replace("  # old", "")
+@pytest.mark.parametrize("old", ['"/old.xml"', "'/old # 1.xml'", "/old.xml", "''", ""])
+def test_model_path_is_written_and_the_rest_is_kept(config_file, old):
+    config_file.write_text(CONFIG.format(old))
+    result = set_model(config_file)
+    assert (result.returncode, result.stderr) == (0, "")
+    space = "" if old else " "  # an empty value has one space more in front of the comment
+    assert config_file.read_text() == CONFIG.format(f'"{NEW_PATH}"{space}')
     assert config_file.stat().st_mode & 0o777 == 0o640
-    assert replaceable or config_file.stat().st_ino == inode
     assert [p.name for p in config_file.parent.iterdir()] == ["config.yaml"]
 
 
-def test_config_stays_intact_if_the_model_path_cannot_be_written(tmp_path):
-    """A fake tr writes only a part of the extra space and fails, like on a full disk."""
-    if os.geteuid() == 0:
-        pytest.skip("root may write into a read-only directory")
-    config = tmp_path / "mount" / "config.yaml"
-    config.parent.mkdir()
-    before = CONFIG.format("/x.xml")
-    config.write_text(before)
-    config.parent.chmod(0o555)
-    fake = tmp_path / "bin"
-    fake.mkdir()
-    (fake / "tr").write_text("#!/bin/bash\necho partly\nexit 1\n")
-    (fake / "tr").chmod(0o755)
-    try:
-        env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"}
-        result = set_model(config, "/app/models/digits/longer/longer.xml", env)
-    finally:
-        config.parent.chmod(0o755)
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may write into a read-only directory")
+def test_model_path_is_written_in_place_if_the_file_cannot_be_replaced(config_file):
+    inode = config_file.stat().st_ino
+    config_file.parent.chmod(0o555)
+    assert set_model(config_file).returncode == 0
+    assert config_file.read_text() == CONFIG.format(f'"{NEW_PATH}"')
+    assert config_file.stat().st_ino == inode
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may write to a read-only file")
+def test_read_only_config_is_reported_and_unchanged(config_file):
+    config_file.chmod(0o440)
+    result = set_model(config_file)
     assert result.returncode == 1
-    assert "It is unchanged" in result.stderr
-    assert config.read_text() == before
+    assert "read-only" in result.stderr and NEW_PATH in result.stderr and "Traceback" not in result.stderr
+    assert config_file.read_text() == CONFIG.format('"/old.xml"')
+
+
+def test_interrupted_write_is_undone_first(config_file):
+    config_store._backup_path(config_file).write_bytes(config_file.read_bytes())
+    config_file.write_bytes(b"\0half a file")
+    assert set_model(config_file).returncode == 0
+    assert config_file.read_text() == CONFIG.format(f'"{NEW_PATH}"')
+
+
+def test_entrypoint_never_edits_the_config_itself_and_goes_on_after_a_failure():
+    text = (ROOT / "docker-entrypoint.sh").read_text()
+    assert "sed -i" not in text
+    assert len(re.findall(r"^    elif python3 /docker-set-model\.py ", text, re.M)) == 2
+
+
+def test_debug_container_mounts_the_model_cache_where_the_app_looks(tmp_path):
+    cache = re.search(r"^ENV HF_HOME=(\S+)$", (ROOT / "Dockerfile").read_text(), re.M)[1]
+    result, calls = run_debug_sh(tmp_path, "--detach")
+    assert result.returncode == 0, result.stderr
+    assert f"-v {tmp_path}/.cache/huggingface:{cache} " in next(call for call in calls if call.startswith("run "))
+    assert (tmp_path / ".cache/huggingface").is_dir()
