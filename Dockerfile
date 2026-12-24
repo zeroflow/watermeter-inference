@@ -55,9 +55,9 @@ COPY pretrained/arrows/ /app/arrows/selected/
 COPY config.yaml /config_default/config.yaml
 
 # Copy and configure entrypoint
-COPY docker-entrypoint.sh docker-check-cpu.sh docker-set-model.py /
+COPY docker-entrypoint.sh docker-init.sh docker-check-cpu.sh docker-set-model.py /
 # curl (health check) and prlimit (entrypoint) come from the base image: fail the build if a new one lacks them.
-RUN chmod +x /docker-entrypoint.sh /docker-check-cpu.sh && command -v curl && command -v prlimit
+RUN chmod +x /docker-entrypoint.sh /docker-init.sh /docker-check-cpu.sh && command -v curl && command -v prlimit
 
 # Fix ownership of copied files
 RUN chown -R watermeter:watermeter /app /config_default
