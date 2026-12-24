@@ -300,6 +300,23 @@ class TestSharedSecrets:
         assert not camera.requests
         assert config_file.read_text() == text
 
+    def test_replacing_a_shared_secret_does_not_leave_the_old_one(self, test_client, config_file, camera):
+        """A new value only replaces the anchor. The alias would keep the old secret in a readable place."""
+        camera.answer = httpx.Response(200, content=IMAGE)
+        text = CONFIG.replace(f"'{PASSWORD}'", "&p hidden").replace(f'"{CAMERA}"', '&c "http://u:hidden@cam.example/i"')
+        for alias, url, body in (
+            ("*p", "/api/mqtt/config", {"mqtt": {"password": "new"}}),
+            ("*p", "/api/mqtt/config", {"mqtt": {"clear_password": True}}),
+            ("*c", "/api/roi/image-source", {"url": "http://cam.example/i"}),
+        ):
+            config_file.write_text(text + f"detection:\n  rotation: {alias}\n")
+            response = test_client.post(url, json=body)
+            assert response.status_code == 400
+            assert "section out" in response.json()["message"]
+            assert "hidden" not in response.text
+            assert config_file.read_text() == text + f"detection:\n  rotation: {alias}\n"
+        assert not camera.requests
+
     def test_shipped_config_is_accepted(self):
         """With and without secrets in it."""
         config = config_utils.load_config(Path(__file__).resolve().parents[2] / "config.yaml")
@@ -335,6 +352,12 @@ class TestSharedSecrets:
             assert response.status_code in (200, 400, 500)
             assert "hidden" not in response.text
 
+    def test_failed_load_does_not_affect_the_next(self):
+        """ruamel keeps its state after an error, so a parser must not be used again."""
+        with pytest.raises(Exception):
+            load("mqtt:\n  password: !!int hidden\n")
+        assert load("&r\na: {<<: *r}\n")["a"] is not None
+
     @pytest.mark.parametrize(
         "text",
         [
@@ -353,12 +376,53 @@ class TestSharedSecrets:
             assert "hidden" not in response.text
         assert "hidden" not in caplog.text
 
-    def test_shared_camera_url_is_refused(self):
-        """Only with credentials in it."""
-        text = "images: &i\n  src: {src}\ndetection: *i\n"
-        with pytest.raises(SecretError, match="images.src is a secret"):
-            restore(load(text.format(src="http://u:p@cam/i")), {})
-        restore(load(text.format(src="http://cam/i")), {})
+    @pytest.mark.parametrize("src", ["http://u:p@cam/i", "http://cam/i", "${CAMERA_URL}", f"http://{P}:{P}@cam/i", '""'])
+    def test_shared_camera_url_is_refused(self, src):
+        """The path decides, not the value: a placeholder or a plain address can become a secret later."""
+        config = f"images: &i\n  src: {src}\ndetection: *i\n"
+        for action in (redact, lambda c: restore(c, {"images": {"src": "http://u:hunter2@cam/i"}})):
+            with pytest.raises(SecretError, match="images.src is a secret, but a YAML alias"):
+                action(load(config))
+
+    # Every way to bring the value of a section to a second place, or into the section
+    PLACES = {
+        "alias": ("{s}: &m\n  {kv}\n  {rest}\n", "detection: *m\n"),
+        "merge": ("{s}: &m\n  {kv}\n  {rest}\n", "detection:\n  <<: *m\n"),
+        "value": ("{s}:\n  {akv}\n  {rest}\n", "detection:\n  rotation: *v\n"),
+        "source": ("{s}:\n  <<: {{{kv}}}\n  {rest}\n", "detection: {{}}\n"),
+    }
+
+    @pytest.mark.parametrize("name", PLACES)
+    @pytest.mark.parametrize("section", ["images", "mqtt"])
+    def test_placeholder_in_two_places_is_not_saved(self, test_client, mock_service, config_file, section, name):
+        """The restored config is checked: the placeholder alone does not look like a secret in a URL."""
+        config_file.write_text(CONFIG.replace(CAMERA, "http://u:hunter2@cam.example/i"))
+        before = config_file.read_text()
+        shown = {
+            "images": ("src", f'"http://{P}:{P}@cam.example/i"', "digits: []"),
+            "mqtt": ("password", P, "broker: broker.example\n  port: 1883"),
+        }
+        text = "inference: {}\n"
+        for other, (key, value, rest) in shown.items():
+            head, use = self.PLACES[name] if other == section else ("{s}:\n  {kv}\n  {rest}\n", "")
+            names = {"s": other, "kv": f"{key}: {value}", "akv": f"{key}: &v {value}", "rest": rest}
+            text += (head + use).format(**names)
+        response = test_client.post("/api/config/save", json={"content": text})
+        assert response.status_code == 400
+        assert f"{section}." in response.json()["message"] and "YAML alias" in response.json()["message"]
+        assert config_file.read_text() == before
+        mock_service.reload_config.assert_not_called()
+
+    @pytest.mark.parametrize("section", ["images", "mqtt"])
+    def test_mqtt_form_does_not_save_a_shared_section(self, test_client, config_file, section):
+        """Also when the alias is in the file already."""
+        text = CONFIG.replace(f"{section}:\n", f"{section}: &m\n").replace(CAMERA, "http://cam.example/i")
+        config_file.write_text(text + "detection: *m\n")
+        for mqtt in ({"username": "x"}, {"password": "new"}, {"clear_password": True}):
+            response = test_client.post("/api/mqtt/config", json={"mqtt": mqtt})
+            assert response.status_code == 400
+            assert f"write the {section} section out" in response.json()["message"]
+        assert config_file.read_text() == text + "detection: *m\n"
 
     def test_harmless_aliases_survive(self):
         """Aliases that do not reach a secret are kept, also inside and into the mqtt section."""

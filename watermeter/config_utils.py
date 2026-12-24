@@ -23,16 +23,17 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString, SingleQuotedScala
 
 logger = logging.getLogger(__name__)
 
-# Global YAML instance configured for comment preservation
-_yaml = YAML()
-_yaml.preserve_quotes = True
-_yaml.indent(mapping=2, sequence=4, offset=2)
-_yaml.width = 120  # Line width before wrapping
-
 
 def get_yaml() -> YAML:
-    """Get the configured YAML instance."""
-    return _yaml
+    """New YAML instance, configured for comment preservation.
+
+    Not shared: after an error ruamel keeps the state of the failed document, which then breaks the next one.
+    """
+    instance = YAML()
+    instance.preserve_quotes = True
+    instance.indent(mapping=2, sequence=4, offset=2)
+    instance.width = 120  # Line width before wrapping
+    return instance
 
 
 def load_config(path: Union[str, Path]) -> CommentedMap:
@@ -52,7 +53,7 @@ def load_config(path: Union[str, Path]) -> CommentedMap:
     path = Path(path)
     with open(path, "r", encoding="utf-8") as f:
         try:
-            config = _yaml.load(f)
+            config = get_yaml().load(f)
         except YAMLError as exc:
             mark = getattr(exc, "problem_mark", None)
             where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
@@ -98,7 +99,7 @@ def save_config(config: CommentedMap, path: Union[str, Path]) -> None:
     """
     path = Path(path)
     with open(path, "w", encoding="utf-8") as f:
-        _yaml.dump(config, f)
+        get_yaml().dump(config, f)
     logger.info(f"Config saved to {path}")
 
 
@@ -112,7 +113,7 @@ def load_config_string(yaml_string: str) -> CommentedMap:
     Returns:
         CommentedMap with the config data
     """
-    return _yaml.load(StringIO(yaml_string))
+    return get_yaml().load(StringIO(yaml_string))
 
 
 def dump_config_string(config: CommentedMap) -> str:
@@ -126,7 +127,7 @@ def dump_config_string(config: CommentedMap) -> str:
         YAML string with comments preserved
     """
     stream = StringIO()
-    _yaml.dump(config, stream)
+    get_yaml().dump(config, stream)
     return stream.getvalue()
 
 
@@ -396,7 +397,10 @@ def _is_secret(value: Any, kind: str) -> bool:
 
 
 def refuse_unclear_secrets(config: Any) -> None:
-    """Raise if an alias or merge key supplies or reaches a secret, because then it is readable in a second place.
+    """Raise if an alias or merge key supplies or reaches the value at a secret path.
+
+    Such a value is readable in a second place. The path decides, not the value: a placeholder or a camera URL without
+    credentials does not look like a secret, but can stand for one or become one.
 
     The service still runs with such a file. It only cannot be shown or saved in the web UI.
     """
@@ -404,19 +408,21 @@ def refuse_unclear_secrets(config: Any) -> None:
         return
     root = _compose(dump_config_string(config))
     uses, _ = _yaml_uses(root)
-    for (section_name, key), kind in SECRET_PATHS.items():
+    for section_name, key in SECRET_PATHS:
         unclear = False
         for section, section_merged in _yaml_values(root, section_name):
             for node, merged in _yaml_values(section, key):
-                text = node.value if isinstance(node, yaml.ScalarNode) else "?"
-                if not node.tag.endswith(":null") and _is_secret(text, kind):
-                    unclear |= section_merged or merged or max(uses[id(n)] for n in (root, section, node)) > 1
+                unclear |= section_merged or merged or max(uses[id(n)] for n in (root, section, node)) > 1
         # The same object in two places: PyYAML (the running config) copies merged keys, and ruamel writes aliased
-        # binary values out, so neither is an alias in the dump. Python itself reuses short text, booleans and small
-        # numbers, so those say nothing.
+        # binary values out, so neither is an alias in the dump. Python itself reuses None, short text, booleans and
+        # small numbers, so those say nothing.
         value = _section(config, section_name).get(key)
-        reused = isinstance(value, int) and -5 <= value <= 256 or isinstance(value, str) and len(value) < 2
-        if _is_secret(value, kind) and not reused:
+        reused = (
+            value is None
+            or isinstance(value, int) and -5 <= value <= 256  # also booleans
+            or isinstance(value, str) and len(value) < 2
+        )
+        if not reused:
             unclear |= sum(v is value for n in _nodes(config) for v in (n.values() if isinstance(n, dict) else n)) > 1
         if unclear:
             raise SecretError(
@@ -520,7 +526,7 @@ def restore(submitted: Any, stored: Any) -> Any:
         SecretError: a placeholder has no stored counterpart, the secret was saved for another server, or an
             alias or merge key uses it.
     """
-    refuse_unclear_secrets(submitted)
+    refuse_unclear_secrets(submitted)  # first, because it explains more than an error about a placeholder
 
     mqtt = _section(submitted, "mqtt")
     if mqtt.get("password") == SECRET_PLACEHOLDER:
@@ -546,6 +552,7 @@ def restore(submitted: Any, stored: Any) -> Any:
 
     if any(SECRET_PLACEHOLDER in value for value in _strings(submitted)):
         raise SecretError(f"The placeholder {SECRET_PLACEHOLDER} cannot be saved as a value. Enter the real value.")
+    refuse_unclear_secrets(submitted)  # what is written is what has to be safe
     return submitted
 
 

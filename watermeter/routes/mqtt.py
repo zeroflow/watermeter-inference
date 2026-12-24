@@ -125,6 +125,7 @@ async def save_mqtt_config(request: Request):
                     config[section][key] = value
 
         try:
+            config_utils.refuse_unclear_secrets(stored)  # an alias would keep the old password elsewhere
             # Password: absent means keep, the clear flag removes it, anything else replaces it
             if "mqtt" in data:
                 password = data["mqtt"].get("password")
