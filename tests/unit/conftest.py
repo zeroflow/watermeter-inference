@@ -40,6 +40,8 @@ def isolate_outside_world(monkeypatch):
     monkeypatch.setattr(paho.mqtt.client, 'Client', MagicMock(name='mqtt.Client'))
     monkeypatch.setattr(openvino, 'Core', MagicMock(name='openvino.Core'))
     monkeypatch.setattr(url_guard, '_lookup', _lookup_without_dns)
+    for name in ('MQTT_USERNAME', 'MQTT_PASSWORD'):  # the shell of the developer can have them
+        monkeypatch.delenv(name, raising=False)
 
     # get_inference_service and get_service are bound by name in several modules: replace every binding.
     replacements = {

@@ -267,11 +267,11 @@ class TestMqttTestConnection:
 
         (tmp_path / "config.yaml").write_text(
             "mqtt:\n  broker: localhost\n  port: 1883\n"
-            "  username: ${TEST_MQTT_USER}\n  password: ${TEST_MQTT_PASS}\n"
+            "  username: ${MQTT_TEST_USER}\n  password: ${MQTT_TEST_PASS}\n"
         )
 
-        monkeypatch.setenv("TEST_MQTT_USER", "resolved_user")
-        monkeypatch.setenv("TEST_MQTT_PASS", "resolved_pass")
+        monkeypatch.setenv("MQTT_TEST_USER", "resolved_user")
+        monkeypatch.setenv("MQTT_TEST_PASS", "resolved_pass")
 
         mock_client_instance = MagicMock()
         mock_client_class = MagicMock(return_value=mock_client_instance)
@@ -284,8 +284,8 @@ class TestMqttTestConnection:
             json={
                 "broker": "localhost",
                 "port": 1883,
-                "username": "${TEST_MQTT_USER}",
-                "password": "${TEST_MQTT_PASS}",
+                "username": "${MQTT_TEST_USER}",
+                "password": "${MQTT_TEST_PASS}",
             },
         )
         assert response.status_code == 200
@@ -301,11 +301,11 @@ class TestMqttTestConnection:
         import watermeter.routes.mqtt as mqtt_module
 
         (tmp_path / "config.yaml").write_text(
-            "mqtt:\n  broker: localhost\n  port: 1883\n  username: ${UNSET_MQTT_VAR}\n"
+            "mqtt:\n  broker: localhost\n  port: 1883\n  username: ${MQTT_UNSET_VAR}\n"
         )
 
         # Ensure env var is NOT set
-        monkeypatch.delenv("UNSET_MQTT_VAR", raising=False)
+        monkeypatch.delenv("MQTT_UNSET_VAR", raising=False)
 
         mock_client_instance = MagicMock()
         mock_client_class = MagicMock(return_value=mock_client_instance)
@@ -318,7 +318,7 @@ class TestMqttTestConnection:
             json={
                 "broker": "localhost",
                 "port": 1883,
-                "username": "${UNSET_MQTT_VAR}",
+                "username": "${MQTT_UNSET_VAR}",
             },
         )
         assert response.status_code == 200

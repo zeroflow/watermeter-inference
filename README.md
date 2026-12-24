@@ -141,11 +141,12 @@ The MQTT password and credentials in the camera URL are write-only. The web UI a
 
 - **Keep, replace, clear.** Leave the placeholder (or the empty password field that says "Password set") to keep the stored value, enter a new value to replace it, or use Clear next to the password field. In the config editor, delete the line to clear it.
 - **Another server.** A stored secret is used only with the broker or camera it was saved for. After changing the address or port, enter it again.
-- **Environment references** such as `${MQTT_PASSWORD}` are not secret themselves and stay visible. The connection test uses them only as they are saved and only with the saved broker, so save first and test then.
+- **Environment references** such as `${MQTT_PASSWORD}` are not secret themselves and stay visible. In the MQTT username and password, only names that start with `MQTT_` can be saved or tested. The connection test uses them only as they are saved and only with the saved broker, so save first and test then.
+- **Password from the environment.** If the variable `MQTT_PASSWORD` is set, or the password contains a `${...}` reference, the web UI does not change a saved broker or port. Change them in `config.yaml` on the host and restart the container. The first setup, with the shipped `192.168.x.x` or no broker, works in the web UI.
 - **Camera URL.** Only parameters known to be harmless, such as `size` or `quality`, are shown. All other values appear as the placeholder.
 - **YAML aliases and merge keys** (`*name`, `<<`) must not supply or reuse one of these secrets. The service runs with such a file, but the web UI refuses to show or save it and names the section to write out.
 - **Not covered.** Secrets in YAML comments or in plain path segments of the camera URL are shown as they are, so do not keep any there. `config.yaml` itself is not encrypted.
-- **Upgrading.** Scripts that read secrets from `/api/config` or `/api/mqtt/config` now get the placeholder. Sending it back unchanged keeps the stored value.
+- **Upgrading.** Scripts that read secrets from `/api/config` or `/api/mqtt/config` now get the placeholder. Sending it back unchanged keeps the stored value. With an MQTT password from the environment, broker changes now happen in `config.yaml` on the host. Variables with other names in the MQTT username or password, such as `${BROKER_PW}`, have to be renamed to `MQTT_...` in `config.yaml` and in the container environment before the web UI saves or tests again; the service itself runs unchanged until then.
 
 ### Addresses the server contacts
 

@@ -187,6 +187,9 @@ SECRET_PLACEHOLDER = "__stored_secret__"
 # (section, key) -> how the value is hidden: as a whole, or only the credentials inside a URL.
 SECRET_PATHS = {("mqtt", "password"): "value", ("images", "src"): "url"}
 
+# Broker values that count as not set: empty, or the one in the shipped config.yaml
+NO_BROKER = ("", "192.168.x.x")
+
 _ENV_REFERENCE = re.compile(r"\$\{\w+\}")
 # URL parameters that are shown. Every other value is hidden: cameras use too many names for credentials to list them.
 _HARMLESS_NAMES = frozenset(
@@ -201,6 +204,10 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 
 class SecretError(ValueError):
     """A placeholder cannot be replaced by a stored secret. The message is meant for the user."""
+
+
+class PasswordRequired(SecretError):
+    """Entering the MQTT password again solves it."""
 
 
 def is_env_reference(value: Any) -> bool:
@@ -327,6 +334,73 @@ def restore_url(submitted: str, stored: Any) -> str:
     if SECRET_PLACEHOLDER in restored:
         raise missing
     return restored
+
+
+def env_names(*values: Any) -> set[str]:
+    """Names of all ${VAR} references in the given values."""
+    return {name for value in values if isinstance(value, str) for name in re.findall(r"\$\{(\w+)\}", value)}
+
+
+def refuse_foreign_names(*credentials: Any) -> None:
+    """Raise if MQTT credentials reference a variable that is not meant for MQTT, for example another password."""
+    foreign = sorted(name for name in env_names(*credentials) if not name.startswith("MQTT_"))
+    if foreign:
+        raise SecretError(
+            f"The MQTT username and password can only use variables whose names start with MQTT_, not {foreign[0]}. "
+            "Rename the variable in the container environment and here."
+        )
+
+
+def service_mqtt(config: Any) -> Dict[str, Any]:
+    """The mqtt section as the service will read it from the file.
+
+    The service uses PyYAML. It resolves some values differently than ruamel, for example the port 03533.
+
+    Raises:
+        SecretError: the written config could not be read again.
+    """
+    text = dump_config_string(config)
+    _reload(text)
+    try:
+        return dict(_section(yaml.safe_load(text), "mqtt"))
+    except Exception:  # the messages can quote values
+        raise SecretError(
+            "The config contains a value or tag that cannot be read by the service, so it is not saved."
+        ) from None
+
+
+def broker_lock(mqtt: Dict[str, Any], password: Any) -> Optional[str]:
+    """Why the broker of a saved mqtt section must stay, if ``password`` is the configured one, or None.
+
+    "environment": MQTT_PASSWORD overrides every configured password. "reference": the password contains a ${VAR}.
+    """
+    if broker_address(mqtt)[0] in NO_BROKER:
+        return None
+    if os.environ.get("MQTT_PASSWORD"):  # same test as in mqtt_publisher.py
+        return "environment"
+    return "reference" if env_names(password) else None
+
+
+def _check_mqtt(submitted: Any, stored: Any) -> None:
+    """Raise if environment credentials would reach another broker, or if they are not meant for MQTT."""
+    mqtt = service_mqtt(submitted)
+    refuse_foreign_names(mqtt.get("username"), mqtt.get("password"))
+    try:
+        stored_mqtt = None if stored is None else service_mqtt(stored)
+    except SecretError:
+        stored_mqtt = None
+    if stored_mqtt is None:  # unreadable: it can have a broker, so any broker counts as another one
+        lock, changed = broker_lock({"broker": "unknown"}, mqtt.get("password")), True
+    else:
+        lock = broker_lock(stored_mqtt, mqtt.get("password"))
+        changed = broker_address(mqtt) != broker_address(stored_mqtt)
+    if lock and changed:
+        source = "the variable MQTT_PASSWORD" if lock == "environment" else "an environment variable"
+        problem = "the saved config cannot be read" if stored_mqtt is None else "broker and port are locked"
+        raise SecretError(
+            f"The MQTT password comes from {source}, and {problem}. "
+            "Change the broker in config.yaml on the host and restart the container."
+        )
 
 
 def broker_address(mqtt: Any) -> tuple:
@@ -533,12 +607,12 @@ def restore(submitted: Any, stored: Any) -> Any:
         stored_mqtt = _section(stored, "mqtt")
         password = stored_mqtt.get("password")
         if password is None or password == "":
-            raise SecretError(
+            raise PasswordRequired(
                 f"mqtt.password contains the placeholder {SECRET_PLACEHOLDER}, but no password is stored. "
                 "Enter the password or remove the line."
             )
-        if broker_address(mqtt) != broker_address(stored_mqtt):
-            raise SecretError(
+        if broker_address(service_mqtt(submitted)) != broker_address(service_mqtt(stored)):
+            raise PasswordRequired(
                 "The stored MQTT password is only used for the saved broker. "
                 "Enter the password again to use another broker address or port."
             )
@@ -554,6 +628,23 @@ def restore(submitted: Any, stored: Any) -> Any:
         raise SecretError(f"The placeholder {SECRET_PLACEHOLDER} cannot be saved as a value. Enter the real value.")
     refuse_unclear_secrets(submitted)  # what is written is what has to be safe
     return submitted
+
+
+def prepare_save(submitted: Any, stored: Any) -> Any:
+    """Restore the stored secrets and check everything that must hold before a submitted config is written.
+
+    Args:
+        submitted: Config with placeholders. It is changed.
+        stored: Saved config, or None if there is one that cannot be read.
+
+    Raises:
+        SecretError: the config must not be saved. The message is meant for the user.
+    """
+    refuse_unclear_secrets(submitted)
+    _check_mqtt(submitted, stored)  # before restore(), which would ask for the password of a locked broker
+    config = restore(submitted, stored)
+    _check_mqtt(config, stored)
+    return config
 
 
 # JSON Schema for config validation
