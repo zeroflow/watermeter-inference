@@ -577,7 +577,7 @@ def print_report(old: dict, new: dict, report: Report) -> None:
     print(f"{report.rejected_total_changes} rejected totals changed, ", end="")
     print(f"{report.changed_crops} crops of frames not byte-identical")
     print("time (old -> new, median):")
-    for name in old["timing"].keys() & new["timing"].keys():
+    for name in [n for n in old["timing"] if n in new["timing"]]:
         key = next(k for k in old["timing"][name] if k.startswith("median"))
         print(f"  {name}: {old['timing'][name][key]} -> {new['timing'][name][key]} {key[len('median_'):]}")
     for difference in report.differences[:MAX_EXAMPLES]:
