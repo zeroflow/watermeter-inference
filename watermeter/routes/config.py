@@ -37,7 +37,7 @@ async def get_config():
             return JSONResponse({"success": False, "message": "Config file not found"}, status_code=404)
 
         # Stored secrets never leave the server; ruamel keeps the comments
-        content = config_utils.dump_config_string(config_utils.redact(config_utils.load_config(config_path)))
+        content = config_utils.redact_text(config_utils.load_config(config_path))
 
         return JSONResponse({"success": True, "content": content})
 

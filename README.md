@@ -143,6 +143,7 @@ The MQTT password and credentials in the camera URL are write-only. The web UI a
 - **Another server.** A stored secret is used only with the broker or camera it was saved for. After changing the address or port, enter it again.
 - **Environment references** such as `${MQTT_PASSWORD}` are not secret themselves and stay visible. The connection test uses them only as they are saved and only with the saved broker, so save first and test then.
 - **Camera URL.** Only parameters known to be harmless, such as `size` or `quality`, are shown. All other values appear as the placeholder.
+- **YAML aliases and merge keys** (`*name`, `<<`) must not supply or reuse one of these secrets. The service runs with such a file, but the web UI refuses to show or save it and names the section to write out.
 - **Not covered.** Secrets in YAML comments or in plain path segments of the camera URL are shown as they are, so do not keep any there. `config.yaml` itself is not encrypted.
 - **Upgrading.** Scripts that read secrets from `/api/config` or `/api/mqtt/config` now get the placeholder. Sending it back unchanged keeps the stored value.
 

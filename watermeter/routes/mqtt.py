@@ -124,19 +124,18 @@ async def save_mqtt_config(request: Request):
                         continue
                     config[section][key] = value
 
-        # Password: absent means keep, the clear flag removes it, anything else replaces it
-        if "mqtt" in data:
-            password = data["mqtt"].get("password")
-            if data["mqtt"].get("clear_password") is True:
-                if "password" in config["mqtt"]:
-                    config["mqtt"]["password"] = ""  # deleting the key would drop the comments that follow it
-            elif password is not None:
-                config["mqtt"]["password"] = password
-            else:
-                # Go through restore(), so a kept password is not sent to another broker
-                config = config_utils.redact(config)
-
         try:
+            # Password: absent means keep, the clear flag removes it, anything else replaces it
+            if "mqtt" in data:
+                password = data["mqtt"].get("password")
+                if data["mqtt"].get("clear_password") is True:
+                    if "password" in config["mqtt"]:
+                        config["mqtt"]["password"] = ""  # deleting the key would drop the comments that follow it
+                elif password is not None:
+                    config["mqtt"]["password"] = password
+                else:
+                    # Go through restore(), so a kept password is not sent to another broker
+                    config = config_utils.redact(config)
             config = config_utils.restore(config, stored)
         except config_utils.SecretError as e:
             return JSONResponse({"success": False, "message": str(e), "password_required": True}, status_code=400)

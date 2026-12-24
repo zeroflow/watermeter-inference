@@ -344,11 +344,6 @@ def _section(config: Any, name: str) -> Dict[str, Any]:
     return section if isinstance(section, dict) else {}
 
 
-def _copy(config: Any) -> Any:
-    # deepcopy would write merged keys (<<: *name) out, including a secret that is hidden at its source
-    return load_config_string(dump_config_string(config)) if isinstance(config, CommentedMap) else copy.deepcopy(config)
-
-
 def _nodes(root: Any) -> Iterator[Any]:
     """Every mapping and list below ``root`` once, also if aliases share them."""
     seen, todo = set(), [root]
@@ -360,114 +355,148 @@ def _nodes(root: Any) -> Iterator[Any]:
             todo.extend(node.values() if isinstance(node, dict) else node)
 
 
-def _own_items(node: Any) -> list[tuple[Any, Any]]:
-    """Keys (or indexes) and values of a mapping or list, without what a merge key adds."""
-    if isinstance(node, CommentedMap):
-        return list(node.non_merged_items())
-    return list(node.items() if isinstance(node, dict) else enumerate(node))
-
-
-def _yaml_child(node: Any, key: str, seen: frozenset = frozenset()) -> Any:
-    """Value node of a key in a composed mapping, also if a merge key (<<) provides it. None if there is none."""
-    if not isinstance(node, yaml.MappingNode) or id(node) in seen:
-        return None
-    for name, value in node.value:
-        if name.value == key:
-            return value
-    for name, value in node.value:
-        if name.value == "<<":
-            for source in value.value if isinstance(value, yaml.SequenceNode) else [value]:
-                found = _yaml_child(source, key, seen | {id(node)})
-                if found is not None:
-                    return found
-    return None
-
-
-def _shared_secrets(config: Any) -> set[tuple[str, str]]:
-    """Secret paths whose value can also be read somewhere else, through an alias or a merge key."""
-    present = {}
-    for path, kind in SECRET_PATHS.items():
-        value = _section(config, path[0]).get(path[1])
-        if _is_hidden(value) and (kind == "value" or redact_url(value) != value):
-            present[path] = value
-    if not present:
-        return set()
-    # The composed document has one node per anchor, so sharing shows as a node with several parents
+def _compose(text: str) -> Any:
+    """Node tree of a YAML text. An anchor has one node, so an alias shows as a node that is used more than once."""
     try:
-        root = yaml.compose(dump_config_string(config))
+        return yaml.compose(text)
     except yaml.YAMLError:  # the message quotes lines of the config
         raise SecretError("The config uses YAML anchors in a way that cannot be checked, remove them.") from None
-    parents: Dict[int, list[Any]] = {id(root): []}
-    todo = [root]
+
+
+def _yaml_uses(root: Any) -> tuple[Dict[int, int], Dict[int, Any]]:
+    """How often each node of a composed document is used, and the nodes, both by id."""
+    uses, nodes, todo = {id(root): 1}, {id(root): root}, [root]
     while todo:
         node = todo.pop()
-        if isinstance(node, yaml.MappingNode):
-            children = [child for pair in node.value for child in pair]
-        else:
-            children = node.value if isinstance(node, yaml.SequenceNode) else []
-        for child in children:
-            if id(child) not in parents:
-                parents[id(child)] = []
+        children = [] if isinstance(node, yaml.ScalarNode) else node.value
+        for child in [c for pair in children for c in pair] if isinstance(node, yaml.MappingNode) else children:
+            uses[id(child)] = uses.get(id(child), 0) + 1
+            if id(child) not in nodes:
+                nodes[id(child)] = child
                 todo.append(child)
-            parents[id(child)].append(node)
+    return uses, nodes
 
-    shared = set()
-    for path, value in present.items():
-        # The same object at two places: PyYAML (the running config) copies merged keys, and ruamel writes aliased
-        # binary values out, so neither is an alias in the dump. Python reuses short text, booleans and small
-        # numbers itself, so those say nothing.
+
+def _yaml_values(node: Any, key: str) -> Iterator[tuple[Any, bool]]:
+    """All values that a composed mapping has for a key, and if a merge key (<<) supplies them."""
+    seen, todo = set(), [(node, False)]
+    while todo:
+        node, merged = todo.pop()
+        if isinstance(node, yaml.SequenceNode) and merged:
+            todo.extend((source, True) for source in node.value)
+        if not isinstance(node, yaml.MappingNode) or id(node) in seen:
+            continue
+        seen.add(id(node))
+        yield from ((value, merged) for name, value in node.value if name.value == key)
+        todo.extend((value, True) for name, value in node.value if name.value == "<<")
+
+
+def _is_secret(value: Any, kind: str) -> bool:
+    return _is_hidden(value) and (kind == "value" or redact_url(value) != str(value))
+
+
+def refuse_unclear_secrets(config: Any) -> None:
+    """Raise if an alias or merge key supplies or reaches a secret, because then it is readable in a second place.
+
+    The service still runs with such a file. It only cannot be shown or saved in the web UI.
+    """
+    if not isinstance(config, dict):
+        return
+    root = _compose(dump_config_string(config))
+    uses, _ = _yaml_uses(root)
+    for (section_name, key), kind in SECRET_PATHS.items():
+        unclear = False
+        for section, section_merged in _yaml_values(root, section_name):
+            for node, merged in _yaml_values(section, key):
+                text = node.value if isinstance(node, yaml.ScalarNode) else "?"
+                if not node.tag.endswith(":null") and _is_secret(text, kind):
+                    unclear |= section_merged or merged or max(uses[id(n)] for n in (root, section, node)) > 1
+        # The same object in two places: PyYAML (the running config) copies merged keys, and ruamel writes aliased
+        # binary values out, so neither is an alias in the dump. Python itself reuses short text, booleans and small
+        # numbers, so those say nothing.
+        value = _section(config, section_name).get(key)
         reused = isinstance(value, int) and -5 <= value <= 256 or isinstance(value, str) and len(value) < 2
-        if not reused and sum(item is value for node in _nodes(config) for _, item in _own_items(node)) > 1:
-            shared.add(path)
-        node = _yaml_child(_yaml_child(root, path[0]), path[1])
-        while node is not None:
-            # Any reference to the root makes the whole document readable again below it
-            if len(parents[id(node)]) > (0 if node is root else 1):
-                shared.add(path)
-                break
-            node = parents[id(node)][0] if node is not root else None
-    return shared
+        if _is_secret(value, kind) and not reused:
+            unclear |= sum(v is value for n in _nodes(config) for v in (n.values() if isinstance(n, dict) else n)) > 1
+        if unclear:
+            raise SecretError(
+                f"{section_name}.{key} is a secret, but a YAML alias (*name) or merge key (<<) supplies it or uses it "
+                f"in another place, where it would be readable. In config.yaml, write the {section_name} section out "
+                "without them. Until then the config cannot be shown or saved here."
+            )
 
 
-def refuse_shared_secrets(config: Any) -> None:
-    """Raise if a secret is readable at a second place, where nothing would hide it."""
-    for section, key in sorted(_shared_secrets(config)):
-        raise SecretError(
-            f"{section}.{key} is a secret, but a YAML alias (*name) or merge key (<<) also uses it in "
-            f"another place, where it would be readable. Write the {section} section without sharing it."
-        )
+def _verify_redacted(original: str, redacted: str) -> None:
+    """Raise if a secret of the original text is still in the redacted one. Does not rely on how it was redacted."""
+    loader = yaml.SafeLoader(original)
+    try:
+        root = loader.get_single_node()
+        secrets = []
+        for path, kind in SECRET_PATHS.items():
+            node = root
+            for key in path:  # PyYAML itself resolves merge keys here, as it does for the service
+                if isinstance(node, yaml.MappingNode):
+                    loader.flatten_mapping(node)
+                    node = next((value for name, value in reversed(node.value) if name.value == key), None)
+                else:
+                    node = None
+            if isinstance(node, yaml.ScalarNode) and not node.tag.endswith(":null") and _is_secret(node.value, kind):
+                secrets.append(node.value)
+    except yaml.YAMLError:
+        raise SecretError("The config cannot be checked for secrets, so it is not shown.") from None
+    finally:
+        loader.dispose()
+
+    def count(text: str, secret: str) -> tuple[int, int]:
+        """Scalars that hold the secret: all, and those that an alias or merge key can bring to another place."""
+        root = _compose(text)
+        uses, nodes = _yaml_uses(root)
+        risky = [node for i, node in nodes.items() if uses[i] > 1]
+        for node in nodes.values():
+            if isinstance(node, yaml.MappingNode):
+                risky += [value for name, value in node.value if name.value == "<<"]
+        reached = {i for node in risky for i in _yaml_uses(node)[1]}
+        found = [i for i, node in nodes.items() if isinstance(node, yaml.ScalarNode) and node.value == secret]
+        return len(found), len(reached.intersection(found))
+
+    for secret in secrets:
+        # An equal value elsewhere, such as a user name, may stay. The secret itself must be gone.
+        left, reachable = count(redacted, secret)
+        if reachable or left >= count(original, secret)[0]:
+            raise SecretError("A stored secret could not be hidden, so the config is not shown.")
+
+
+def _reload(text: str) -> CommentedMap:
+    try:
+        return load_config_string(text)
+    except Exception:  # ruamel cannot read back every merge key it writes, and its messages can quote values
+        raise SecretError("The config uses YAML merge keys (<<) that cannot be written back, remove them.") from None
+
+
+def redact_text(config: Any) -> str:
+    """YAML text of the config with every stored secret replaced by the placeholder (comments kept).
+
+    Raises:
+        SecretError: a secret cannot be hidden safely.
+    """
+    refuse_unclear_secrets(config)
+    original = dump_config_string(config)
+    copied = _reload(original)
+    for (section_name, key), kind in SECRET_PATHS.items():
+        section = _section(copied, section_name)
+        value = section.get(key)
+        if _is_secret(value, kind):
+            hidden = SECRET_PLACEHOLDER if kind == "value" else redact_url(value)
+            quoted = isinstance(value, (DoubleQuotedScalarString, SingleQuotedScalarString))
+            section[key] = type(value)(hidden) if quoted else hidden
+    text = dump_config_string(copied)
+    _verify_redacted(original, text)
+    return text
 
 
 def redact(config: Any) -> Any:
-    """Return a copy of the config with every stored secret replaced by the placeholder (comments kept).
-
-    Raises:
-        SecretError: a secret is shared in a way that cannot be hidden.
-    """
-    shared = _shared_secrets(config)  # before copying, which loses the anchors of some value types
-    config = _copy(config)
-    for path, kind in SECRET_PATHS.items():
-        section = _section(config, path[0])
-        value = section.get(path[1])
-        if not _is_hidden(value):
-            continue
-        hidden = SECRET_PLACEHOLDER if kind == "value" else redact_url(value)
-        if hidden == value:
-            continue
-        if isinstance(value, (DoubleQuotedScalarString, SingleQuotedScalarString)):
-            hidden = type(value)(hidden)
-        section[path[1]] = hidden
-        if path not in shared:
-            continue
-        # A file edited by hand. Hiding every equal value is safe here, because such a config cannot be saved anyway
-        for node in _nodes(config):
-            for name, item in _own_items(node):
-                if isinstance(node, dict) and name == value:
-                    raise SecretError(f"{path[0]}.{path[1]} is also used as a key. Remove that from the config file.")
-                if item == value and not isinstance(node, tuple):
-                    node[name] = hidden
-    # Copied again, because mappings with a merge key still hold the old values of its source
-    return _copy(config) if shared else config
+    """Like redact_text, as a config."""
+    return _reload(redact_text(config)) if isinstance(config, dict) else copy.deepcopy(config)
 
 
 def _strings(root: Any) -> Iterator[str]:
@@ -488,10 +517,10 @@ def restore(submitted: Any, stored: Any) -> Any:
     """Put the stored secrets back where a submitted config has the placeholder. Changes and returns ``submitted``.
 
     Raises:
-        SecretError: a placeholder has no stored counterpart, the secret was saved for another server, or it is
-            shared with another part of the config.
+        SecretError: a placeholder has no stored counterpart, the secret was saved for another server, or an
+            alias or merge key uses it.
     """
-    refuse_shared_secrets(submitted)
+    refuse_unclear_secrets(submitted)
 
     mqtt = _section(submitted, "mqtt")
     if mqtt.get("password") == SECRET_PLACEHOLDER:

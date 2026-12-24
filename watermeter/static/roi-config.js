@@ -1582,6 +1582,9 @@
             try {
                 const response = await fetch('/api/roi/config');
                 const data = await response.json();
+                if (!response.ok) {
+                    alert('The saved regions cannot be shown. ' + data.message);
+                }
 
                 // Fisheye correction
                 if (data.fisheye_correction !== null && data.fisheye_correction !== undefined) {

@@ -171,6 +171,16 @@ for _name, _use in {"root alias": "*r", "root merge": "{<<: *r}", "root in a lis
         + _use.replace("{", "{{").replace("}", "}}")
         + "\n"
     )
+# A secret that a merge key supplies, instead of one that leaks through it
+INLINE = {
+    "inline merge": "mqtt:\n  broker: b\n  <<: {password: hunter2}\n",
+    "inline merge list": "mqtt:\n  broker: b\n  <<: [{password: hunter2}]\n",
+    "inline merge, number": "mqtt:\n  broker: b\n  <<: {password: 12345}\n",
+    "inline merge, camera": 'images:\n  <<: {src: "http://u:hunter2@cam/i"}\n',
+    "nested inline merge": "mqtt:\n  broker: b\n  <<: {<<: {password: hunter2}}\n",
+    "merged section": "<<: {mqtt: {broker: b, password: hunter2}}\nother: 1\n",
+    "overridden source": "mqtt:\n  broker: b\n  <<: {password: hunter2}\n  password: other\n",
+}
 STORED = {"mqtt": {"broker": "b", "port": 1, "password": "hidden"}}
 
 
@@ -185,9 +195,42 @@ class TestSharedSecrets:
             restore(load(SHARED[name].format(pw=password)), STORED)
 
     @pytest.mark.parametrize("name", SHARED)
-    def test_redact_hides_every_place(self, name):
+    def test_shared_password_is_not_displayed(self, name):
         """A file edited by hand can have such an alias already."""
-        assert "hidden" not in config_utils.dump_config_string(redact(load(SHARED[name].format(pw="hidden"))))
+        with pytest.raises(SecretError, match="write the mqtt section out") as error:
+            redact(load(SHARED[name].format(pw="hidden")))
+        assert "hidden" not in str(error.value)
+
+    @pytest.mark.parametrize("name", INLINE)
+    def test_secret_from_a_merge_source(self, test_client, mock_service, config_file, name, caplog):
+        """Neither shown nor saved, and the message names the section."""
+        config_file.write_text(INLINE[name])
+        section = "images" if "camera" in name else "mqtt"
+        for action in (redact, lambda config: restore(config, {})):
+            with pytest.raises(SecretError, match=f"write the {section} section out"):
+                action(load(INLINE[name]))
+        mock_service.config = load(INLINE[name])
+        for url in ("/api/config", "/api/mqtt/config", "/api/roi/config", "/api/models", "/api/calibration/status"):
+            response = test_client.get(url)
+            assert response.status_code == 500, url
+            assert "hunter2" not in response.text and "12345" not in response.text
+        response = test_client.post("/api/mqtt/config", json={"mqtt": {"username": "x"}})
+        assert response.status_code == 400
+        assert config_file.read_text() == INLINE[name]
+        assert "hunter2" not in caplog.text and "12345" not in caplog.text
+
+    @pytest.mark.parametrize("name", [n for n in [*SHARED, *INLINE] if n != "overridden source"])
+    def test_final_check_works_without_the_rule(self, name, monkeypatch):
+        """Even if the rule missed a shape, the redacted text is compared with the original before it is returned."""
+        text = {**SHARED, **INLINE}[name].replace("{pw}", "hunter2").replace("{{", "{").replace("}}", "}")
+        if name in INLINE:
+            text = INLINE[name]
+        monkeypatch.setattr(config_utils, "refuse_unclear_secrets", lambda config: None)
+        try:
+            shown = config_utils.redact_text(load(text))
+        except SecretError as error:
+            shown = str(error)
+        assert "hunter2" not in shown and "12345" not in shown
 
     # PyYAML and ruamel give each of these its own type
     TYPED = ["12345", "1", "true", "1.50", "0x1F", "2024-01-02", "2024-01-02 10:11:12", "!!binary aGlkZGVu"]
@@ -197,10 +240,9 @@ class TestSharedSecrets:
     def test_shared_password_that_is_not_text(self, name, password):
         """Numbers, booleans, dates and binary values are hidden everywhere and refused when saved."""
         text = SHARED[name].replace("port: 1", "port: 7").replace("rotation: 1", "rotation: 7").format(pw=password)
-        shown = config_utils.dump_config_string(redact(load(text)))
-        assert password.split()[-1] not in shown
-        with pytest.raises(SecretError, match="mqtt.password is a secret, but a YAML alias"):
-            restore(load(text), STORED)
+        for action in (redact, lambda config: restore(config, STORED)):
+            with pytest.raises(SecretError, match="mqtt.password is a secret, but a YAML alias"):
+                action(load(text))
 
     @pytest.mark.parametrize("password", TYPED)
     def test_password_that_is_not_text_round_trips(self, password):
@@ -211,14 +253,6 @@ class TestSharedSecrets:
         assert f"password: {P}\nother:\n  - 1\n  - true\n" in shown
         restored = restore(load(shown), stored)
         assert config_utils.dump_config_string(restored) == config_utils.dump_config_string(load(text))
-
-    def test_merged_copy_of_a_shared_value(self, test_client, config_file):
-        """The MQTT form reads the mapping itself, which holds its own copy of merged values."""
-        config_file.write_text("base: &b\n  note: &p hidden\nmqtt:\n  <<: *b\n  broker: b\n  password: *p\n")
-        for url in ("/api/config", "/api/mqtt/config"):
-            response = test_client.get(url)
-            assert response.status_code == 200
-            assert "hidden" not in response.text
 
     RUNNING = {
         "alias": "mqtt: &m\n  broker: b\n  password: {pw}\ndetection:\n  markers: [*m]\n",
@@ -242,8 +276,9 @@ class TestSharedSecrets:
         monkeypatch.setattr(models_module, "get_model_manager", lambda: ModelManager(str(tmp_path / "models")))
         for url in ("/api/roi/config", "/api/models", "/api/calibration/status"):
             response = test_client.get(url)
-            assert response.status_code == 200, (url, response.text)
+            assert response.status_code == 500, url
             assert password not in response.text
+            assert "write the mqtt section out" in response.json()["message"]
         assert password not in str(analog_rois_from_config(mock_service.config))
 
     def test_roi_config_with_an_ordinary_password(self, test_client, mock_service):
@@ -274,8 +309,8 @@ class TestSharedSecrets:
         assert restore(redact(config), config)["mqtt"]["password"] == "typed"
 
     def test_secret_as_a_key(self):
-        """A key cannot be replaced safely, so nothing is shown."""
-        with pytest.raises(SecretError, match="used as a key"):
+        """An alias can also be a key."""
+        with pytest.raises(SecretError, match="mqtt.password is a secret"):
             redact(load("mqtt:\n  broker: b\n  password: &p hidden\nother:\n  *p : 1\n"))
 
     @pytest.mark.parametrize(
@@ -299,11 +334,6 @@ class TestSharedSecrets:
         ):
             assert response.status_code in (200, 400, 500)
             assert "hidden" not in response.text
-
-    def test_recursive_merge_lookup_terminates(self):
-        """Merge keys can point back at the mapping that contains them."""
-        root = yaml.compose("mqtt: &m\n  <<: {<<: *m}\n")
-        assert config_utils._yaml_child(config_utils._yaml_child(root, "mqtt"), "password") is None
 
     @pytest.mark.parametrize(
         "text",
