@@ -15,12 +15,12 @@ fi
 echo "Found: $(uv --version)"
 
 VENV_DIR=".venv"
-echo "Creating virtual environment in '$VENV_DIR' (Python >=3.10)..."
-uv venv "$VENV_DIR" --python ">=3.10"
+echo "Creating virtual environment in '$VENV_DIR' (Python >=3.11)..."
+uv venv "$VENV_DIR" --python ">=3.11"
 
 # Verify the interpreter version
-if ! "$VENV_DIR/bin/python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
-    echo "Error: Python 3.10 or later is required."
+if ! "$VENV_DIR/bin/python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then
+    echo "Error: Python 3.11 or later is required."
     exit 1
 fi
 echo "Using: $("$VENV_DIR/bin/python" --version)"

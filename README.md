@@ -4,6 +4,9 @@
 
 AI-powered water meter reader with live dashboard, built-in model training, and Home Assistant integration. Uses OpenVINO for fast inference on CPU/GPU.
 
+> [!IMPORTANT]
+> **Upgrading: the image now needs a CPU with AVX2.** It runs OpenVINO 2026, which no longer supports older CPUs. On a CPU without AVX2 the container stops at every start, and its log says why; configuration, data and models are not changed. These CPUs are not supported any more, and there is no separate image for them. In a virtual machine the CPU type may hide AVX2, see [Requirements](#requirements). On all other machines there is nothing to do: configuration, data and your own models keep working.
+
 ![Dashboard Screenshot](docs/screenshot.png)
 
 > [!WARNING]
@@ -34,6 +37,18 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 - **Synthetic Data Generation**: Augment training datasets with rendered digit and arrow images composited onto photo backgrounds
 - **Config Wizard**: Guided first-run setup via `/roi-config?setup=1`
 - **Pretrained Model Management**: Download and manage pretrained base models for training
+
+## Requirements
+
+- **CPU:** x86-64 with AVX2. Check it on the machine that runs Docker; `0` means not supported:
+
+  ```bash
+  grep -c -w avx2 /proc/cpuinfo
+  ```
+
+- **Virtual machine:** the VM must pass AVX2 on. If the command prints `0` in the VM but not on its host, set the CPU type of the VM to `host` (Proxmox: *Hardware > Processors > Type*), then shut the VM down and start it again.
+- **Disk:** about 1.1 GB to download and 3 to 4 GB for the unpacked image, plus your models and training images.
+- **Docker** with the compose plugin. The image brings everything else: Ubuntu 24.04, Python 3.12 and OpenVINO 2026.5.
 
 ## Quick Start
 
@@ -227,7 +242,7 @@ There are 45+ endpoints in total. The interactive API pages are disabled; the ro
 
 ### Local Environment
 
-The dev environment is a [uv](https://docs.astral.sh/uv/)-managed `.venv` (Python 3.10+):
+The dev environment is a [uv](https://docs.astral.sh/uv/)-managed `.venv` (Python 3.11 or newer, which OpenVINO 2026.5 needs; the image and CI use 3.12):
 
 ```bash
 ./setup.sh
