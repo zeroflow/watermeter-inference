@@ -10,7 +10,7 @@ import yaml
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse
 
-from .. import watermeter_service
+from .. import config_utils, watermeter_service
 from ..image_hash import compute_prune_preview, confirm_prune, purge_duplicates
 from ..inference import get_inference_service
 from ..mislabel_detector import confirm_mislabeled, scan_mislabeled
@@ -91,8 +91,9 @@ async def list_models(model_type: str = None):
 
             # Determine active models from config
             service = watermeter_service.get_service()
-            active_digits = model_mgr.get_active_model("digits", service.config)
-            active_arrows = model_mgr.get_active_model("arrows", service.config)
+            config = config_utils.redact(service.config)
+            active_digits = model_mgr.get_active_model("digits", config)
+            active_arrows = model_mgr.get_active_model("arrows", config)
 
             return JSONResponse(
                 {

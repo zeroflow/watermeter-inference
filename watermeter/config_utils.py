@@ -413,10 +413,12 @@ def _shared_secrets(config: Any) -> set[tuple[str, str]]:
 
     shared = set()
     for path, value in present.items():
-        # ruamel writes aliased binary values out instead of keeping the alias
-        if isinstance(value, bytes):
-            if sum(item == value for node in _nodes(config) for _, item in _own_items(node)) > 1:
-                shared.add(path)
+        # The same object at two places: PyYAML (the running config) copies merged keys, and ruamel writes aliased
+        # binary values out, so neither is an alias in the dump. Python reuses short text, booleans and small
+        # numbers itself, so those say nothing.
+        reused = isinstance(value, int) and -5 <= value <= 256 or isinstance(value, str) and len(value) < 2
+        if not reused and sum(item is value for node in _nodes(config) for _, item in _own_items(node)) > 1:
+            shared.add(path)
         node = _yaml_child(_yaml_child(root, path[0]), path[1])
         while node is not None:
             # Any reference to the root makes the whole document readable again below it
@@ -427,7 +429,7 @@ def _shared_secrets(config: Any) -> set[tuple[str, str]]:
     return shared
 
 
-def _refuse_shared_secrets(config: Any) -> None:
+def refuse_shared_secrets(config: Any) -> None:
     """Raise if a secret is readable at a second place, where nothing would hide it."""
     for section, key in sorted(_shared_secrets(config)):
         raise SecretError(
@@ -489,7 +491,7 @@ def restore(submitted: Any, stored: Any) -> Any:
         SecretError: a placeholder has no stored counterpart, the secret was saved for another server, or it is
             shared with another part of the config.
     """
-    _refuse_shared_secrets(submitted)
+    refuse_shared_secrets(submitted)
 
     mqtt = _section(submitted, "mqtt")
     if mqtt.get("password") == SECRET_PLACEHOLDER:

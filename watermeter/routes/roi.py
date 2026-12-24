@@ -161,6 +161,8 @@ async def set_image_source(request: Request):
         stored = config_utils.load_config(config_path) if config_path.exists() else {}
         try:
             url = config_utils.restore_url(url, (stored.get("images") or {}).get("src"))
+            stored.setdefault("images", {})["src"] = url
+            config_utils.refuse_shared_secrets(stored)
         except config_utils.SecretError as e:
             return JSONResponse({"success": False, "message": str(e)}, status_code=400)
 
@@ -263,7 +265,11 @@ async def get_roi_reference_image():
 async def get_roi_config():
     """Get the current ROI configuration."""
     service = watermeter_service.get_service()
-    detection = service.config.get("detection", {})
+    try:
+        # A YAML alias in a file edited by hand can put a secret into this section
+        detection = config_utils.redact(service.config).get("detection") or {}
+    except config_utils.SecretError as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
     return JSONResponse(
         {
             "fisheye_correction": detection.get("fisheye_correction"),

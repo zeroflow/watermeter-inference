@@ -11,7 +11,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from .. import watermeter_service
+from .. import config_utils, watermeter_service
 from ..arrow_calibration import (
     CalibrationError,
     DialCalibration,
@@ -166,7 +166,10 @@ def _bad_roi_id(roi_id: str):
 )
 async def calibration_status():
     service = watermeter_service.get_service()
-    config = service.config
+    try:
+        config = config_utils.redact(service.config)
+    except config_utils.SecretError as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
     doc = _load_calibration_doc(config)
     summary = None
     if doc:

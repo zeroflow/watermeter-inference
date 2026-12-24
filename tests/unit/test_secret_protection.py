@@ -10,12 +10,15 @@ import pytest
 import yaml
 from fastapi.templating import Jinja2Templates
 
+import watermeter.routes.models as models_module
 import watermeter.routes.mqtt as mqtt_module
 import watermeter.routes.pages as pages_module
 from watermeter import config_utils
+from watermeter.calibrated_arrows import analog_rois_from_config
 from watermeter.config_utils import SECRET_PLACEHOLDER as P
 from watermeter.config_utils import SecretError, mask_url, redact, redact_url, restore, restore_url
 from watermeter.image_pipeline import ImagePipeline
+from watermeter.model_manager import ModelManager
 from watermeter.url_guard import describe_fetch_error
 
 PASSWORD = "Mqtt#Hidden:1"
@@ -216,6 +219,59 @@ class TestSharedSecrets:
             response = test_client.get(url)
             assert response.status_code == 200
             assert "hidden" not in response.text
+
+    RUNNING = {
+        "alias": "mqtt: &m\n  broker: b\n  password: {pw}\ndetection:\n  markers: [*m]\n",
+        "merge": "mqtt: &m\n  broker: b\n  password: {pw}\ndetection:\n  digits:\n    <<: *m\n",
+        "value": "mqtt:\n  broker: b\n  password: &p {pw}\ndetection:\n  analogs:\n    rois: [{{x: 1, note: *p}}]\n",
+        "names": (
+            "mqtt:\n  broker: b\n  password: &p {pw}\n"
+            "inference:\n  arrows_mode: *p\n  digits_model: *p\n  arrows_model: *p\n"
+        ),
+    }
+
+    @pytest.mark.parametrize("password", ["hidden", "98765"])
+    @pytest.mark.parametrize("parse", [yaml.safe_load, load])
+    @pytest.mark.parametrize("name", RUNNING)
+    def test_routes_that_return_the_running_config(
+        self, test_client, mock_service, monkeypatch, tmp_path, name, parse, password
+    ):
+        """The service holds a PyYAML dict after a start and a ruamel map after a save in the wizard."""
+        mock_service.config = parse(self.RUNNING[name].format(pw=password))
+        mock_service.calibration_session.status.return_value = {}
+        monkeypatch.setattr(models_module, "get_model_manager", lambda: ModelManager(str(tmp_path / "models")))
+        for url in ("/api/roi/config", "/api/models", "/api/calibration/status"):
+            response = test_client.get(url)
+            assert response.status_code == 200, (url, response.text)
+            assert password not in response.text
+        assert password not in str(analog_rois_from_config(mock_service.config))
+
+    def test_roi_config_with_an_ordinary_password(self, test_client, mock_service):
+        """Values that only happen to be equal stay as they are."""
+        mock_service.config = yaml.safe_load(
+            "mqtt:\n  broker: b\n  password: 180\ndetection:\n  rotation: 180\n  digits: {count: 3, rois: []}\n"
+        )
+        data = test_client.get("/api/roi/config").json()
+        assert data["rotation"] == 180
+        assert data["digits"] == {"count": 3, "rois": []}
+
+    def test_wizard_refuses_a_shared_camera_section(self, test_client, config_file, camera):
+        """Nothing is requested or written when new credentials would become readable elsewhere."""
+        text = "images: &i\n  src: http://cam.example/i.jpg\ndetection:\n  markers: [*i]\n"
+        config_file.write_text(text)
+        response = test_client.post("/api/roi/image-source", json={"url": "http://u:hidden@cam.example/i.jpg"})
+        assert response.status_code == 400
+        assert "images.src is a secret, but a YAML alias" in response.json()["message"]
+        assert not camera.requests
+        assert config_file.read_text() == text
+
+    def test_shipped_config_is_accepted(self):
+        """With and without secrets in it."""
+        config = config_utils.load_config(Path(__file__).resolve().parents[2] / "config.yaml")
+        restore(redact(config), config)
+        config["mqtt"]["password"] = "typed"
+        config["images"]["src"] = CAMERA
+        assert restore(redact(config), config)["mqtt"]["password"] == "typed"
 
     def test_secret_as_a_key(self):
         """A key cannot be replaced safely, so nothing is shown."""

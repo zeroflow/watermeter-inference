@@ -52,7 +52,9 @@ def analog_rois_from_config(config: dict) -> dict[str, dict] | None:
     if config.get("images", {}).get("process_separate", False):
         return None
     analog_rois = config.get("detection", {}).get("analogs", {}).get("rois", [])
-    return {f"analog_{i + 1}": dict(r) for i, r in enumerate(analog_rois)}
+    # Only the geometry: the result is part of /api/status, and a YAML alias could add any other config value
+    keys = ("x", "y", "width", "height")
+    return {f"analog_{i + 1}": {k: r[k] for k in keys if k in r} for i, r in enumerate(analog_rois)}
 
 
 class CalibratedArrowDetector:
