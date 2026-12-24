@@ -4,8 +4,17 @@
 </div>
 {% endif %}
 
-{# --- Pipeline status banner (Issue #2) --- #}
-{% if pipeline_status is defined and pipeline_status %}
+{# --- Health banner; while there is no problem, a small pipeline status badge (Issue #2) --- #}
+{% macro reading_age(seconds) -%}
+    {% if seconds is defined and seconds is not none %}Last accepted reading: {{ seconds | age }} ago{% else %}No accepted reading yet{% endif %}
+{%- endmacro %}
+{% if health is defined and health.problem %}
+<div class="health-banner" data-reason="{{ health.reason }}">
+    <strong>⚠️ {{ health.message }}</strong>
+    <span>{{ health.hint }}</span>
+    <span class="health-age">{{ reading_age(health.age_seconds) }}</span>
+</div>
+{% elif pipeline_status is defined and pipeline_status %}
 {% set pclass = {
     'OK': 'pipeline-ok',
     'DEGRADED': 'pipeline-degraded',
@@ -16,22 +25,11 @@
 <div class="pipeline-status-badge {{ pclass }}">
     <span class="pipeline-status-dot"></span>
     <strong>{{ pipeline_status }}</strong>
-    {% if last_valid_reading_age_seconds is defined and last_valid_reading_age_seconds is not none %}
-        {% set s = last_valid_reading_age_seconds %}
-        {% if s < 60 %}
-            <span>Letztes gültiges Reading: vor {{ s }}s</span>
-        {% elif s < 3600 %}
-            <span>Letztes gültiges Reading: vor {{ (s // 60) }} Min</span>
-        {% else %}
-            <span>Letztes gültiges Reading: vor {{ (s // 3600) }}h {{ ((s % 3600) // 60) }} Min</span>
-        {% endif %}
-    {% else %}
-        <span>Noch kein gültiges Reading</span>
-    {% endif %}
+    <span>{{ reading_age(health.age_seconds if health is defined else last_valid_reading_age_seconds) }}</span>
     {% if consecutive_alignment_failures and consecutive_alignment_failures > 0 %}
         <span class="failure-counter">{{ consecutive_alignment_failures }} consecutive failures</span>
     {% endif %}
-    {% if last_alignment_error %}
+    {% if last_alignment_error and pipeline_status != 'OK' %}
         <span class="failure-reason">({{ last_alignment_error }})</span>
     {% endif %}
 </div>

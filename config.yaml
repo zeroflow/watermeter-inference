@@ -71,11 +71,18 @@ homeassistant:
   enabled: false  # Set to false to disable MQTT publishing during testing
   discovery_prefix: "homeassistant"
   publish_topic: "homeassistant/sensor/watermeter/state"
+  # device_id: "watermeter_ai"  # a second instance on the same broker needs its own device_id, publish_topic
+  #                             # and mqtt.client_id; changing it creates new entities
 
   device:
     name: "DIY AI Water Meter"
     manufacturer: "with Claude Code"
     model: "OpenVINO Inference"
+
+# Health: when the reading is reported as a problem (dashboard banner, Home Assistant "Problem" sensor)
+# health:
+#   max_reading_age_minutes: 30     # default: 3 reading intervals, at least 30; 720 with trigger.mode "mqtt"
+#   max_consecutive_rejections: 10
 
 # Inference Settings
 inference:

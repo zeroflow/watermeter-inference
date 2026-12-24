@@ -98,6 +98,9 @@ async def lifespan(app: FastAPI):
     # Start periodic training stats publishing (independent of trigger mode)
     service.start_stats_loop()
 
+    # Evaluate the health every minute, so a missing reading is noticed too
+    service.start_health_loop()
+
     # Start cyclic loop if configured
     if trigger_mode in ("cyclic", "both"):
         service.start_cyclic_loop()
@@ -131,6 +134,7 @@ async def lifespan(app: FastAPI):
     # Shutdown
     logger.info("Shutting down Water Meter Dashboard...")
     service = get_service()
+    service.stop_health_loop()
     service.stop_stats_loop()
     service.stop_cyclic_loop()
     service.stop_mqtt()

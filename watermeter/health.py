@@ -1,0 +1,170 @@
+"""Decides whether the displayed meter reading can be trusted, and why not.
+
+One pure function for all outputs, so Home Assistant, the dashboard and the status API never disagree. It takes no
+lock and does no I/O: the health timer must get an answer while a reading hangs.
+"""
+
+from dataclasses import asdict, dataclass
+from datetime import datetime
+
+MIN_READING_AGE_S = 30 * 60  # cyclic: at least this long, however short the interval is
+TRIGGERED_READING_AGE_S = 12 * 60 * 60  # only the sender knows when the next trigger is due
+DEFAULT_MAX_REJECTIONS = 10  # above plausibility.reanchor_after (6): a gap that heals itself raises no alarm
+STARTUP_GRACE_S = 5 * 60  # every start triggers a reading at once
+
+FAILURE_TEXTS = {
+    "camera": (
+        "The camera did not deliver an image",
+        "Check that the camera is switched on and that its address in the configuration is correct.",
+    ),
+    "alignment": (
+        "The camera image could not be aligned",
+        "Check that the camera has not moved, the lens is clean and the light works.",
+    ),
+    "recognition": (
+        "The digits and dials could not be recognized",
+        "Check the active models on the Training page.",
+    ),
+    "internal": ("The reading failed with an unexpected error", "Check the container log."),
+}
+
+
+@dataclass(frozen=True)
+class HealthLimits:
+    """When a rejected or missing reading becomes a problem."""
+
+    max_reading_age_s: float
+    max_rejections: int
+    triggered_only: bool  # readings come from MQTT triggers only
+
+
+@dataclass(frozen=True)
+class HealthSnapshot:
+    """The part of the service state that decides about the health."""
+
+    pipeline_status: str
+    last_good_reading: datetime | None
+    started_at: datetime
+    reset_at: datetime | None = None
+    setup_missing: str | None = None
+    failure_stage: str | None = None
+    failure_detail: str | None = None
+    consecutive_failures: int = 0
+    consecutive_rejections: int = 0
+    rejection_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class HealthResult:
+    """Problem flag, reason code (``ok`` when healthy), text for people and the last accepted reading."""
+
+    problem: bool
+    reason: str
+    message: str
+    hint: str
+    last_good_reading: str | None
+    age_seconds: int | None
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+def limits_from_config(config: dict) -> HealthLimits:
+    """Thresholds from the optional ``health`` section; the age limit follows the trigger mode when unset."""
+    health = config.get("health") or {}
+    trigger = config.get("trigger") or {}
+    triggered_only = trigger.get("mode", "mqtt") == "mqtt"
+    max_age_minutes = health.get("max_reading_age_minutes")
+    if max_age_minutes is not None:
+        max_age_s = max_age_minutes * 60
+    elif triggered_only:
+        max_age_s = TRIGGERED_READING_AGE_S
+    else:
+        max_age_s = max(MIN_READING_AGE_S, 3 * trigger.get("cyclic_interval", 300))
+    max_rejections = health.get("max_consecutive_rejections")
+    return HealthLimits(max_age_s, DEFAULT_MAX_REJECTIONS if max_rejections is None else max_rejections, triggered_only)
+
+
+def format_age(seconds: float) -> str:
+    """Age in the two largest useful units: ``45 s``, ``12 min``, ``3 h 5 min``, ``2 d 4 h``."""
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"{seconds} s"
+    minutes = seconds // 60
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, minutes = divmod(minutes, 60)
+    if hours < 24:
+        return f"{hours} h {minutes} min" if minutes else f"{hours} h"
+    days, hours = divmod(hours, 24)
+    return f"{days} d {hours} h" if hours else f"{days} d"
+
+
+def _with_detail(text: str, detail: str | None, separator: str = ": ") -> str:
+    detail = (detail or "").strip().rstrip(".")
+    return f"{text}{separator}{detail}." if detail else f"{text}."
+
+
+def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> HealthResult:
+    """Health at ``now``. Naive times are local time, as the service stores them."""
+    # astimezone() first: subtracting naive local times is off by an hour when daylight saving time changes.
+    now = now.astimezone()
+    started_at = snapshot.started_at.astimezone()
+    last_good = snapshot.last_good_reading.astimezone() if snapshot.last_good_reading else None
+    if last_good is not None and last_good > now:
+        last_good = None  # accepted while the clock was wrong: its age is unknown, not zero
+
+    age = (now - last_good).total_seconds() if last_good else None
+
+    def result(reason: str, message: str, hint: str) -> HealthResult:
+        return HealthResult(
+            problem=reason != "ok",
+            reason=reason,
+            message=message,
+            hint=hint,
+            last_good_reading=last_good.isoformat(timespec="seconds") if last_good else None,
+            age_seconds=int(age) if age is not None else None,
+        )
+
+    if snapshot.setup_missing:
+        return result(
+            "setup_incomplete",
+            _with_detail("Setup is not finished", snapshot.setup_missing),
+            "Finish the setup on the ROI and Training pages.",
+        )
+
+    if snapshot.pipeline_status in ("STALE", "FAILED"):
+        text, hint = FAILURE_TEXTS.get(snapshot.failure_stage or "", FAILURE_TEXTS["internal"])
+        if snapshot.pipeline_status == "STALE":
+            reason = "pipeline_stale"
+            if snapshot.failure_stage == "alignment":
+                text += f" {snapshot.consecutive_failures} times in a row"
+        else:
+            reason = "pipeline_failed"
+        return result(reason, _with_detail(text, snapshot.failure_detail), hint)
+
+    if snapshot.consecutive_rejections >= limits.max_rejections:
+        return result(
+            "rejected_repeatedly",
+            _with_detail(
+                f"The last {snapshot.consecutive_rejections} readings were rejected", snapshot.rejection_reason
+            ),
+            "Compare the last reading with the meter. If the reading is right, set the meter value on the Config page.",
+        )
+
+    # Without an accepted reading the age counts from the reset, or from the start.
+    reference = last_good or max(t.astimezone() for t in (snapshot.reset_at, started_at) if t is not None)
+    waited = (now - reference).total_seconds()
+    in_grace = (now - started_at).total_seconds() < STARTUP_GRACE_S
+    if waited > limits.max_reading_age_s and not in_grace:
+        return result(
+            "reading_too_old",
+            f"No reading was accepted for {format_age(waited)}.",
+            (
+                "Check that the trigger messages still arrive over MQTT."
+                if limits.triggered_only
+                else "Check the container log and try Read Now."
+            ),
+        )
+
+    return result("ok", "The reading is current.", "")

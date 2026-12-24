@@ -64,11 +64,15 @@ After a stale notification, the system SHALL send exactly one recovery notificat
 - **THEN** one recovery notification is sent
 
 ### Requirement: Separate instances
-Instances with their own publish topic and device id SHALL NOT affect each other's entities. Existing installs SHALL keep their entities without a config change.
+Instances with their own MQTT client id, publish topic and device id SHALL NOT affect each other's entities. Existing installs SHALL keep their entities without a config change.
 
 #### Scenario: Stopping a second instance
-- **WHEN** a debug instance with its own topic and device id is stopped
+- **WHEN** a debug instance with its own client id, topic and device id is stopped
 - **THEN** the entities of the production instance stay available
+
+#### Scenario: Second instance with publishing switched off
+- **WHEN** an instance that does not publish to Home Assistant is started and stopped with the default topics
+- **THEN** the entities of the publishing instance stay available
 
 #### Scenario: Update of an existing install
 - **WHEN** an existing install is updated

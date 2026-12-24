@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-86
+Next ID: BL-87
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -89,12 +89,12 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Persona**: Dave (Security), Priya (IoT Startup Dev)
   - **Effort**: M
 
-- **BL-54** `idea` — **HTMX error/reconnect banner**: if server becomes unreachable, dashboard stops updating with no visible indication. Users see stale data and assume system is working.
+- **BL-54** `done` — **HTMX error/reconnect banner**: if server becomes unreachable, dashboard stops updating with no visible indication. Users see stale data and assume system is working. Done 2026-12-24: `static/connection.js` checks `/health` on every page and shows a banner after three failures.
   - Add `htmx:sendError` handler showing "Dashboard offline — retrying..." banner
   - **Persona**: Maya (UX), Marcus (DevOps)
   - **Effort**: S
 
-- **BL-55** `idea` — **Remove German-language strings from JS**: `'Auto-refresh aktiviert'` in console, `'Fehler beim Einreichen'` shown to users on error. Breaks the English UI for non-German speakers.
+- **BL-55** `done` — **Remove German-language strings from JS**: `'Auto-refresh aktiviert'` in console, `'Fehler beim Einreichen'` shown to users on error. Breaks the English UI for non-German speakers. Done 2026-12-24: all UI text is English; a unit test guards it.
   - **Persona**: Maya (UX)
   - **Effort**: S
 
@@ -298,5 +298,6 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Effort**: L
 
 - **BL-85** `idea` — **Training notes are lost for successful models**: `config["notes"]` is written only to the metadata of failed trainings, so a note entered for a training never shows up on the finished model
+- **BL-86** `idea` — **Config page does not fit a phone**: at 360 px the "Set Value" button sticks out of its card and the description is squeezed into a narrow column.
   - **Ref**: `training_manager.py` (`_persist_failure_metadata` vs. the success metadata)
   - **Effort**: S

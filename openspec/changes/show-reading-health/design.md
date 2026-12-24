@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for motivation. `_derive_pipeline_status` in `watermeter_service.py` already derives OK, DEGRADED, REJECTED, FAILED and STALE, but only after a reading or a page view. The MQTT payload is published only for accepted readings. Protocol facts used below were checked in the paho and Home Assistant docs:
+See proposal.md for motivation. `_derive_pipeline_status` in `watermeter_service.py` already derives OK, DEGRADED, REJECTED, FAILED and STALE, but only after a reading or a page view. The MQTT payload is published for accepted and rejected readings, but not when the camera, the alignment or the recognition fails. While a reading runs, the derived status falls back to OK, which would make a timer-based signal flap. Protocol facts used below were checked in the paho and Home Assistant docs:
 
 - The Will must be set before connecting, and is not sent on a clean disconnect.
 - With a retained availability topic, Home Assistant restores the right state after its own restart.
@@ -16,9 +16,9 @@ See proposal.md for motivation. `_derive_pipeline_status` in `watermeter_service
 ## Decisions
 
 ### D1: Pure `health.evaluate()`
-Input: a snapshot of the state, the thresholds, the current time and the start time. Output: a small dataclass (problem, reason code, text, last good reading, age). It takes no lock and does no I/O, so it can run on a timer while a reading hangs.
+Input: a snapshot of the state, the thresholds, the current time and the start time. Output: a small dataclass (problem, reason code, text, last good reading, age). It takes no lock and does no I/O, so it can run on a timer while a reading hangs. While a reading runs, the pipeline status of the previous one is kept.
 
-Reasons in order of priority: setup incomplete, camera address refused, STALE, FAILED, repeated rejections, reading too old. The time of the last good reading comes from `last_update_time`. A manual value counts as accepted; after a reset the age counts from the reset.
+Reasons in order of priority: setup incomplete, STALE, FAILED, repeated rejections, reading too old. The time of the last good reading comes from `last_update_time`. A manual value counts as accepted; after a reset the age counts from the reset. The start-up grace period is 5 minutes, because every start triggers a reading at once. `harden-behind-auth` adds the reason for a refused camera address.
 
 ### D2: Three triggers
 Health is evaluated after every reading, every 60 seconds, and on connect. The timer lives in `scheduling.py` as an optional third loop.
@@ -29,10 +29,14 @@ Health is evaluated after every reading, every 60 seconds, and on connect. The t
 
 Existing sensors get the availability topic in their discovery message. New entities read the health topic. The problem sensor has `expire_after: 300`.
 
-Alternative: put health into the main state message. Rejected, because that message is only sent for accepted readings and resending it would touch the water usage entity.
+The existing pipeline status entity keeps its id and moves to the health topic.
+
+Alternative: put health into the main state message. Rejected, because resending that message on a timer would touch the water usage entity.
 
 ### D4: Connection sequence
-Set the Will, connect, and on connect publish discovery, health and then `online`. On stop, publish `offline`, wait up to 2 seconds for delivery, then disconnect and stop the loop. `reload_config` reconnects when the client id, publish topic or device id changes, because the Will is fixed at connect time. Switching publishing off sends `offline`.
+Set the Will, connect, and on connect publish discovery, health and then `online`. On stop, publish `offline`, wait up to 2 seconds for delivery, then disconnect and stop the loop. `reload_config` reconnects when the client id, publish topic or device id changes, because the Will is fixed at connect time. Switching publishing off or on also reconnects; the disconnect sends `offline`.
+
+While publishing is off, the service sets no Will and publishes nothing on the availability topic. A debug instance with publishing off and default topics would otherwise mark the real instance offline.
 
 ### D5: Identity
 New key `homeassistant.device_id`, default `watermeter_ai`, which keeps all existing entity ids. It replaces the fixed text in the device identifier, unique ids and discovery topics. `debug.sh` prints a hint when the debug config uses the default identity, but does not change it, because that instance may be the one in use.
@@ -56,9 +60,9 @@ The default of 10 is above `reanchor_after` (6), so a gap that heals itself does
 
 - [A single failed fetch turns the problem sensor on briefly] → Intended, the state is true. The README automations wait 10 minutes before alerting.
 - [Entities stay unavailable because `online` was missed] → `online` is retained and repeated with the health message.
-- [Two instances with the same publish topic] → Not solvable by the app; the README explains the two settings for a second instance.
+- [Two instances with the same publish topic or MQTT client id] → Not solvable by the app; the README lists the settings for a second instance.
 - [Users read `mqtt_connected` from the raw message] → Upgrade note in the README.
 
 ## Migration Plan
 
-Discovery messages are updated on the first connect; entity ids and history stay. After a rollback, the old version overwrites the discovery messages without availability. The three new entities then remain as orphans until deleted in Home Assistant; the README says so.
+Discovery messages are updated on the first connect; entity ids and history stay. After a rollback, the old version overwrites the discovery messages without availability. The two new entities then remain as orphans until deleted in Home Assistant; the README says so.

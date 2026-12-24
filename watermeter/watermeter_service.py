@@ -23,6 +23,7 @@ from .calibration_session import CalibrationSession
 from .confirmation import ConfirmationManager
 from .correction import CorrectionEngine
 from .data_collector import DataCollector
+from .health import HealthResult, HealthSnapshot, evaluate, limits_from_config
 from .image_pipeline import AlignmentResult, ImagePipeline
 from .inference import get_inference_service
 from .leak_detector import LeakDetector
@@ -43,8 +44,15 @@ logger = logging.getLogger(__name__)
 class WatermeterService:
     """Main service for watermeter reading and inference."""
 
+    # Health bookkeeping. Class-level defaults: the tests build bare instances without __init__.
+    _started_at: Optional[datetime] = None
+    _reset_at: Optional[datetime] = None
+    _recovery_due = False  # a STALE notification was sent and the pipeline was not OK since
+
     def __init__(self, config_path: str = "config.yaml"):
         """Initialize the watermeter service."""
+        self._started_at = datetime.now()
+
         # Load configuration
         with open(config_path, "r") as f:
             self.config = yaml.safe_load(f)
@@ -155,6 +163,7 @@ class WatermeterService:
             cyclic_interval=self.cyclic_interval,
             process_fn=self.process_reading,
             stats_fn=self.publish_training_stats,
+            health_fn=self.update_health,
         )
 
         # Confirmation manager (BL-07)
@@ -177,6 +186,7 @@ class WatermeterService:
             get_inference_duration_fn=lambda: self._last_inference_duration_ms,
             get_processing_duration_fn=lambda: self._last_processing_duration_s,
             publish_fn=self.publish_to_mqtt,
+            get_health_fn=self.refresh_health,
         )
 
         # Correction engine (BL-04)
@@ -589,6 +599,64 @@ class WatermeterService:
         except Exception as e:
             logger.error(f"Failed to publish STALE notification: {e}")
 
+    def _notify_recovered(self) -> None:
+        """Counterpart of ``_notify_stale``: one event when the pipeline is OK again. Best-effort, never raises."""
+        try:
+            if self.mqtt_client is None:
+                logger.info("Pipeline recovered (no MQTT)")
+                return
+            ha_cfg = self.config.get("homeassistant", {})
+            topic = ha_cfg.get("event_topic", f"{ha_cfg.get('publish_topic', 'watermeter')}/event")
+            payload = {"event": "pipeline_recovered", "timestamp": datetime.now().isoformat()}
+            self.mqtt_client.publish(topic, json.dumps(payload), qos=1, retain=False)
+            logger.info(f"Pipeline recovery notification published to {topic}")
+        except Exception as e:
+            logger.error(f"Failed to publish recovery notification: {e}")
+
+    def _setup_missing(self) -> Optional[str]:
+        """What keeps readings from starting at all, or None."""
+        src = str(self.config.get("images", {}).get("src") or "")
+        if not src or "192.168.x.x" in src:  # placeholder of the shipped config
+            return "no camera address is set"
+        if not self.config.get("detection", {}).get("digits", {}).get("rois"):
+            return "no digit regions are configured"
+        if not get_inference_service().models_loaded:
+            return "no recognition models are loaded"
+        return None
+
+    def refresh_health(self) -> HealthResult:
+        """Evaluate the health now and store it in the state for the dashboard and the status API."""
+        self._derive_pipeline_status()
+        state = self.current_state
+        reasons = state.get("last_rejected_reasons") or []
+        now = datetime.now()
+        health = evaluate(
+            HealthSnapshot(
+                pipeline_status=state["pipeline_status"],
+                last_good_reading=self.last_update_time,
+                started_at=self._started_at or now,
+                reset_at=self._reset_at,
+                setup_missing=self._setup_missing(),
+                failure_stage=state.get("failure_stage"),
+                failure_detail=state.get("failure_detail"),
+                consecutive_failures=self.consecutive_alignment_failures,
+                consecutive_rejections=self.consecutive_rejections,
+                rejection_reason=reasons[0] if reasons else None,
+            ),
+            limits_from_config(self.config),
+            now,
+        )
+        state["health"] = health.as_dict()
+        state["is_live"] = state["is_live"] and not health.problem
+        return health
+
+    def update_health(self) -> None:
+        """Evaluate and publish the health. Never raises: it runs in the reading loop and on a timer."""
+        try:
+            self._mqtt.publish_health(self.refresh_health())
+        except Exception as e:
+            logger.error(f"Health update failed: {e}")
+
     def _derive_pipeline_status(self) -> None:
         """Compute pipeline_status, last_valid_reading_age_seconds, and is_live.
 
@@ -601,6 +669,7 @@ class WatermeterService:
           - REJECTED  — most recent reading was rejected (plausibility check or
                         declined confirmation); alignment and inference worked
           - DEGRADED  — at least one consecutive failure but below threshold
+          - unchanged — while a reading runs, the status of the previous one stands
           - OK        — no failures and last status is healthy
 
         is_live is True only when pipeline_status == "OK".
@@ -613,6 +682,8 @@ class WatermeterService:
 
         if consecutive >= max_failures:
             pipeline_status = "STALE"
+        elif last_status == "processing":
+            pipeline_status = self.current_state.get("pipeline_status", "OK")
         elif last_status in ("alignment_failed", "inference_failed", "error"):
             # 'error' is the catch-all status set by process_reading's outer
             # exception handler — same intent as the structured failure modes,
@@ -653,6 +724,11 @@ class WatermeterService:
 
         self.current_state["is_live"] = pipeline_status == "OK"
 
+    def _set_failure(self, stage: Optional[str], detail: Optional[str] = None) -> None:
+        """Remember which step failed (a key of ``health.FAILURE_TEXTS``); None after a completed reading."""
+        self.current_state["failure_stage"] = stage
+        self.current_state["failure_detail"] = detail
+
     async def process_reading(self) -> Dict:
         """
         Main processing workflow:
@@ -688,7 +764,9 @@ class WatermeterService:
                 return self.current_state
 
             t_start = time.monotonic()
+            camera_answered = False
             try:
+                self._derive_pipeline_status()  # the status that stands while this reading runs
                 self.current_state["processing"] = True
                 self.current_state["warnings"] = []
                 self.current_state["status"] = "processing"
@@ -705,11 +783,13 @@ class WatermeterService:
                     images = await self.fetch_images()
                     if not images:
                         raise Exception("No images fetched")
+                    camera_answered = True
                 else:
                     # Fetch whole image and extract ROIs
                     whole_image = await self.fetch_whole_image()
                     if not whole_image:
                         raise Exception("Failed to fetch whole image")
+                    camera_answered = True
                     # Optional: archive raw image for offline confidence analysis
                     alignment_cfg = self.config.get("alignment", {})
                     if alignment_cfg.get("archive_raw_images", False):
@@ -737,6 +817,7 @@ class WatermeterService:
                         self._metrics.record_reading(status="alignment_failed")
                         self.consecutive_alignment_failures += 1
                         self.current_state["status"] = "alignment_failed"
+                        self._set_failure("alignment", alignment.error_reason)
                         self.current_state["last_alignment_error"] = alignment.error_reason
                         self.current_state["last_alignment_timestamp"] = datetime.now().isoformat()
                         logger.error(
@@ -752,6 +833,7 @@ class WatermeterService:
                         if self.consecutive_alignment_failures >= max_fail and not self._stale_notified:
                             self._notify_stale()
                             self._stale_notified = True
+                            self._recovery_due = True
                         return self.current_state
 
                     # Reset counter and STALE latch only on alignment success.
@@ -772,6 +854,7 @@ class WatermeterService:
                 except Exception as inf_err:
                     logger.error(f"Inference failed: {inf_err}", exc_info=True)
                     self.current_state["status"] = "inference_failed"
+                    self._set_failure("recognition", str(inf_err))
                     self.current_state["last_inference_error"] = str(inf_err)
                     self.current_state["warnings"] = [str(inf_err)]
                     try:
@@ -815,6 +898,7 @@ class WatermeterService:
                     else:
                         plausibility = self.evaluate_plausibility(total_value)
 
+                self._set_failure(None)
                 is_valid = plausibility.is_valid
                 plausibility_warnings = plausibility.warnings
                 all_warnings = resolution_notes + correction_warnings + consistency_warnings + plausibility_warnings
@@ -1015,6 +1099,10 @@ class WatermeterService:
                 logger.error(f"Error during processing: {e}", exc_info=True)
                 self.current_state["status"] = "error"
                 self.current_state["warnings"] = [str(e)]
+                if camera_answered:
+                    self._set_failure("internal", str(e))
+                else:
+                    self._set_failure("camera")
                 # Note: this catch-all is for unexpected/generic errors only.
                 # Structured statuses (`ok` / `alignment_failed` / `inference_failed`)
                 # are recorded at their own dedicated branches above. Generic errors
@@ -1041,6 +1129,10 @@ class WatermeterService:
                 # Derive pipeline_status / is_live so the dashboard reflects the
                 # latest health on every cycle (Issue #2). Idempotent.
                 self._derive_pipeline_status()
+                if self._recovery_due and self.current_state["pipeline_status"] == "OK":
+                    self._recovery_due = False
+                    self._notify_recovered()
+                self.update_health()
 
         return self.current_state
 
@@ -1101,6 +1193,7 @@ class WatermeterService:
         logger.info("Resetting previous value, rate history, and rejection counter")
         self.previous_value = None
         self.last_update_time = None
+        self._reset_at = datetime.now()
         self._state.published_high_water = None
         self._rate_tracker.reset()
         self.consecutive_rejections = 0
@@ -1123,6 +1216,8 @@ class WatermeterService:
         # Clear persisted state
         if self.state_store:
             self.state_store.clear()
+
+        self.update_health()
 
     async def set_manual_value(self, value: float) -> bool:
         """Manually set the meter value (BL-15).
@@ -1177,6 +1272,9 @@ class WatermeterService:
         self.current_state["last_rejected_timestamp"] = None
         self.current_state["last_rejected_reasons"] = []
 
+        self._set_failure(None)
+        self.update_health()
+
         # Publish to MQTT via shared method (raw_value=value since no raw
         # predictions exist for a manual set)
         can_publish = self.ha_publish_enabled and self.mqtt_client and self.mqtt_client.is_connected()
@@ -1202,8 +1300,13 @@ class WatermeterService:
 
     def toggle_ha_publish(self, enabled: bool) -> None:
         """Toggle Home Assistant MQTT publishing."""
+        changed = enabled != self.ha_publish_enabled
         self.ha_publish_enabled = enabled
         self.current_state["ha_publish_enabled"] = enabled
+        if changed and self.mqtt_client:
+            # The Will is fixed at connect time. Stopping the old connection marks the entities unavailable.
+            self.stop_mqtt()
+            self.start_mqtt()
         logger.info(f"Home Assistant publishing {'enabled' if enabled else 'disabled'}")
 
     def publish_training_stats(self) -> None:
@@ -1257,6 +1360,14 @@ class WatermeterService:
         """Cancel the periodic training stats background task."""
         return self._scheduler.stop_stats_loop()
 
+    def start_health_loop(self) -> None:
+        """Start the periodic health evaluation."""
+        return self._scheduler.start_health_loop()
+
+    def stop_health_loop(self) -> None:
+        """Cancel the periodic health evaluation."""
+        return self._scheduler.stop_health_loop()
+
     # ── MQTT delegation methods ─────────────────────────────────────────────
 
     def publish_discovery(self) -> None:
@@ -1290,7 +1401,7 @@ class WatermeterService:
         """Hot-reload config into the running service.
 
         Updates self.config, re-syncs cached scalars, and reconnects
-        MQTT if broker/port/auth changed.
+        MQTT if the connection or the identity in Home Assistant changed.
 
         Args:
             new_config: The new config dict (already validated).
@@ -1303,7 +1414,18 @@ class WatermeterService:
         new_mqtt = new_config.get("mqtt", {})
 
         # Check if MQTT connection params changed
-        mqtt_changed = any(old_mqtt.get(k) != new_mqtt.get(k) for k in ("broker", "port", "username", "password"))
+        mqtt_changed = any(
+            old_mqtt.get(k) != new_mqtt.get(k) for k in ("broker", "port", "username", "password", "client_id")
+        )
+        # The Will is fixed at connect time, so its topic and the publish switch need a new connection too.
+        old_ha = old_config.get("homeassistant", {})
+        new_ha = new_config.get("homeassistant", {})
+        ha_enabled = new_ha.get("enabled", True)
+        mqtt_changed = (
+            mqtt_changed
+            or any(old_ha.get(k) != new_ha.get(k) for k in ("publish_topic", "device_id"))
+            or ha_enabled != self.ha_publish_enabled
+        )
 
         # Update main config
         self.config = new_config
@@ -1319,7 +1441,8 @@ class WatermeterService:
         self.trigger_mode = trigger_config.get("mode", "mqtt")
         self.cyclic_interval = trigger_config.get("cyclic_interval", 300)
         self._rate_tracker.max_size = new_config.get("plausibility", {}).get("rate_history_size", 5)
-        self.ha_publish_enabled = new_config.get("homeassistant", {}).get("enabled", True)
+        self.ha_publish_enabled = ha_enabled
+        self.current_state["ha_publish_enabled"] = ha_enabled
 
         # Sync config to leak detector
         self._leak_detector.config = new_config
@@ -1348,6 +1471,7 @@ class WatermeterService:
             self.stop_mqtt()
             self.start_mqtt()
 
+        self.update_health()  # the thresholds may have changed
         logger.info("Config reloaded successfully")
         return {"config_updated": True, "mqtt_reconnected": mqtt_changed}
 

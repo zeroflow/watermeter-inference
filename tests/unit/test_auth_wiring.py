@@ -30,12 +30,12 @@ def test_fresh_install_api_answers_401_with_setup_required(anon_client):
     assert resp.json()["setup_required"] is True
 
 
-def test_health_is_open_with_unchanged_payload_when_unconfigured(anon_client):
+def test_health_is_open_with_minimal_payload_when_unconfigured(anon_client):
     """/health needs no session on a fresh install."""
     resp = anon_client.get("/health", follow_redirects=False)
     assert resp.status_code == 200
     body = resp.json()
-    assert set(body) == {"status", "mqtt_connected", "last_update", "processing"}
+    assert set(body) == {"status", "build", "mqtt_connected", "last_update", "processing"}
     assert body["status"] == "ok"
 
 

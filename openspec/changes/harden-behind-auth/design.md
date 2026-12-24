@@ -30,7 +30,7 @@ Code that logs the camera URL uses a masking helper. The `httpx` logger is raise
 Check-then-fetch leaves a DNS rebinding gap. Accepted: only the logged-in admin can set the URL. It is recorded in `docs/decisions.md`.
 
 ### D4: Policy refusals are permanent errors
-A refused URL sets a dedicated error in the service state and is logged once, not on every cycle. The dashboard shows it with a link. `show-reading-health` later uses it as a problem reason.
+A refused URL sets a dedicated error in the service state and is logged once, not on every cycle. The dashboard shows it with a link. It also becomes a reason of the health result (`watermeter/health.py`), ranked right after an unfinished setup.
 
 ### D5: Job guard as a small helper
 A helper combines "already running" (409) and a cool-down (429, `Retry-After`) per action name. Cool-downs: manual trigger 5 s, others 10 s. They are constants, not config. The mislabel scan moves to a worker thread.

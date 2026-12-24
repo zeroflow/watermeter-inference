@@ -20,11 +20,17 @@ import paho.mqtt.client as mqtt
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_DEVICE_ID = "watermeter_ai"  # identity of every install without homeassistant.device_id
+AVAILABLE = "online"
+UNAVAILABLE = "offline"
+HEALTH_EXPIRE_AFTER_S = 300  # the health message is repeated every minute
+STOP_TIMEOUT_S = 2.0
+
 
 # ---------------------------------------------------------------------------
 # Home Assistant MQTT Discovery — Entity Registry
 # ---------------------------------------------------------------------------
-# Each dict describes one HA entity that belongs to the "watermeter_ai" device.
+# Each dict describes one HA entity that belongs to the device (homeassistant.device_id).
 # `publish_discovery()` iterates over this list to emit discovery messages.
 #
 # Keys:
@@ -36,7 +42,9 @@ logger = logging.getLogger(__name__)
 #   state_class        – (optional) HA state class
 #   unit_of_measurement – (optional)
 #   entity_category    – (optional) "diagnostic" (HA rejects "config" on read-only sensors)
-#   state_topic_key    – "main" (default) or "training_stats"
+#   state_topic_key    – "main" (default), "training_stats", "health" or "availability"
+#   attributes         – (optional) health fields shown as attributes ("health" topic only)
+#   expire_after       – (optional) seconds without a message until HA marks it unavailable
 #   options            – (optional) list of enum options (for enum sensors)
 # ---------------------------------------------------------------------------
 _HA_ENTITIES = [
@@ -65,6 +73,24 @@ _HA_ENTITIES = [
         "component": "binary_sensor",
         "icon": "mdi:water-alert",
         "device_class": "moisture",
+    },
+    {
+        "object_id": "problem",
+        "name": "Problem",
+        "component": "binary_sensor",
+        "device_class": "problem",
+        "state_topic_key": "health",
+        "attributes": ["reason", "message", "last_good_reading"],
+        "expire_after": HEALTH_EXPIRE_AFTER_S,
+    },
+    {
+        "object_id": "last_good_reading",
+        "name": "Last Good Reading",
+        "component": "sensor",
+        "icon": "mdi:clock-check-outline",
+        "device_class": "timestamp",
+        "entity_category": "diagnostic",
+        "state_topic_key": "health",
     },
     # ── Diagnostic entities ────────────────────────────────────────────────
     {
@@ -111,6 +137,8 @@ _HA_ENTITIES = [
         "device_class": "enum",
         "options": ["OK", "DEGRADED", "REJECTED", "FAILED", "STALE"],
         "entity_category": "diagnostic",
+        "state_topic_key": "health",
+        "attributes": ["last_error"],
     },
     {
         "object_id": "consecutive_alignment_failures",
@@ -199,6 +227,7 @@ _HA_ENTITIES = [
         "component": "binary_sensor",
         "device_class": "connectivity",
         "entity_category": "diagnostic",
+        "state_topic_key": "availability",
     },
     {
         "object_id": "processing",
@@ -264,6 +293,7 @@ class MqttPublisher:
         publish_fn: Optional coroutine function used for confirmation replies, normally the
             service's ``publish_to_mqtt`` (clamped to the published high-water mark). Falls back
             to this publisher's unclamped ``publish_to_mqtt``.
+        get_health_fn: Optional callable() -> HealthResult, used on connect.
     """
 
     def __init__(
@@ -278,6 +308,7 @@ class MqttPublisher:
         get_inference_duration_fn: Optional[Callable] = None,
         get_processing_duration_fn: Optional[Callable] = None,
         publish_fn: Optional[Callable] = None,
+        get_health_fn: Optional[Callable] = None,
     ) -> None:
         self.config = config
         self._meter_state = meter_state
@@ -289,10 +320,14 @@ class MqttPublisher:
         self._get_inference_duration_fn = get_inference_duration_fn
         self._get_processing_duration_fn = get_processing_duration_fn
         self._publish_fn = publish_fn
+        self._get_health_fn = get_health_fn
 
         self.mqtt_client = None
         self.loop = None
         self._reconnecting = False  # guard against concurrent reconnect loops
+        # Availability topic of the current connection. None while publishing is off: such an instance must not
+        # mark a publishing instance with the same topics as offline.
+        self._availability_topic: Optional[str] = None
 
     # ── State accessors ─────────────────────────────────────────────────────
 
@@ -357,7 +392,6 @@ class MqttPublisher:
             "last_rejected_reason": last_rejected_reason,
             "average_rate": round(avg_rate, 4) if avg_rate is not None else None,
             "last_update": datetime.now().astimezone().isoformat(),
-            "mqtt_connected": True,
             "processing": False,
             "confirmation_pending": self._confirmation_manager._pending_confirmation is not None,
             "inference_duration": inference_dur,
@@ -373,6 +407,33 @@ class MqttPublisher:
         topic = ha_config["publish_topic"]
         self.mqtt_client.publish(topic, json.dumps(payload), qos=2, retain=True)
         logger.info(f"Published to MQTT: {topic}")
+
+    def publish_health(self, health) -> None:
+        """Publish the health result and repeat the availability (both retained)."""
+        if not self._meter_state.ha_publish_enabled or not self._availability_topic:
+            return
+        if not self.mqtt_client or not self.mqtt_client.is_connected():
+            return
+
+        state = self._meter_state.current_state
+        stage = state.get("failure_stage")
+        payload = {
+            **health.as_dict(),
+            "pipeline_status": state.get("pipeline_status", "OK"),
+            "last_error": (state.get("failure_detail") or stage) if stage else None,
+        }
+        topic = self.config["homeassistant"]["publish_topic"] + "/health"
+        self.mqtt_client.publish(topic, json.dumps(payload), qos=1, retain=True)
+        # Last, so entities become available only after their state is there.
+        self.mqtt_client.publish(self._availability_topic, AVAILABLE, qos=1, retain=True)
+
+    def _publish_current_health(self) -> None:
+        if self._get_health_fn is None:
+            return
+        try:
+            self.publish_health(self._get_health_fn())
+        except Exception as e:
+            logger.error(f"Failed to publish the health: {e}")
 
     def publish_training_stats(self) -> None:
         """Publish training data statistics to HA via MQTT (slow cadence)."""
@@ -421,11 +482,18 @@ class MqttPublisher:
         ha_config = self.config["homeassistant"]
         discovery_prefix = ha_config["discovery_prefix"]
         main_state_topic = ha_config["publish_topic"]
-        training_stats_topic = f"{main_state_topic}/training_stats"
+        availability_topic = f"{main_state_topic}/availability"
+        state_topics = {
+            "main": main_state_topic,
+            "training_stats": f"{main_state_topic}/training_stats",
+            "health": f"{main_state_topic}/health",
+            "availability": availability_topic,
+        }
+        device_id = ha_config.get("device_id") or DEFAULT_DEVICE_ID
 
         # Shared device block — identical in every discovery message
         device_block = {
-            "identifiers": ["watermeter_ai"],
+            "identifiers": [device_id],
             "name": ha_config["device"]["name"],
             "manufacturer": ha_config["device"]["manufacturer"],
             "model": ha_config["device"]["model"],
@@ -435,31 +503,51 @@ class MqttPublisher:
             component = entity["component"]
             object_id = entity["object_id"]
 
-            # Determine state topic
             topic_key = entity.get("state_topic_key", "main")
-            state_topic = training_stats_topic if topic_key == "training_stats" else main_state_topic
 
             # Build discovery payload
             payload: Dict = {
                 "name": entity["name"],
-                "unique_id": f"watermeter_ai_{object_id}",
-                "state_topic": state_topic,
+                "unique_id": f"{device_id}_{object_id}",
+                "state_topic": state_topics[topic_key],
                 "value_template": "{{ value_json." + object_id + " }}",
                 "device": device_block,
             }
 
             # Optional fields
-            for key in ("device_class", "state_class", "unit_of_measurement", "icon", "entity_category", "options"):
+            for key in (
+                "device_class",
+                "state_class",
+                "unit_of_measurement",
+                "icon",
+                "entity_category",
+                "options",
+                "expire_after",
+            ):
                 if key in entity:
                     payload[key] = entity[key]
+            if "attributes" in entity:
+                fields = ", ".join(f"'{name}': value_json.{name}" for name in entity["attributes"])
+                payload["json_attributes_topic"] = state_topics[topic_key]
+                payload["json_attributes_template"] = "{{ {" + fields + "} | tojson }}"
 
             # Binary sensor specifics
             if component == "binary_sensor":
                 payload["payload_on"] = True
                 payload["payload_off"] = False
 
-            # Discovery topic: {prefix}/{component}/watermeter_ai/{object_id}/config
-            discovery_topic = f"{discovery_prefix}/{component}/watermeter_ai/{object_id}/config"
+            if topic_key == "availability":
+                # The connection sensor shows "disconnected" instead of becoming unavailable.
+                del payload["value_template"]
+                payload["payload_on"] = AVAILABLE
+                payload["payload_off"] = UNAVAILABLE
+            else:
+                payload["availability_topic"] = availability_topic
+                payload["payload_available"] = AVAILABLE
+                payload["payload_not_available"] = UNAVAILABLE
+
+            # Discovery topic: {prefix}/{component}/{device_id}/{object_id}/config
+            discovery_topic = f"{discovery_prefix}/{component}/{device_id}/{object_id}/config"
             self.mqtt_client.publish(discovery_topic, json.dumps(payload), qos=1, retain=True)
 
         logger.info(f"Published MQTT Discovery for {len(_HA_ENTITIES)} entities")
@@ -491,8 +579,9 @@ class MqttPublisher:
                 client.subscribe(conf_config["response_topic"], qos=2)
                 logger.info(f"Subscribed to {conf_config['response_topic']}")
 
-            # Publish discovery on connect, then send initial training stats
+            # Entities first, then their health, then "online", then the initial training stats
             self.publish_discovery()
+            self._publish_current_health()
             self.publish_training_stats()
         else:
             logger.error(f"MQTT connection failed: {reason_code}")
@@ -517,11 +606,16 @@ class MqttPublisher:
     def _reconnect_loop(self):
         """Reconnect to broker with exponential backoff (5s -> 120s cap)."""
         delay = 5
+        client = self.mqtt_client
         try:
             while True:
                 time.sleep(delay)
+                # paho reconnects by itself as well. A second reconnect() would drop the new connection, and the
+                # broker would then send the Will.
+                if self.mqtt_client is not client or client.is_connected() is True:
+                    return
                 try:
-                    self.mqtt_client.reconnect()
+                    client.reconnect()
                     logger.info("Reconnected to MQTT broker")
                     return
                 except (OSError, ConnectionRefusedError) as exc:
@@ -576,6 +670,7 @@ class MqttPublisher:
             if payload == "online":
                 logger.info("Home Assistant came online - republishing discovery")
                 self.publish_discovery()
+                self._publish_current_health()
 
     # ── Client lifecycle ────────────────────────────────────────────────────
 
@@ -606,6 +701,13 @@ class MqttPublisher:
             self.mqtt_client.username_pw_set(username, password)
             logger.info("MQTT authentication configured")
 
+        # Must be set before connect(). The broker sends it when the connection ends without a disconnect.
+        self._availability_topic = None
+        publish_topic = self.config.get("homeassistant", {}).get("publish_topic")
+        if self._meter_state.ha_publish_enabled and publish_topic:
+            self._availability_topic = f"{publish_topic}/availability"
+            self.mqtt_client.will_set(self._availability_topic, UNAVAILABLE, qos=1, retain=True)
+
         self.mqtt_client.on_connect = self.on_connect
         self.mqtt_client.on_message = self.on_message
         self.mqtt_client.on_disconnect = self.on_disconnect
@@ -626,8 +728,21 @@ class MqttPublisher:
         logger.info("MQTT client started")
 
     def stop(self) -> None:
-        """Stop MQTT client."""
-        if self.mqtt_client:
-            self.mqtt_client.loop_stop()
-            self.mqtt_client.disconnect()
-            logger.info("MQTT client stopped")
+        """Mark the entities unavailable and stop the MQTT client.
+
+        The broker does not send the Will on a clean disconnect, so "offline" is published explicitly. Works on the
+        topic of the current connection, because the config may already hold a new one.
+        """
+        client = self.mqtt_client
+        if not client:
+            return
+        topic, self._availability_topic = self._availability_topic, None
+        if topic and client.is_connected():
+            try:
+                client.publish(topic, UNAVAILABLE, qos=1, retain=True).wait_for_publish(STOP_TIMEOUT_S)
+            except (RuntimeError, ValueError) as e:
+                logger.warning(f"Could not mark the entities unavailable: {e}")
+        client.disconnect()
+        client.loop_stop()
+        self.mqtt_client = None
+        logger.info("MQTT client stopped")

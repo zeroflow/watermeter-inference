@@ -55,7 +55,7 @@ def test_nav_items_are_accessible_without_labels(templates):
 
 def test_theme_include_loads_the_auth_shim(templates):
     """_theme.html loads /static/auth.js."""
-    assert 'src="/static/auth.js"' in templates.get_template("_theme.html").render()
+    assert 'src="/static/auth.js?v=' in templates.get_template("_theme.html").render()
 
 
 @pytest.mark.parametrize("page", PAGES)

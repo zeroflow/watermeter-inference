@@ -17,7 +17,7 @@ def test_read_only_entities_never_use_config_category():
 
 def test_timestamp_entities_publish_timezone_aware_values():
     # HA rejects device_class "timestamp" states without timezone information.
-    timestamp_ids = [e["object_id"] for e in _HA_ENTITIES if e.get("device_class") == "timestamp"]
+    timestamp_ids = [e["object_id"] for e in _HA_ENTITIES if e.get("device_class") == "timestamp" and "state_topic_key" not in e]
     assert "last_update" in timestamp_ids
 
     meter_state = MagicMock(current_state={}, consecutive_rejections=0, ha_publish_enabled=True)

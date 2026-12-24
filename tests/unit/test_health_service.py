@@ -1,0 +1,158 @@
+"""Health of the running service: rejections, a hanging reading, failures by stage, reset and manual values."""
+
+import asyncio
+from datetime import datetime, timedelta
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from tests.unit.test_consecutive_failures import make_failing_service, make_succeeding
+from watermeter import scheduling
+from watermeter.scheduling import SchedulingManager
+
+
+@pytest.fixture
+def service():
+    svc = make_failing_service()
+    svc.config["images"]["src"] = "http://camera/img.jpg"
+    svc.config["trigger"] = {"mode": "cyclic", "cyclic_interval": 60}
+    svc._started_at = datetime.now() - timedelta(hours=1)
+    svc.last_update_time = datetime.now()
+    svc.previous_value = 1.0
+    return svc
+
+
+def read(svc, times=1):
+    for _ in range(times):
+        asyncio.run(svc.process_reading())
+    return svc.current_state["health"]
+
+
+def test_ten_rejections_are_a_problem_and_one_accepted_reading_clears_it(service):
+    make_succeeding(service, accepted=False)
+    assert read(service, 9)["problem"] is False
+    health = read(service)
+    assert health["reason"] == "rejected_repeatedly"
+    assert "10 readings" in health["message"] and "too high" in health["message"]
+    make_succeeding(service)
+    assert read(service)["reason"] == "ok"
+    assert service.current_state["is_live"] is True
+
+
+def test_rejection_does_not_change_the_last_good_reading(service):
+    make_succeeding(service, accepted=False)
+    before = service.refresh_health().last_good_reading
+    assert read(service)["last_good_reading"] == before
+
+
+def test_camera_failure_names_the_camera(service):
+    service.fetch_whole_image = AsyncMock(return_value=None)
+    health = read(service)
+    assert health["reason"] == "pipeline_failed" and "camera" in health["message"]
+
+
+def test_failure_stages(service):
+    assert "aligned" in read(service)["message"]
+    make_succeeding(service)
+    service.run_inference = AsyncMock(side_effect=RuntimeError("model crashed"))
+    assert "model crashed" in read(service)["message"]
+    service.run_inference = AsyncMock(return_value={})
+    service.calculate_total = MagicMock(side_effect=ValueError("boom"))
+    assert read(service)["message"] == "The reading failed with an unexpected error: boom."
+    make_succeeding(service)
+    assert read(service)["problem"] is False
+
+
+def test_health_does_not_flap_while_the_next_reading_runs(service):
+    """During a reading the status of the previous one stands."""
+    service.fetch_whole_image = AsyncMock(return_value=None)
+    read(service)
+    seen = []
+
+    async def fetch():
+        seen.append(service.refresh_health().reason)
+        return None
+
+    service.fetch_whole_image = fetch
+    read(service)
+    assert seen == ["pipeline_failed"]
+
+
+def test_timer_reports_a_problem_while_a_reading_hangs(service, monkeypatch):
+    """The health loop needs neither the processing lock nor a finished reading."""
+    monkeypatch.setattr(scheduling, "HEALTH_INTERVAL_S", 0.01)
+    service.last_update_time = datetime.now() - timedelta(minutes=29, seconds=59.9)
+    published = []
+    service._mqtt.publish_health = lambda health: published.append(health.reason)
+
+    async def scenario():
+        async def never():
+            await asyncio.Event().wait()
+
+        service.fetch_whole_image = never
+        service.processing_lock = asyncio.Lock()
+        reading = asyncio.create_task(service.process_reading())
+        scheduler = SchedulingManager(60, service.process_reading, MagicMock(), service.update_health)
+        scheduler.start_health_loop()
+        await asyncio.sleep(0.4)
+        assert service.processing_lock.locked()
+        scheduler.stop_health_loop()
+        reading.cancel()
+        await asyncio.gather(reading, return_exceptions=True)
+
+    asyncio.run(scenario())
+    assert published[0] == "ok"
+    assert "reading_too_old" in published
+
+
+def test_health_loop_survives_an_error(monkeypatch):
+    monkeypatch.setattr(scheduling, "HEALTH_INTERVAL_S", 0.001)
+    fn = MagicMock(side_effect=RuntimeError("x"))
+
+    async def scenario():
+        scheduler = SchedulingManager(60, MagicMock(), MagicMock(), fn)
+        scheduler.start_health_loop()
+        await asyncio.sleep(0.05)
+        scheduler.stop_health_loop()
+
+    asyncio.run(scenario())
+    assert fn.call_count > 1
+
+
+def test_manual_value_counts_as_accepted_and_reset_restarts_the_age(service):
+    service._rate_tracker = MagicMock()
+    service._state_store = None
+    service.last_update_time = datetime.now() - timedelta(days=2)
+    service.consecutive_rejections = 50
+    assert service.refresh_health().problem
+    asyncio.run(service.set_manual_value(65.0))
+    assert service.current_state["health"]["reason"] == "ok"
+
+    service.last_update_time = datetime.now() - timedelta(days=2)
+    service.reset_previous_value()
+    health = service.current_state["health"]
+    assert health["reason"] == "ok" and health["last_good_reading"] is None
+
+
+@pytest.mark.parametrize(
+    "change, text",
+    [
+        (lambda c: c["images"].update(src=""), "camera address"),
+        (lambda c: c["images"].update(src="http://192.168.x.x/img.jpg"), "camera address"),
+        (lambda c: c["detection"]["digits"].update(rois=[]), "digit regions"),
+    ],
+)
+def test_unfinished_setup_is_named(service, change, text):
+    change(service.config)
+    health = service.refresh_health()
+    assert health.reason == "setup_incomplete" and text in health.message
+
+
+def test_missing_models_are_named(service, monkeypatch):
+    monkeypatch.setattr("watermeter.watermeter_service.get_inference_service", lambda: MagicMock(models_loaded=False))
+    assert "no recognition models" in service.refresh_health().message
+
+
+def test_health_update_never_raises(service):
+    service._mqtt.publish_health = MagicMock(side_effect=RuntimeError("broker"))
+    service.update_health()

@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="auto">
+<html lang="en" data-theme="auto" data-auto-reload>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Water Meter Dashboard</title>
-    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/style.css?v={{ build_id() }}">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💧</text></svg>">
     <script src="https://unpkg.com/htmx.org@1.9.10"></script>
     {% include '_theme.html' %}
@@ -55,6 +55,6 @@
         </details>
     </div>
 
-    <script src="/static/dashboard.js"></script>
+    <script src="/static/dashboard.js?v={{ build_id() }}"></script>
 </body>
 </html>

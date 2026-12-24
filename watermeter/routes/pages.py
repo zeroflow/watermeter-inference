@@ -7,6 +7,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from .. import watermeter_service
+from ..build_info import build_id
+from ..health import format_age
 from ..inference import get_inference_service
 
 router = APIRouter()
@@ -24,6 +26,8 @@ def current_arrows_mode() -> str:
 
 def register_template_globals(tmpl: Jinja2Templates) -> None:
     tmpl.env.globals["arrows_mode"] = current_arrows_mode
+    tmpl.env.globals["build_id"] = build_id
+    tmpl.env.filters["age"] = format_age
 
 
 templates = Jinja2Templates(directory=str(_pkg_dir / "templates"))
@@ -135,9 +139,9 @@ async def explore_page(request: Request):
 async def get_status_html(request: Request):
     """Get current status as HTML fragment for HTMX."""
     service = watermeter_service.get_service()
-    # Refresh pipeline_status / is_live / age before rendering so the badge
+    # Refresh pipeline_status / is_live / health before rendering so the page
     # reflects current health even between processing cycles (Issue #2).
-    service._derive_pipeline_status()
+    service.refresh_health()
     # CRITICAL: Create a copy of current_state to prevent pollution.
     # Starlette's TemplateResponse mutates the context dict by adding a "request" key,
     # so passing current_state directly would inject a non-serializable Request object

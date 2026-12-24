@@ -275,6 +275,7 @@ class TestMqttV2Api:
         """Create a minimal MqttPublisher mock for start() testing."""
         publisher = MagicMock(spec=MqttPublisher)
         publisher.config = {"mqtt": mqtt_config}
+        publisher._meter_state = MagicMock(ha_publish_enabled=False)
         publisher.loop = None
         return publisher
 

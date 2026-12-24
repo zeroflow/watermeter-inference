@@ -9,17 +9,22 @@ The template receives flattened state keys (matching the production route
 handler in `watermeter/routes/pages.py`, which does `context=dict(service.current_state)`).
 """
 
+import re
 from pathlib import Path
 
 import pytest
 from jinja2 import Environment, FileSystemLoader
+
+from watermeter.health import FAILURE_TEXTS, format_age
 
 TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "watermeter" / "templates"
 
 
 @pytest.fixture
 def env():
-    return Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
+    environment = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
+    environment.filters["age"] = format_age
+    return environment
 
 
 def render(env, **overrides) -> str:
@@ -134,3 +139,48 @@ def test_generic_error_status_renders_failed_badge(env):
     assert "pipeline-failed" in html
     assert "FAILED" in html
     assert "total-value-live" not in html
+
+
+def _health(reason="ok", age=30, message="", hint=""):
+    return {"problem": reason != "ok", "reason": reason, "message": message, "hint": hint, "age_seconds": age}
+
+
+@pytest.mark.parametrize(
+    "reason", ["setup_incomplete", "pipeline_stale", "pipeline_failed", "rejected_repeatedly", "reading_too_old"]
+)
+def test_health_problem_shows_banner_with_reason_hint_and_age(env, reason):
+    """Every problem reason shows one banner with text, advice and the age of the reading."""
+    health = _health(reason, age=7500, message="Something is <wrong>.", hint="Check it.")
+    html = render(env, health=health, pipeline_status="FAILED", is_live=False)
+    assert html.count("health-banner") == 1
+    assert "Something is &lt;wrong&gt;." in html and "Check it." in html
+    assert "Last accepted reading: 2 h 5 min ago" in html
+    assert "pipeline-status-badge" not in html
+
+
+def test_no_banner_without_a_problem(env):
+    html = render(env, health=_health(age=59))
+    assert "health-banner" not in html
+    assert "Last accepted reading: 59 s ago" in html
+
+
+def test_age_is_unknown_without_an_accepted_reading(env):
+    assert "No accepted reading yet" in render(env, health=_health(age=None))
+
+
+def test_old_alignment_error_is_not_shown_after_recovery(env):
+    assert "low_confidence" not in render(env, health=_health(), last_alignment_error="low_confidence")
+
+
+def test_web_ui_contains_no_german_text():
+    """The web UI is English only (BL-55)."""
+    german = re.compile(
+        r"[äöüßÄÖÜ]|\b(nicht|Fehler|letzte[rs]?|noch|kein[e]?|Messung|aktiviert|deaktiviert|gültig\w*|Sekunden|und|oder|wird"
+        r"|Bitte|Speichern|Abbrechen|Einstellungen|Zurück|Weiter)\b",
+        re.IGNORECASE,
+    )
+    files = [*TEMPLATES_DIR.glob("*.html"), *(TEMPLATES_DIR.parent / "static").glob("*.js")]
+    assert len(files) > 20
+    hits = [f"{f.name}: {line.strip()}" for f in files for line in f.read_text().splitlines() if german.search(line)]
+    hits += [text for texts in FAILURE_TEXTS.values() for text in texts if german.search(text)]
+    assert hits == []

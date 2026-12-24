@@ -8,7 +8,7 @@ The core promise is that a value is current or visibly flagged. In October 2026 
 
 - One health definition decides whether the reading can be trusted, and why not.
 - Home Assistant marks all entities unavailable when the service stops, crashes or loses the broker.
-- New Home Assistant entities: problem, last good reading and pipeline status.
+- New Home Assistant entities: problem and last good reading. The existing pipeline status entity now follows the health message, so it also changes when no reading is published.
 - A recovery notification follows a stale notification.
 - The dashboard shows a banner with a plain reason and the age of the reading, in English.
 - Every page shows when the connection to the server is lost, and recovers by itself.
@@ -30,6 +30,7 @@ None.
 
 - **No availability topic or Will exists today.** Verified: `mqtt_publisher.py` contains neither.
 - **`mqtt_connected` is always published as true and retained.** Verified in `publish_to_mqtt`.
+- **A pipeline status entity exists already**, but it only changes when a reading is accepted or rejected, not when the camera or the alignment fails. Verified in `process_reading`.
 - **All instances share the same Home Assistant identity.** Verified: the device identifier and discovery topics use the fixed `watermeter_ai`.
 - **The dashboard mixes German and English.** Verified in `status_fragment.html` and `dashboard.js`.
 - **A 12-hour limit suits installs that read only on MQTT triggers.** Unverified. It depends on the sender's schedule, so it is configurable.
@@ -44,5 +45,5 @@ None.
 
 - Code: new health module, `mqtt_publisher.py`, `watermeter_service.py`, `scheduling.py`, `routes/{health,pages,service}.py`, dashboard templates and scripts.
 - Config: new section `health`, new key `homeassistant.device_id`.
-- Home Assistant: three new entities; existing entity ids stay the same.
+- Home Assistant: two new entities; existing entity ids stay the same.
 - Docs: README section with automation examples, `backlog.md` (BL-54, BL-55).

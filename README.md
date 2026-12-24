@@ -63,9 +63,62 @@ Key configuration sections:
 - **ROI** (`detection`): digit and arrow regions, alignment markers, rotation — configure via `/roi-config`
 - **MQTT** (`mqtt`, `homeassistant`): broker host, port, credentials, HA discovery prefix
 - **Plausibility** (`plausibility`): reverse-reading guard, rate limits, consistency checks, leak detection thresholds
+- **Health** (`health`): when the reading is reported as a problem, see [Reading Health](#reading-health-and-home-assistant-alerts)
 - **Training** (`inference`): confidence threshold, inference device, model paths, arrow backend (`arrows_mode`: `model`, `opencv` or `calibrated`)
 
 The full schema is available at `/api/config/schema.json`.
+
+## Reading Health and Home Assistant Alerts
+
+The app decides once a minute, and after every reading, whether the displayed value can be trusted. The dashboard shows a banner with the reason while it cannot, and Home Assistant gets the same result.
+
+| Entity | Meaning |
+|--------|---------|
+| Problem | On while the reading cannot be trusted. Attributes: `reason`, `message`, `last_good_reading` |
+| Last Good Reading | When a reading was last accepted (not when the last message was sent) |
+| Pipeline Status | `OK`, `DEGRADED`, `REJECTED`, `FAILED` or `STALE`, with `last_error` as an attribute |
+| MQTT Connected | Disconnected while the service is stopped, crashed or cut off from the broker. All other entities are *unavailable* during that time |
+
+| `reason` | When | Setting |
+|----------|------|---------|
+| `setup_incomplete` | Camera address, digit regions or models are missing | |
+| `pipeline_failed`, `pipeline_stale` | The camera, the alignment or the recognition failed; `stale` after many alignment failures in a row | `alignment.max_consecutive_failures` |
+| `rejected_repeatedly` | 10 readings in a row were rejected | `health.max_consecutive_rejections` |
+| `reading_too_old` | No reading was accepted for 3 reading intervals (at least 30 minutes), or for 12 hours if `trigger.mode` is `mqtt` | `health.max_reading_age_minutes` |
+
+A single failed reading already turns the problem sensor on, so let automations wait. Two examples (adjust the entity ids to your device name):
+
+```yaml
+- alias: "Water meter: reading has a problem"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.diy_ai_water_meter_problem
+      to: "on"
+      for: "00:10:00"
+  actions:
+    - action: persistent_notification.create
+      data:
+        title: "Water meter"
+        message: "{{ state_attr('binary_sensor.diy_ai_water_meter_problem', 'message') }}"
+
+- alias: "Water meter: service is gone"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.diy_ai_water_meter_problem
+      to: "unavailable"
+      for: "00:10:00"
+  actions:
+    - action: persistent_notification.create
+      data:
+        title: "Water meter"
+        message: "The water meter service has not reported for 10 minutes."
+```
+
+For automations on raw MQTT, `<publish_topic>/event` carries one `pipeline_stale` event when the alignment keeps failing and one `pipeline_recovered` event when readings work again.
+
+**Second instance on the same broker** (for example a debug container): give it its own `mqtt.client_id`, `homeassistant.publish_topic` and `homeassistant.device_id`, and a different `homeassistant.device.name`. With a shared client id the two disconnect each other all the time; with a shared publish topic, stopping one marks the entities of the other unavailable. Use different `mqtt.trigger_topic` and `mqtt.reset_topic` values too, unless both should react to the same messages. An instance with `homeassistant.enabled: false` only needs its own client id.
+
+**Upgrading.** Existing entities keep their ids and history. The JSON on `<publish_topic>` no longer contains `mqtt_connected`, because a retained message cannot know whether the service is alive; if you read it yourself, use `<publish_topic>/availability` (`online` or `offline`) instead. After a downgrade, the entities Problem and Last Good Reading stay behind until you delete them in Home Assistant.
 
 ## Authentication
 
@@ -296,6 +349,8 @@ If you do not have an existing MQTT broker, uncomment the `mosquitto` service bl
 | `debug.sh` | Launch the debug container on port 8002 with source volume mounts (`--detach`, `--purge-models`); passes `WATERMETER_ADMIN_PASSWORD` through |
 | `debug_clean.sh` | Ephemeral first-boot test container on port 8003 with an nginx stub image source; no volumes, cleaned up on exit; prints a throwaway admin password (`--setup` shows the real setup page instead) |
 | `scripts/auth_browser_check.py` | Drives Chrome through login, logout, session loss and password change on throwaway containers (usage in the file header) |
+| `scripts/dashboard_health_check.py` | Drives Chrome through connection loss, updates and the health banner on a throwaway container (usage in the file header) |
+| `scripts/health_check.py` | Replays camera, broker and service outages against a throwaway broker and Home Assistant |
 | `setup.sh` | Create `.venv` and install `requirements.txt` + `requirements-dev.txt` via `uv` |
 | `scripts/fetch_upstream_data.sh` | Download upstream training data from jomjol/AI-on-the-edge-device (see `DATA_PROVENANCE.md`) |
 

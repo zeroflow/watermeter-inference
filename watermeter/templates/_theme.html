@@ -5,4 +5,5 @@
     document.documentElement.setAttribute('data-theme', theme);
 })();
 </script>
-<script src="/static/auth.js"></script>
+<script src="/static/auth.js?v={{ build_id() }}"></script>
+<script src="/static/connection.js?v={{ build_id() }}" data-build="{{ build_id() }}"></script>

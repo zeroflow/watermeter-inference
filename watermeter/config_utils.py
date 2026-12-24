@@ -292,6 +292,15 @@ CONFIG_SCHEMA = {
                 "enabled": {"type": "boolean", "description": "Enable HA integration"},
                 "discovery_prefix": {"type": "string", "description": "HA MQTT discovery prefix"},
                 "publish_topic": {"type": "string", "description": "Topic to publish readings"},
+                "device_id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]+$",
+                    "description": (
+                        "Identity of this instance in Home Assistant. A second instance on the same broker needs its "
+                        "own device_id, publish_topic and mqtt.client_id. Changing it creates new entities"
+                    ),
+                    "default": "watermeter_ai",
+                },
                 "device": {
                     "type": "object",
                     "properties": {
@@ -299,6 +308,26 @@ CONFIG_SCHEMA = {
                         "manufacturer": {"type": "string"},
                         "model": {"type": "string"},
                     },
+                },
+            },
+        },
+        "health": {
+            "type": "object",
+            "description": "When the reading is reported as a problem (dashboard banner, Home Assistant problem sensor)",
+            "properties": {
+                "max_reading_age_minutes": {
+                    "type": "number",
+                    "minimum": 1,
+                    "description": (
+                        "Problem when the last accepted reading is older. Default: three reading intervals but at "
+                        "least 30 minutes; 12 hours when trigger.mode is mqtt"
+                    ),
+                },
+                "max_consecutive_rejections": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Problem after this many rejected readings in a row",
+                    "default": 10,
                 },
             },
         },

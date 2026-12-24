@@ -4,16 +4,16 @@ function toggleAutoRefresh(checkbox) {
         // Enable HTMX polling
         main.setAttribute('hx-trigger', 'load, every 5s');
         htmx.process(main); // Re-process HTMX attributes
-        console.log('Auto-refresh aktiviert');
+        console.log('Auto-refresh enabled');
     } else {
         // Disable HTMX polling
         main.setAttribute('hx-trigger', 'load');
         htmx.process(main); // Re-process HTMX attributes
-        console.log('Auto-refresh deaktiviert');
+        console.log('Auto-refresh disabled');
     }
 }
 
-// Status-Message nach 5 Sekunden ausblenden
+// Hide the status message after 5 seconds
 function hideStatusMessage() {
     setTimeout(() => {
         const msg = document.getElementById('status-message');
@@ -62,6 +62,14 @@ document.body.addEventListener('htmx:afterSwap', function(evt) {
     }
 });
 
+// Background tabs are throttled: show the current state at once when the user returns
+document.addEventListener('visibilitychange', function() {
+    const autoRefresh = document.getElementById('auto-refresh');
+    if (!document.hidden && window.htmx && autoRefresh && autoRefresh.checked) {
+        htmx.ajax('GET', '/api/status/html', {target: 'main', swap: 'innerHTML'});
+    }
+});
+
 // Submit image for training
 function submitForTraining(id, imageBase64, model, nextImageBase64 = null) {
     const payload = {
@@ -92,7 +100,7 @@ function submitForTraining(id, imageBase64, model, nextImageBase64 = null) {
     })
     .catch(error => {
         const msg = document.getElementById('status-message');
-        msg.textContent = `❌ Fehler beim Einreichen: ${error}`;
+        msg.textContent = `❌ Could not submit the image: ${error}`;
         hideStatusMessage();
         console.error('Error submitting for training:', error);
     });

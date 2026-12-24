@@ -1822,6 +1822,58 @@ main {
     :root[data-theme="auto"] .pipeline-status-badge.pipeline-stale    { background: rgba(108,117,125,0.25); color: #d6d8db; border-color: rgba(108,117,125,0.5); }
 }
 
+/* Health banner: the reading cannot be trusted */
+.health-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+    border-radius: 0.5rem;
+    border-left: 4px solid var(--danger);
+    background: var(--danger-bg);
+    color: var(--text-dark);
+    overflow-wrap: anywhere;
+}
+.health-banner .health-age { font-size: 0.9rem; opacity: 0.85; }
+
+/* Connection lost / app updated, on every page (connection.js) */
+.app-banner {
+    position: fixed;
+    z-index: 950;
+    left: 12px;
+    right: 12px;
+    bottom: 68px; /* above the mobile tab bar */
+    max-width: 560px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: 8px;
+    background: linear-gradient(var(--danger-bg), var(--danger-bg)), var(--bg-surface); /* opaque in both themes */
+    border: 1px solid var(--danger);
+    color: var(--text-dark);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+}
+#update-banner { background: linear-gradient(var(--warning-bg), var(--warning-bg)), var(--bg-surface); border-color: var(--warning); }
+#connection-banner ~ #update-banner, #update-banner ~ #connection-banner { bottom: 150px; }
+.app-banner button {
+    flex-shrink: 0;
+    padding: 6px 14px;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+@media (min-width: 769px) {
+    .app-banner { bottom: 20px; }
+    #connection-banner ~ #update-banner, #update-banner ~ #connection-banner { bottom: 90px; }
+}
+
 .total-value-stale .stale-marker {
     margin-left: 0.5rem;
     font-size: 0.7em;

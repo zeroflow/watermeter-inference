@@ -6,6 +6,7 @@ first successful alignment.
 """
 
 import asyncio
+import json
 from unittest.mock import AsyncMock, MagicMock
 
 from watermeter.image_pipeline import AlignmentResult
@@ -67,6 +68,34 @@ def make_failing_service(*, max_failures=10):
     return svc
 
 
+def make_succeeding(svc, *, accepted=True):
+    """Flip the pipeline to deliver readings that are accepted (or rejected)."""
+    success_align = AlignmentResult(
+        success=True,
+        image=MagicMock(),
+        marker_confidences=[0.95, 0.91],
+    )
+    fake_images = {"d1": (b"...", "digits")}
+    svc._image_pipeline.process_whole_image = MagicMock(return_value=(fake_images, success_align))
+    svc.run_inference = AsyncMock(
+        return_value={"d1": {"id": "d1", "class": "7", "confidence": 0.99, "model": "digits", "image_bytes": b"..."}}
+    )
+    svc.calculate_total = MagicMock(return_value=(1.234, {"digits": [7], "arrows": []}))
+    svc.correct_predictions = MagicMock(return_value=[])
+    svc.check_consistency = MagicMock(return_value=[])
+    svc.evaluate_plausibility = MagicMock(return_value=(
+        PlausibilityResult(True, [], baseline=1.234) if accepted else PlausibilityResult(False, ["too high"])
+    ))
+    svc._check_sustained_consumption = MagicMock(return_value=None)
+    svc.save_low_confidence = AsyncMock()
+    svc._compute_raw_total = MagicMock(return_value=1.234)
+    svc._should_request_confirmation = MagicMock(return_value=None)
+    # No data collector / state store / arrow ids needed for the path; stub them out.
+    svc._data_collector = None
+    svc._state_store = None
+    svc._rate_tracker = MagicMock()
+
+
 def test_consecutive_failures_counter_increments():
     """Three consecutive alignment failures advance the counter and produce FAILED."""
     svc = make_failing_service()
@@ -106,29 +135,7 @@ def test_first_success_resets_counter_and_clears_stale():
     assert svc.current_state["pipeline_status"] == "STALE"
     assert svc._stale_notified is True
 
-    # Flip the pipeline to succeed
-    success_align = AlignmentResult(
-        success=True,
-        image=MagicMock(),
-        marker_confidences=[0.95, 0.91],
-    )
-    fake_images = {"d1": (b"...", "digits")}
-    svc._image_pipeline.process_whole_image = MagicMock(return_value=(fake_images, success_align))
-    svc.run_inference = AsyncMock(
-        return_value={"d1": {"id": "d1", "class": "7", "confidence": 0.99, "model": "digits", "image_bytes": b"..."}}
-    )
-    svc.calculate_total = MagicMock(return_value=(1.234, {"digits": [7], "arrows": []}))
-    svc.correct_predictions = MagicMock(return_value=[])
-    svc.check_consistency = MagicMock(return_value=[])
-    svc.evaluate_plausibility = MagicMock(return_value=PlausibilityResult(True, [], baseline=1.234))
-    svc._check_sustained_consumption = MagicMock(return_value=None)
-    svc.save_low_confidence = AsyncMock()
-    svc._compute_raw_total = MagicMock(return_value=1.234)
-    svc._should_request_confirmation = MagicMock(return_value=None)
-    # No data collector / state store / arrow ids needed for the path; stub them out.
-    svc._data_collector = None
-    svc._state_store = None
-    svc._rate_tracker = MagicMock()
+    make_succeeding(svc)
 
     asyncio.run(svc.process_reading())
     assert svc.consecutive_alignment_failures == 0
@@ -162,3 +169,35 @@ def test_threshold_raised_mid_incident_re_arms_latch():
     # New STALE crossing: notification fires again
     assert svc._notify_stale.call_count == 2
     assert svc._stale_notified is True
+
+
+def _events(client):
+    return [json.loads(c.args[1])["event"] for c in client.publish.call_args_list if c.args[0].endswith("/event")]
+
+
+def test_one_recovery_notification_per_stale_episode():
+    """Two stale episodes: each sends one stale and, once the pipeline is OK again, one recovery event."""
+    svc = make_failing_service(max_failures=3)
+    client = svc._mqtt.mqtt_client = MagicMock()
+    failing = svc._image_pipeline.process_whole_image
+    for episode in (1, 2):
+        svc._image_pipeline.process_whole_image = failing
+        for _ in range(5):
+            asyncio.run(svc.process_reading())
+        # Aligned but rejected: the pipeline is not OK yet
+        make_succeeding(svc, accepted=False)
+        asyncio.run(svc.process_reading())
+        assert _events(client) == ["pipeline_stale", "pipeline_recovered"] * (episode - 1) + ["pipeline_stale"]
+        make_succeeding(svc)
+        for _ in range(3):
+            asyncio.run(svc.process_reading())
+        assert _events(client) == ["pipeline_stale", "pipeline_recovered"] * episode
+
+
+def test_no_recovery_notification_without_a_stale_one():
+    svc = make_failing_service(max_failures=3)
+    client = svc._mqtt.mqtt_client = MagicMock()
+    asyncio.run(svc.process_reading())
+    make_succeeding(svc)
+    asyncio.run(svc.process_reading())
+    assert _events(client) == []

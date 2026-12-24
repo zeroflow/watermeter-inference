@@ -11,7 +11,7 @@ context: |
   Stay within FastAPI/Starlette, Jinja2, HTMX and vanilla JS. No auth-disable switch, ever.
   .planning/ is a read-only archive of the former GSD workflow. Requirement ids such as HARD-01 refer to
   .planning/REQUIREMENTS.md.
-  Planned order of changes: close-auth-phase, harden-behind-auth, show-reading-health, upgrade-openvino,
+  Planned order of changes: close-auth-phase, show-reading-health, harden-behind-auth, upgrade-openvino,
   stabilize-service-runtime, review-production-readiness.
 
 rules:

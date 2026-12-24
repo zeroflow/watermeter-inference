@@ -45,6 +45,15 @@ fi
 
 CONTAINER_NAME="watermeter-dashboard-debug"
 
+# Only a hint: the debug instance may be the one that feeds Home Assistant.
+DEBUG_CONFIG=./config_debug/config.yaml
+if [ -f "$DEBUG_CONFIG" ] && ! grep -Eq '^[[:space:]]+device_id:[[:space:]]*[^#[:space:]]' "$DEBUG_CONFIG" &&
+    sed -n '/^homeassistant:/,/^[a-z]/p' "$DEBUG_CONFIG" | grep -Eq '^[[:space:]]+enabled:[[:space:]]*true'; then
+    echo "NOTE: this instance publishes to Home Assistant with the default identity (watermeter_ai). If another"
+    echo "      instance uses the same broker, set mqtt.client_id, homeassistant.publish_topic and"
+    echo "      homeassistant.device_id in $DEBUG_CONFIG (see 'Second instance' in README.md)."
+fi
+
 # Stop and remove existing container if it exists
 if docker container inspect "$CONTAINER_NAME" &>/dev/null; then
   echo "Stopping and removing existing container '$CONTAINER_NAME'..."

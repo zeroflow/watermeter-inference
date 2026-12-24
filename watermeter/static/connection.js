@@ -1,0 +1,127 @@
+/*
+ * Shows on every page when the server cannot be reached and when it was updated.
+ *
+ * Polls /health, which needs no login. An expired session is therefore never reported as a lost connection; auth.js
+ * and htmx lead to the login page with the next request of the page itself.
+ *
+ * Plain ES5, no dependencies, no build step.
+ */
+(function () {
+    'use strict';
+
+    if (window.__wmConnection) return;
+    window.__wmConnection = true;
+
+    var INTERVAL_MS = 15000;
+    var TIMEOUT_MS = 5000;
+    var FAILURES_BEFORE_BANNER = 3;
+
+    var pageBuild = document.currentScript.getAttribute('data-build');
+    var failures = 0;
+    var timer = null;
+    var running = 0; // number of the current check; answers to older ones are ignored
+
+    function banner(id, text, action) {
+        var el = document.getElementById(id);
+        if (el || !document.body) return;
+        el = document.createElement('div');
+        el.id = id;
+        el.className = 'app-banner';
+        el.setAttribute('role', 'status');
+        var label = document.createElement('span');
+        label.textContent = text;
+        el.appendChild(label);
+        if (action) el.appendChild(action);
+        document.body.appendChild(el);
+    }
+
+    function removeBanner(id) {
+        var el = document.getElementById(id);
+        if (el) el.parentNode.removeChild(el);
+    }
+
+    function onUpdate(build) {
+        // The dashboard holds no unsaved input. Reload once per build: a cached page must not loop.
+        if (document.documentElement.hasAttribute('data-auto-reload')) {
+            var key = 'wm-reloaded-for';
+            var done = null;
+            try {
+                done = sessionStorage.getItem(key);
+                sessionStorage.setItem(key, build);
+            } catch (e) {
+                done = build;
+            }
+            if (done !== build) {
+                window.location.reload();
+                return;
+            }
+        }
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Reload';
+        button.addEventListener('click', function () {
+            window.location.reload();
+        });
+        banner('update-banner', 'The app was updated. Save your changes, then reload.', button);
+    }
+
+    function onAnswer(data) {
+        failures = 0;
+        removeBanner('connection-banner');
+        if (data && data.build && pageBuild && data.build !== pageBuild) onUpdate(data.build);
+    }
+
+    function onFailure() {
+        failures += 1;
+        if (failures >= FAILURES_BEFORE_BANNER) {
+            banner('connection-banner', 'Connection lost. The page shows old data until the server answers again.');
+        }
+    }
+
+    function schedule() {
+        clearTimeout(timer);
+        timer = document.hidden ? null : setTimeout(check, INTERVAL_MS);
+    }
+
+    function check() {
+        var id = ++running;
+        var controller = typeof AbortController === 'function' ? new AbortController() : null;
+        var timeout = setTimeout(function () {
+            if (controller) controller.abort();
+        }, TIMEOUT_MS);
+
+        function finish(handler, value) {
+            clearTimeout(timeout);
+            if (id !== running) return;
+            handler(value);
+            schedule();
+        }
+
+        fetch('/health', { cache: 'no-store', signal: controller ? controller.signal : undefined })
+            .then(function (response) {
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                return response.json();
+            })
+            .then(
+                function (data) {
+                    finish(onAnswer, data);
+                },
+                function () {
+                    finish(onFailure);
+                }
+            );
+    }
+
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+            // Requests of a sleeping phone fail without meaning anything.
+            running += 1;
+            clearTimeout(timer);
+            return;
+        }
+        failures = 0;
+        check();
+    });
+
+    schedule();
+})();

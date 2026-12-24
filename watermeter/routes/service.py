@@ -64,6 +64,7 @@ class SetValueRequest(BaseModel):
 async def get_status():
     """Get current status as JSON."""
     service = watermeter_service.get_service()
+    service.refresh_health()
     state = dict(service.current_state)
     state.pop("request", None)  # Remove if leaked from TemplateResponse context
     return JSONResponse(state)
