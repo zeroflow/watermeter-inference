@@ -169,6 +169,14 @@ const MqttConfig = (function () {
         try {
             const resp = await fetch('/api/mqtt/config');
             const data = await resp.json();
+            if (!resp.ok) {
+                const resultEl = document.getElementById('mqtt-save-result');
+                if (resultEl) {
+                    resultEl.textContent = data.message || 'The settings cannot be loaded.';
+                    resultEl.className = 'error';
+                }
+                return;
+            }
 
             // MQTT broker settings
             const mqtt = data.mqtt || {};
