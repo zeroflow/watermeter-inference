@@ -1,0 +1,69 @@
+'use strict';
+// Behavior check for watermeter/static/config-editor.js: a refused save keeps the text, Reload asks before it goes.
+// Usage: node config_conflict_check.js <path to config-editor.js>
+
+const assert = require('assert');
+const fs = require('fs');
+const vm = require('vm');
+
+const elements = {};
+const makeElement = () => ({
+    value: '', textContent: '', className: '', style: {}, dataset: {},
+    classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {},
+    addEventListener() {}, appendChild() {}, querySelector: () => null, querySelectorAll: () => [],
+});
+const element = (id) => (elements[id] = elements[id] || makeElement());
+const timers = [];
+const saves = [];
+let answers = [];
+let discard = false;
+const context = vm.createContext({
+    console: { log() {}, error() {}, warn() {} },
+    confirm: () => discard,
+    setTimeout: (fn, ms) => timers.push({ fn, ms }),
+    clearTimeout: (id) => { if (id) timers[id - 1] = null; },
+    window: { addEventListener() {} },
+    document: {
+        getElementById: element, createElement: makeElement, addEventListener() {},
+        querySelector: () => null, querySelectorAll: () => [],
+        head: makeElement(), body: makeElement(), documentElement: makeElement(),
+    },
+    fetch: async (url, options) => {
+        if (url === '/api/config/save') saves.push(JSON.parse(options.body));
+        const answer = url.startsWith('/api/config') ? answers.shift() : {};
+        return { ok: true, status: 200, json: async () => answer };
+    },
+});
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), context);
+const run = (code) => vm.runInContext(code, context);
+const type = (text) => run(`editor.setValue(${JSON.stringify(text)}); trackChanges()`);
+
+(async () => {
+    run('initPlainEditor()');  // the text field for browsers without the CDN uses the same functions
+    answers = [{ success: true, content: 'a: 1', version: 'v1' }];
+    await run('loadConfig()');
+
+    type('a: 2');
+    answers = [{ success: true, message: 'saved', version: 'v2' }];
+    await run('saveConfig()');
+    type('a: 3');
+    answers = [{ success: false, conflict: true, message: 'changed somewhere else' }];
+    await run('saveConfig()');
+    assert.deepStrictEqual(saves.map((s) => s.version), ['v1', 'v2']);
+    assert.strictEqual(run('editor.getValue()'), 'a: 3');
+    timers.forEach((timer) => timer && timer.ms === 4000 && timer.fn());
+    assert.ok(element('message-toast').className.includes('error'), 'the conflict has to stay visible');
+
+    await run('loadConfig()');  // not confirmed
+    assert.strictEqual(run('editor.getValue()'), 'a: 3');
+    discard = true;
+    answers = [{ success: true, content: 'a: 9', version: 'v9' }];
+    await run('loadConfig()');
+    assert.strictEqual(run('editor.getValue()'), 'a: 9');
+    assert.strictEqual(element('message-toast').className, 'message-toast');
+    type('a: 10');
+    answers = [{ success: true, message: 'saved', version: 'v10' }];
+    await run('saveConfig()');
+    assert.strictEqual(saves[2].version, 'v9');
+    console.log('config conflict: all checks passed');
+})().catch((error) => { console.error(error); process.exit(1); });

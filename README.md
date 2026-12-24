@@ -75,7 +75,8 @@ Changes saved through the UI apply immediately without a container restart (hot 
 
 Key configuration sections:
 
-- **Images** (`images`): image source URL (`src`), capture timeout, fetch delay
+- **Images** (`images`): image source URL (`src`), fetch delay, `timeout` (seconds without any data, default 30) and `max_fetch_seconds` (a reading whose images are not complete after this time fails, default 120)
+- **Trigger** (`trigger`): `mode` `mqtt`, `cyclic` or `both`, and `cyclic_interval`. A change starts a new wait at once and never cancels a running reading. MQTT triggers that arrive during a reading are merged into one further reading
 - **ROI** (`detection`): digit and arrow regions, alignment markers, rotation — configure via `/roi-config`
 - **MQTT** (`mqtt`, `homeassistant`): broker host, port, credentials, HA discovery prefix
 - **Plausibility** (`plausibility`): reverse-reading guard, rate limits, consistency checks, leak detection thresholds
@@ -159,12 +160,41 @@ The MQTT password and credentials in the camera URL are write-only. The web UI a
 - **Keep, replace, clear.** Leave the placeholder (or the empty password field that says "Password set") to keep the stored value, enter a new value to replace it, or use Clear next to the password field. In the config editor, delete the line to clear it.
 - **Another server.** A stored secret is used only with the broker or camera it was saved for. After changing the address or port, enter it again.
 - **Environment references** such as `${MQTT_PASSWORD}` are not secret themselves and stay visible. In the MQTT username and password, only names that start with `MQTT_` can be saved or tested. Once a broker is saved, the web UI keeps a stored reference but does not add or change one: do that in `config.yaml` on the host and restart the container. The connection test uses references only as they are saved and only with the saved broker, so on the first setup save first and test then.
-- **The service itself does not resolve references yet.** It sends a `${...}` in `config.yaml` to the broker as it is written, even if the connection test can use it. For a login from the environment, set the variables `MQTT_USERNAME` and `MQTT_PASSWORD`: the service uses them instead of the values in `config.yaml`. The connection test warns if a reference would not work.
+- **What a reference does.** The service and the connection test use the value of the variable, and `config.yaml` keeps the reference. This works only in `mqtt.username` and `mqtt.password`. In every other field `${...}` is ordinary text, because the web UI, the log and MQTT show those fields. See the example [below](#mqtt-login-from-the-environment).
+- **References that do not work.** The log and the MQTT step of the ROI page name a variable that is not set or empty, and a variable whose name does not start with `MQTT_`. The latter is not resolved.
 - **Login from the environment.** If the variable `MQTT_PASSWORD` is set, or the MQTT username or password contains a `${...}` reference, the web UI does not change a saved broker or port. Change them in `config.yaml` on the host and restart the container. The first setup, with the shipped `192.168.x.x` or no broker, works in the web UI. A saved broker can only be removed in `config.yaml`.
 - **Camera URL.** Only parameters known to be harmless, such as `size` or `quality`, are shown. All other values appear as the placeholder.
 - **YAML aliases and merge keys** (`*name`, `<<`) must not supply or reuse one of these secrets. The service runs with such a file, but the web UI refuses to show or save it and names the section to write out.
 - **Not covered.** Secrets in YAML comments or in plain path segments of the camera URL are shown as they are, so do not keep any there. `config.yaml` itself is not encrypted.
-- **Upgrading.** Scripts that read secrets from `/api/config` or `/api/mqtt/config` now get the placeholder. Sending it back unchanged keeps the stored value. With an MQTT login from the environment, broker changes now happen in `config.yaml` on the host, and so do new `${...}` references and removing the broker. Variables with other names in the MQTT username or password, such as `${BROKER_PW}`, have to be renamed to `MQTT_...` in `config.yaml` and in the container environment before the web UI saves or tests again. The service itself runs as before, which also means that it never resolved such references: a login from the environment works only through `MQTT_USERNAME` and `MQTT_PASSWORD`.
+- **Upgrading.** Scripts that read secrets from `/api/config` or `/api/mqtt/config` now get the placeholder. Sending it back unchanged keeps the stored value. With an MQTT login from the environment, broker changes now happen in `config.yaml` on the host, and so do new `${...}` references and removing the broker. Variables with other names in the MQTT username or password, such as `${BROKER_PW}`, have to be renamed to `MQTT_...` in `config.yaml` and in the container environment before the web UI saves or tests again. The service itself runs as before and does not resolve those. References with `MQTT_...` names, which earlier versions sent to the broker as they were written, are now resolved.
+
+#### MQTT login from the environment
+
+Pass the variables to the container, for example from a `.env` file next to `docker-compose.yml`:
+
+```yaml
+services:
+  watermeter:
+    environment:
+      - MQTT_USER=${MQTT_USER:-}
+      - MQTT_BROKER_PW=${MQTT_BROKER_PW:-}
+```
+
+Then reference them in `config/config.yaml`:
+
+```yaml
+mqtt:
+  username: ${MQTT_USER}
+  password: ${MQTT_BROKER_PW}
+```
+
+`docker compose up -d` applies changed variables, and `docker compose restart` a changed `config.yaml`. If the variables `MQTT_USERNAME` and `MQTT_PASSWORD` are set, the service uses them instead of the values in `config.yaml`, so they need no reference.
+
+### Saving the configuration
+
+A save replaces `config.yaml` in one step, so a crash or a full disk leaves the previous file. If the config editor was opened before another page or tab changed the configuration, it refuses to save and keeps your text: copy what you need and press Reload. An editor that was open during a restart of the service has to reload too.
+
+Mount the directory (`./config:/config`), as the compose file does. If only the file `config.yaml` is mounted, it is written in place, with a backup next to it inside the container for the time of the write.
 
 ### Addresses the server contacts
 
@@ -183,6 +213,17 @@ Private addresses (`10.x`, `172.16.x` to `172.31.x`, `192.168.x`, `fd..`) and ca
 - **Redirects are not followed.** If the camera answers with a redirect, enter the final address.
 - **MQTT connection test.** The same ranges are refused, except for the broker that is already saved. For a broker on the same host, save the address first and test it afterwards.
 - **Upgrading.** If your camera URL uses a refused address or a redirect, readings stop and the dashboard shows "The camera address is not allowed" with the reason and a link to the setting. Previous values are kept. For a camera or image server on the same host, enter the LAN address of the host instead of `localhost`.
+
+### Size and time limits
+
+| What | Limit |
+|------|-------|
+| Request to the web UI or API, for example a submitted image or the configuration | 10 MB |
+| Training data ZIP | 200 MB |
+| Login and setup form | 16 KB |
+| Prune preview and mislabel scan waiting for confirmation | 30 minutes |
+
+A larger request is refused with HTTP 413 and nothing is stored. After 30 minutes, run the preview or scan again. The limits cannot be configured.
 
 ### Embedding in Home Assistant
 
@@ -230,7 +271,8 @@ GET  /api/calibration/status              Calibration tab: collection, job and p
 POST /api/calibration/collect/start       Start collecting calibration frames {type: hours|frames, value}
 POST /api/calibration/run                 Calibrate from the collected frames
 POST /api/config/arrows-mode              Switch the arrow reading mode {mode}
-POST /api/set-value                       Manually override the meter value
+POST /api/set-value                       Manually override the meter value (applied after a running reading)
+POST /api/reset                           Forget the previous value (applied after a running reading)
 POST /api/training/start                  Enqueue a training job
 POST /api/models/{type}/{id}/activate     Set a model as active
 GET  /api/training/status                 Current training and benchmark status

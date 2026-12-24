@@ -3,6 +3,7 @@ const MONACO_TIMEOUT_MS = 10000;
 
 let editor = null; // the Monaco editor or the plain text field: both offer getValue() and setValue()
 let originalContent = '';
+let loadedVersion = null; // of the file as loaded or saved here; the server refuses to replace another one
 let hasUnsavedChanges = false;
 
 loadMonaco();
@@ -130,6 +131,7 @@ function updateStatus() {
 
 async function loadConfig() {
     if (!editor) return; // still loading; the config follows
+    if (hasUnsavedChanges && !confirm('Discard your unsaved changes and load the current configuration?')) return;
     try {
         const statusEl = document.getElementById('editor-status');
         statusEl.textContent = 'Loading...';
@@ -141,6 +143,8 @@ async function loadConfig() {
         if (data.success) {
             editor.setValue(data.content);
             originalContent = editor.getValue(); // both editors may normalize line endings
+            loadedVersion = data.version;
+            hideMessage(); // a conflict is solved now
             hasUnsavedChanges = false;
             updateStatus();
         } else {
@@ -176,7 +180,8 @@ async function saveConfig() {
             },
             body: JSON.stringify({
                 content: content,
-                save_option: 'saveonly'
+                save_option: 'saveonly',
+                version: loadedVersion
             })
         });
 
@@ -184,11 +189,12 @@ async function saveConfig() {
 
         if (data.success) {
             originalContent = content;
+            loadedVersion = data.version;
             hasUnsavedChanges = false;
             updateStatus();
             showMessage(data.message, 'success');
         } else {
-            showMessage('Error: ' + data.message, 'error');
+            showMessage('Error: ' + data.message, 'error', data.conflict); // a conflict stays until Reload
             statusEl.textContent = 'Save failed';
             statusEl.className = 'editor-status error';
         }
@@ -206,15 +212,36 @@ async function saveConfig() {
     }
 }
 
-function showMessage(text, type) {
+let hideMessageTimer = null;
+function showMessage(text, type, keep = false) {
     const toast = document.getElementById('message-toast');
     toast.textContent = text;
     toast.className = 'message-toast ' + type;
 
-    // Auto-hide after 4 seconds
-    setTimeout(() => {
+    // Auto-hide after 4 seconds, unless the message stands until the next one
+    clearTimeout(hideMessageTimer);
+    if (keep) return;
+    hideMessageTimer = setTimeout(() => {
         toast.className = 'message-toast';
     }, 4000);
+}
+
+function hideMessage() {
+    clearTimeout(hideMessageTimer);
+    document.getElementById('message-toast').className = 'message-toast';
+}
+
+// Reset and manual value are applied after a running reading, and only then does the server answer
+async function postAfterReading(url, options = {}) {
+    const waiting = setTimeout(
+        () => showMessage('Waiting for the running reading to finish…', 'info', true), 1000);
+    try {
+        const response = await fetch(url, {method: 'POST', ...options});
+        if (!response.ok) throw new Error(`Status ${response.status}`);
+        return await response.json();
+    } finally {
+        clearTimeout(waiting);
+    }
 }
 
 function toggleHaPublish() {
@@ -263,19 +290,22 @@ function setMeterValue() {
         return;
     }
     if (!confirm(`Set meter to ${value.toFixed(4)} m³?`)) return;
-    fetch('/api/set-value', {
-        method: 'POST',
+    postAfterReading('/api/set-value', {
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({value: value})
-    })
-    .then(response => {
-        if (!response.ok) throw new Error(`Status ${response.status}`);
-        return response.json();
     })
     .then(data => {
         showMessage(data.message || `Meter set to ${value.toFixed(4)} m³`, 'success');
         input.value = '';
     })
+    .catch(error => showMessage('Error: ' + error.message, 'error'));
+}
+
+// Forget the previous value
+function resetReadings() {
+    if (!confirm('Reset previous value to unknown? The next reading will be accepted without plausibility check.')) return;
+    postAfterReading('/api/reset')
+    .then(data => showMessage(data.message || 'Reset complete', 'success'))
     .catch(error => showMessage('Error: ' + error.message, 'error'));
 }
 

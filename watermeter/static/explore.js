@@ -328,6 +328,14 @@ function updateSidebarCount(delta) {
     });
 }
 
+// The server no longer has the preview or scan (409): hide the outdated result with its button, keep the reason visible.
+function showResultGone(kind, message) {
+    document.getElementById(kind + '-results').style.display = 'none';
+    var statusEl = document.getElementById(kind + '-status');
+    statusEl.className = 'tool-status error';
+    statusEl.textContent = message;
+}
+
 // --- Mislabel Detection ---
 
 async function startMislabelScan() {
@@ -445,7 +453,8 @@ async function confirmMislabels() {
         var data = await resp.json();
 
         if (!resp.ok || !data.success) {
-            showMessage(data.message || 'Confirm failed', 'error');
+            if (resp.status === 409) showResultGone('mislabel', data.message);
+            else showMessage(data.message || 'Confirm failed', 'error');
             return;
         }
 
@@ -552,7 +561,8 @@ async function confirmPrune() {
         var data = await resp.json();
 
         if (!resp.ok || !data.success) {
-            showMessage(data.message || 'Prune failed', 'error');
+            if (resp.status === 409) showResultGone('prune', data.message);
+            else showMessage(data.message || 'Prune failed', 'error');
             return;
         }
 

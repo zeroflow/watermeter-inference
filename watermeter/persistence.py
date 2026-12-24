@@ -4,6 +4,7 @@ Persistence module for storing state across restarts.
 
 import json
 import logging
+import math
 import os
 import tempfile
 from datetime import datetime
@@ -25,15 +26,22 @@ class StateStore:
         previous_value: Optional[float],
         last_update_time: Optional[datetime],
         published_value: Optional[float] = None,
+        rate_history: Optional[list[tuple[float, datetime]]] = None,
     ) -> None:
-        """Save state to disk. ``published_value`` None keeps the stored high-water mark."""
+        """Save state to disk. None for ``published_value`` or ``rate_history`` keeps what is stored."""
         try:
+            stored = self._load_raw() if published_value is None or rate_history is None else {}
             if published_value is None:
-                published_value = self.load_published_value()
+                published_value = stored.get("published_value")
+            if rate_history is None:
+                history = stored.get("rate_history", [])
+            else:
+                history = [[value, timestamp.isoformat()] for value, timestamp in rate_history]
             state = {
                 "previous_value": previous_value,
                 "last_update_time": last_update_time.isoformat() if last_update_time else None,
                 "published_value": published_value,
+                "rate_history": history,  # unknown to older versions, which ignore it
             }
 
             # Write to temp file then rename for atomic save (prevents corruption on crash)
@@ -73,14 +81,51 @@ class StateStore:
 
     def load_published_value(self) -> Optional[float]:
         """Highest value ever published to HA (high-water mark), or None."""
+        return self._load_raw().get("published_value")
+
+    def load_rate_history(self, previous_value: Optional[float], max_size: int) -> list[tuple[float, datetime]]:
+        """Newest readings that fit ``previous_value``, oldest first.
+
+        Ignored are damaged entries, values above the stored one, times in the future and times out of order.
+        """
+        entries = self._load_raw().get("rate_history")
+        if not isinstance(entries, list) or not isinstance(previous_value, (int, float)):
+            return []
+        history: list[tuple[float, datetime]] = []
+        ignored = 0
+        now = datetime.now()
+        for entry in reversed(entries):
+            if len(history) >= max_size:
+                break
+            try:
+                value, text = entry
+                timestamp = datetime.fromisoformat(text)
+                newest_allowed = history[-1][1] if history else now
+                # A NaN fails every comparison; a time with an offset cannot be compared and raises TypeError
+                fits = 0 <= value <= previous_value < math.inf and timestamp <= newest_allowed
+            except (TypeError, ValueError):
+                fits = False
+            if fits and not isinstance(value, bool):
+                history.append((float(value), timestamp))
+            else:
+                ignored += 1
+        if ignored:
+            logger.warning(f"Ignored {ignored} stored rate history entries that do not fit the stored value")
+        return history[::-1]
+
+    def _load_raw(self) -> dict:
+        """The stored keys, or an empty dict if there is no readable file."""
         try:
             if not self.file_path.exists():
-                return None
+                return {}
             with open(self.file_path, "r") as f:
-                return json.load(f).get("published_value")
+                state = json.load(f)
+            if not isinstance(state, dict):
+                raise ValueError("not a JSON object")
+            return state
         except Exception as e:
-            logger.error(f"Failed to load published value: {e}")
-            return None
+            logger.error(f"Failed to read {self.file_path}: {e}")
+            return {}
 
     def clear(self) -> None:
         """Clear persisted state."""

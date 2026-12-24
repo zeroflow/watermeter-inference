@@ -16,10 +16,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-import yaml
-
 from .calibrated_arrows import analog_rois_from_config
 from .calibration_session import CalibrationSession
+from .config_utils import load_runtime_config
 from .confirmation import ConfirmationManager
 from .correction import CorrectionEngine
 from .data_collector import DataCollector
@@ -30,13 +29,13 @@ from .leak_detector import LeakDetector
 from .low_confidence_capture import LowConfidenceCapture
 from .meter_state import MeterState
 from .metrics import PipelineMetrics
-from .mqtt_publisher import MqttPublisher
+from .mqtt_publisher import RETAINED_QOS, MqttPublisher
 from .persistence import FailureStore, StateStore
 from .plausibility import PlausibilityChecker, PlausibilityResult
 from .position_utils import calculate_total as _calculate_total_impl
 from .position_utils import get_position_ids
 from .rate_tracker import RateTracker
-from .scheduling import SchedulingManager
+from .scheduling import SchedulingManager, trigger_settings
 from .url_guard import UrlRefused
 
 logger = logging.getLogger(__name__)
@@ -51,13 +50,16 @@ class WatermeterService:
     _recovery_due = False  # a STALE notification was sent and the pipeline was not OK since
     _camera_refusal: Optional[Tuple[str, str]] = None  # refused images.src (may hold credentials) and the reason
 
+    # Merging of triggers; only used on the event loop
+    _reading_active = False  # a reading runs or waits for the lock
+    _reading_due = False  # triggered during the running reading: one more follows
+
     def __init__(self, config_path: str = "config.yaml"):
         """Initialize the watermeter service."""
         self._started_at = datetime.now()
 
         # Load configuration
-        with open(config_path, "r") as f:
-            self.config = yaml.safe_load(f)
+        self.config = load_runtime_config(config_path)
 
         # Update logging level from config
         log_level = getattr(logging, self.config["logging"]["level"])
@@ -133,6 +135,11 @@ class WatermeterService:
 
         # Rate history for plausibility checks
         self._rate_tracker = RateTracker(max_size=self.config["plausibility"].get("rate_history_size", 5))
+        if self.state_store:
+            self._rate_tracker.restore(
+                self.state_store.load_rate_history(self.previous_value, self._rate_tracker.max_size)
+            )
+            logger.info(f"Restored {len(self._rate_tracker)} rate history entries")
 
         # Leak detection
         self._leak_detector = LeakDetector(
@@ -150,9 +157,7 @@ class WatermeterService:
         # are stored in self._state (MeterState); see @property forwarding below.
 
         # Trigger mode
-        trigger_config = self.config.get("trigger", {})
-        self.trigger_mode = trigger_config.get("mode", "mqtt")
-        self.cyclic_interval = trigger_config.get("cyclic_interval", 300)
+        self.trigger_mode, self.cyclic_interval = trigger_settings(self.config)
 
         # Async lock for processing
         self.processing_lock = asyncio.Lock()
@@ -163,7 +168,7 @@ class WatermeterService:
         # Scheduling manager (cyclic loop and stats publishing)
         self._scheduler = SchedulingManager(
             cyclic_interval=self.cyclic_interval,
-            process_fn=self.process_reading,
+            process_fn=self._cyclic_reading,
             stats_fn=self.publish_training_stats,
             health_fn=self.update_health,
         )
@@ -326,7 +331,7 @@ class WatermeterService:
     # ── Image pipeline delegation ──────────────────────────────────────────
     # These methods delegate to ImagePipeline. Config is synced before each
     # call so that external code that sets `service.config = ...` directly
-    # (e.g. routes/roi.py) is picked up by the pipeline.
+    # (e.g. a test) is picked up by the pipeline.
 
     async def fetch_images(self) -> Dict[str, Tuple[bytes, str]]:
         """Fetch all images from AI-on-the-edge device."""
@@ -739,6 +744,34 @@ class WatermeterService:
         self.current_state["failure_detail"] = detail
 
     async def process_reading(self) -> Dict:
+        """Read the meter. During a running reading this only requests one more and returns at once.
+
+        Any number of requests during a reading are merged into one. The lock is released in between, so a reset or
+        a manual value that waits for the running reading is applied before the further one.
+        """
+        if self._reading_active:
+            if not self._reading_due:
+                logger.info("A reading is running -- one more follows")
+            self._reading_due = True
+            return self.current_state
+        self._reading_active = True
+        try:
+            while True:
+                await self._read_once()
+                if not self._reading_due:
+                    return self.current_state
+        finally:
+            self._reading_active = False
+            self._reading_due = False
+
+    async def _cyclic_reading(self) -> None:
+        """Reading of the cyclic loop; dropped during another one, because the next tick follows anyway."""
+        if self._reading_active:
+            logger.info("Cyclic trigger dropped -- a reading is running")
+            return
+        await self.process_reading()
+
+    async def _read_once(self) -> Dict:
         """
         Main processing workflow:
         1. Fetch images
@@ -753,6 +786,8 @@ class WatermeterService:
             Current state dict
         """
         async with self.processing_lock:
+            self._reading_due = False  # requests that arrived before the start are served by this reading
+
             # If a confirmation is pending, skip processing new readings
             if self._pending_confirmation is not None:
                 logger.info("Skipping reading -- confirmation pending for previous reading")
@@ -999,7 +1034,9 @@ class WatermeterService:
 
                     # Persist state to disk
                     if self.state_store:
-                        self.state_store.save(self.previous_value, self.last_update_time)
+                        self.state_store.save(
+                            self.previous_value, self.last_update_time, rate_history=self._rate_tracker.history
+                        )
 
                     self.current_state["total_value"] = accepted_value
                     self.current_state["last_update"] = self.last_update_time.isoformat()
@@ -1126,7 +1163,7 @@ class WatermeterService:
                 if camera_answered:
                     self._set_failure("internal", str(e))
                 else:
-                    self._set_failure("camera")
+                    self._set_failure("camera", str(e) if isinstance(e, TimeoutError) else None)
                 # Note: this catch-all is for unexpected/generic errors only.
                 # Structured statuses (`ok` / `alignment_failed` / `inference_failed`)
                 # are recorded at their own dedicated branches above. Generic errors
@@ -1212,13 +1249,20 @@ class WatermeterService:
             self.state_store.save(self._state.previous_value, self._state.last_update_time, published_value=mark)
         self._state.published_high_water = mark
 
-    def reset_previous_value(self) -> None:
-        """Reset the previous value (for meter replacement or stuck state)."""
+    async def reset_previous_value(self) -> None:
+        """Reset the previous value (for meter replacement or stuck state). Waits for a running reading."""
+        if self.processing_lock.locked():
+            logger.info("The reset waits for the running reading")
+        async with self.processing_lock:
+            self._reset_previous_value()
+
+    def _reset_previous_value(self) -> None:
         logger.info("Resetting previous value, rate history, and rejection counter")
         self.previous_value = None
         self.last_update_time = None
         self._reset_at = datetime.now()
         self._state.published_high_water = None
+        self._mqtt.forget_state()
         self._rate_tracker.reset()
         self.consecutive_rejections = 0
         self._reset_reanchor_candidates()
@@ -1248,11 +1292,17 @@ class WatermeterService:
 
         Updates all internal state as if a reading was accepted, seeds rate
         history so the next automated reading doesn't trigger a false spike,
-        and publishes the value to MQTT.
+        and publishes the value to MQTT. Waits for a running reading, which would overwrite the value.
 
         Returns:
             True if value was published to MQTT, False otherwise
         """
+        if self.processing_lock.locked():
+            logger.info("The manual value waits for the running reading")
+        async with self.processing_lock:
+            return await self._set_manual_value(value)
+
+    async def _set_manual_value(self, value: float) -> bool:
         logger.info(f"Manual meter set: {value:.4f} m³")
 
         now = datetime.now()
@@ -1279,7 +1329,12 @@ class WatermeterService:
         # MQTT is down (publish_to_mqtt is then never called).
         self._state.published_high_water = value
         if self.state_store:
-            self.state_store.save(self.previous_value, self.last_update_time, published_value=value)
+            self.state_store.save(
+                self.previous_value,
+                self.last_update_time,
+                published_value=value,
+                rate_history=self._rate_tracker.history,
+            )
 
         # Update current_state for UI
         self.current_state["total_value"] = value
@@ -1300,27 +1355,23 @@ class WatermeterService:
         self.update_health()
 
         # Publish to MQTT via shared method (raw_value=value since no raw
-        # predictions exist for a manual set)
-        can_publish = self.ha_publish_enabled and self.mqtt_client and self.mqtt_client.is_connected()
+        # predictions exist for a manual set). Without a connection it is sent after the next connect.
+        can_publish = bool(self.ha_publish_enabled and self.mqtt_client and self.mqtt_client.is_connected())
+        try:
+            await self.publish_to_mqtt(
+                value,
+                [],
+                {},
+                leak_warning=False,
+                raw_value=value,
+                allow_decrease=True,
+            )
+        except Exception as e:
+            logger.error(f"Failed to publish manual value to MQTT: {e}")
+            return False
         if can_publish:
-            try:
-                await self.publish_to_mqtt(
-                    value,
-                    [],
-                    {},
-                    leak_warning=False,
-                    raw_value=value,
-                    allow_decrease=True,
-                )
-                logger.info(f"Published manual value {value:.4f} to MQTT")
-                return True
-            except Exception as e:
-                logger.error(f"Failed to publish manual value to MQTT: {e}")
-                return False
-        elif self.ha_publish_enabled:
-            logger.warning("MQTT not connected, manual value not published to Home Assistant")
-
-        return False
+            logger.info(f"Published manual value {value:.4f} to MQTT")
+        return can_publish
 
     def toggle_ha_publish(self, enabled: bool) -> None:
         """Toggle Home Assistant MQTT publishing."""
@@ -1369,7 +1420,7 @@ class WatermeterService:
         }
 
         topic = ha_config["publish_topic"] + "/training_stats"
-        self.mqtt_client.publish(topic, json.dumps(payload), qos=1, retain=True)
+        self.mqtt_client.publish(topic, json.dumps(payload), qos=RETAINED_QOS, retain=True)
         logger.info(f"Published training stats to {topic}")
 
     async def _stats_loop(self) -> None:
@@ -1417,21 +1468,24 @@ class WatermeterService:
             logger.warning(f"Calibration frame collection failed: {e}")
 
     @staticmethod
-    def _arrow_backend_settings(config: dict) -> tuple:
+    def _model_settings(config: dict) -> tuple:
+        """Settings that are read when the inference backends are built."""
         inference = config.get("inference", {}) or {}
-        return tuple(repr(inference.get(k)) for k in ("arrows_mode", "opencv_arrows", "calibrated_arrows"))
+        keys = ["device", "arrows_mode", "opencv_arrows", "calibrated_arrows"]
+        keys += [f"{kind}_{name}" for kind in ("digits", "arrows") for name in ("model", "classes", "resolution")]
+        return tuple(repr(inference.get(key)) for key in keys)
 
     def reload_config(self, new_config: dict) -> dict:
         """Hot-reload config into the running service.
 
-        Updates self.config, re-syncs cached scalars, and reconnects
-        MQTT if the connection or the identity in Home Assistant changed.
+        The only way a saved config gets into the service. Updates self.config and every part that uses it.
+        MQTT, the models and the cyclic loop are restarted only if their own settings changed.
 
         Args:
             new_config: The new config dict (already validated).
 
         Returns:
-            Dict with keys: config_updated (bool), mqtt_reconnected (bool).
+            Dict with keys: config_updated (bool), mqtt_reconnected (bool), models_reloaded (bool).
         """
         old_config = self.config
         old_mqtt = self.config.get("mqtt", {})
@@ -1445,6 +1499,8 @@ class WatermeterService:
         old_ha = old_config.get("homeassistant", {})
         new_ha = new_config.get("homeassistant", {})
         ha_enabled = new_ha.get("enabled", True)
+        if ha_enabled == old_ha.get("enabled", True):
+            ha_enabled = self.ha_publish_enabled  # the switch in the web UI stays until the setting changes
         mqtt_changed = (
             mqtt_changed
             or any(old_ha.get(k) != new_ha.get(k) for k in ("publish_topic", "device_id"))
@@ -1461,9 +1517,7 @@ class WatermeterService:
         self._low_confidence.config = new_config
 
         # Re-sync cached scalars
-        trigger_config = new_config.get("trigger", {})
-        self.trigger_mode = trigger_config.get("mode", "mqtt")
-        self.cyclic_interval = trigger_config.get("cyclic_interval", 300)
+        self.trigger_mode, self.cyclic_interval = trigger_settings(new_config)
         self._rate_tracker.max_size = new_config.get("plausibility", {}).get("rate_history_size", 5)
         self.ha_publish_enabled = ha_enabled
         self.current_state["ha_publish_enabled"] = ha_enabled
@@ -1474,9 +1528,6 @@ class WatermeterService:
         # Sync config to plausibility checker
         self._plausibility_checker.config = new_config
 
-        # Sync cyclic interval to scheduler
-        self._scheduler.cyclic_interval = self.cyclic_interval
-
         # Sync config to correction engine
         self._correction.config = new_config
 
@@ -1484,9 +1535,9 @@ class WatermeterService:
         self._confirmation_manager.config = new_config
         self._mqtt.config = new_config
 
-        # Arrow backend settings are read when the backend is built: rebuild it when they change
-        if self._arrow_backend_settings(old_config) != self._arrow_backend_settings(new_config):
-            logger.info("Arrow backend settings changed -- reloading inference backends")
+        models_changed = self._model_settings(old_config) != self._model_settings(new_config)
+        if models_changed:
+            logger.info("Model settings changed -- reloading inference backends")
             get_inference_service().reload_models(new_config)
 
         # Reconnect MQTT if connection params changed
@@ -1495,9 +1546,13 @@ class WatermeterService:
             self.stop_mqtt()
             self.start_mqtt()
 
+        # Changed trigger settings apply at once; a running reading goes on
+        self._mqtt.update_subscriptions()
+        self._scheduler.update_cyclic(self._cyclic_enabled(), self.cyclic_interval)
+
         self.update_health()  # the thresholds may have changed
         logger.info("Config reloaded successfully")
-        return {"config_updated": True, "mqtt_reconnected": mqtt_changed}
+        return {"config_updated": True, "mqtt_reconnected": mqtt_changed, "models_reloaded": models_changed}
 
     def stop_mqtt(self):
         """Delegate to MqttPublisher."""
@@ -1508,8 +1563,11 @@ class WatermeterService:
         return await self._scheduler._cyclic_loop()
 
     def start_cyclic_loop(self):
-        """Start the cyclic trigger background task."""
-        return self._scheduler.start_cyclic_loop()
+        """Follow the trigger settings from now on: run the cyclic loop while the mode asks for it."""
+        return self._scheduler.start_cyclic(self._cyclic_enabled(), self.cyclic_interval)
+
+    def _cyclic_enabled(self) -> bool:
+        return self.trigger_mode in ("cyclic", "both")
 
     def stop_cyclic_loop(self):
         """Cancel the cyclic trigger background task."""

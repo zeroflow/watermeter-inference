@@ -110,6 +110,7 @@ def test_seeded_high_water_is_persisted(tmp_path):
 def _make_manual_service(tmp_path):
     svc = _make_publish_service(tmp_path)
     svc._mqtt.mqtt_client = None  # MQTT not connected -> publish_to_mqtt never called
+    svc.processing_lock = asyncio.Lock()
     svc._rate_tracker = MagicMock()
     svc._cancel_confirmation_timer = MagicMock()
     svc._confirmation_manager = MagicMock()
@@ -128,7 +129,7 @@ def test_manual_set_lowers_high_water_without_mqtt(tmp_path):
 def test_reset_previous_value_clears_high_water(tmp_path):
     svc = _make_manual_service(tmp_path)
     asyncio.run(svc.publish_to_mqtt(56.5999, [], {}))
-    svc.reset_previous_value()
+    asyncio.run(svc.reset_previous_value())
     assert svc._state.published_high_water is None
     assert svc._state_store.load_published_value() is None
 

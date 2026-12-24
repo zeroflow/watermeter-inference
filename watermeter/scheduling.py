@@ -1,18 +1,30 @@
 """Scheduling manager for cyclic and periodic tasks.
 
 Manages three async background loops:
-- Cyclic loop: triggers reading processing at a configured interval
+- Cyclic loop: triggers reading processing at a configured interval; follows changed settings at once
 - Stats loop: publishes training statistics periodically
 - Health loop: evaluates the health every minute, also while a reading hangs
 """
 
 import asyncio
 import logging
+import math
 from typing import Callable, Optional
 
 logger = logging.getLogger(__name__)
 
 HEALTH_INTERVAL_S = 60
+DEFAULT_CYCLIC_INTERVAL_S = 300
+
+
+def trigger_settings(config: dict) -> tuple[str, float]:
+    """Trigger mode and cyclic interval. An unusable interval would end the loop, so the default replaces it."""
+    trigger = config.get("trigger") or {}
+    interval = trigger.get("cyclic_interval", DEFAULT_CYCLIC_INTERVAL_S)
+    if isinstance(interval, bool) or not isinstance(interval, (int, float)) or not 0 < interval < math.inf:
+        logger.warning(f"trigger.cyclic_interval is not a positive number, using {DEFAULT_CYCLIC_INTERVAL_S} s")
+        interval = DEFAULT_CYCLIC_INTERVAL_S
+    return trigger.get("mode", "mqtt"), interval
 
 
 class SchedulingManager:
@@ -48,6 +60,8 @@ class SchedulingManager:
         self._health_fn = health_fn
         self._health_task: Optional[asyncio.Task] = None
         self._cyclic_task: Optional[asyncio.Task] = None
+        self._cyclic_event_loop: Optional[asyncio.AbstractEventLoop] = None  # set while the app runs
+        self._cyclic_readings: set[asyncio.Task] = set()  # keeps a reading alive when its loop is replaced
         self._stats_task: Optional[asyncio.Task] = None
 
     async def _cyclic_loop(self):
@@ -57,9 +71,46 @@ class SchedulingManager:
             while True:
                 await asyncio.sleep(self.cyclic_interval)
                 logger.info("Cyclic trigger — starting reading")
-                await self._process_fn()
+                # Shielded: new settings cancel this loop, but never a running reading
+                reading = asyncio.ensure_future(self._process_fn())
+                self._cyclic_readings.add(reading)
+                reading.add_done_callback(self._cyclic_readings.discard)
+                try:
+                    await asyncio.shield(reading)
+                except Exception:
+                    logger.exception("Cyclic reading failed")
         except asyncio.CancelledError:
             logger.info("Cyclic trigger loop cancelled")
+
+    def start_cyclic(self, enabled: bool, interval: float) -> None:
+        """Begin to follow the trigger settings. Call on the event loop that runs the readings."""
+        self._cyclic_event_loop = asyncio.get_running_loop()
+        self._apply_cyclic(enabled, interval)
+
+    def update_cyclic(self, enabled: bool, interval: float) -> None:
+        """Start, stop or restart the loop when its settings changed. Safe from any thread; no-op before the start."""
+        event_loop = self._cyclic_event_loop
+        if event_loop is None:
+            return
+        try:
+            on_event_loop = asyncio.get_running_loop() is event_loop
+        except RuntimeError:
+            on_event_loop = False
+        if on_event_loop:
+            self._apply_cyclic(enabled, interval)
+        else:
+            event_loop.call_soon_threadsafe(self._apply_cyclic, enabled, interval)
+
+    def _apply_cyclic(self, enabled: bool, interval: float) -> None:
+        if self._cyclic_event_loop is None:  # stopped meanwhile
+            return
+        running = self._cyclic_task is not None and not self._cyclic_task.done()
+        if enabled == running and (not enabled or interval == self.cyclic_interval):
+            return  # a restart would postpone the next reading
+        self._cancel_cyclic_task()
+        self.cyclic_interval = interval
+        if enabled:
+            self.start_cyclic_loop()
 
     def start_cyclic_loop(self):
         """Start the cyclic trigger background task."""
@@ -70,7 +121,11 @@ class SchedulingManager:
         logger.info("Cyclic trigger loop task created")
 
     def stop_cyclic_loop(self):
-        """Cancel the cyclic trigger background task."""
+        """Cancel the cyclic trigger background task and stop following the settings."""
+        self._cyclic_event_loop = None
+        self._cancel_cyclic_task()
+
+    def _cancel_cyclic_task(self) -> None:
         if self._cyclic_task is not None:
             self._cyclic_task.cancel()
             self._cyclic_task = None

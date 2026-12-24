@@ -1,5 +1,6 @@
 """ROI configuration routes: rotation, markers, digits, analogs."""
 
+import asyncio
 import base64
 import logging
 from pathlib import Path
@@ -11,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .. import config_utils, watermeter_service
+from ..config_changes import CONFIG_PATH, update_running_config
 from ..image_pipeline import apply_fisheye_correction, rotate_image_full
 from ..inference import get_inference_service
 from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch
@@ -95,6 +97,12 @@ def _load_corrected_reference():
     return img, height, width
 
 
+def _apply_markers(config: dict) -> None:
+    service = watermeter_service.get_service()
+    service.reload_config(config)
+    service.invalidate_marker_cache()
+
+
 # --- Routes ---
 
 
@@ -151,19 +159,24 @@ async def set_image_source(request: Request):
     """Validate image source URL, fetch image, save to config."""
     try:
         data = await request.json()
-        url = data.get("url", "").strip()
+        submitted = data.get("url", "").strip()
 
-        if not url:
+        if not submitted:
             return JSONResponse({"success": False, "message": "URL is required"}, status_code=400)
 
         # The page shows stored credentials as a placeholder: put them back, but only for the same camera
-        config_path = Path("config.yaml")
-        stored = config_utils.load_config(config_path) if config_path.exists() else {}
+        def _set_source(config):
+            config_utils.refuse_unclear_secrets(config)  # an alias would keep the old credentials elsewhere
+            restored = config_utils.restore_url(submitted, (config.get("images") or {}).get("src"))
+            config.setdefault("images", {})["src"] = restored
+            config_utils.refuse_unclear_secrets(config)
+            return restored
+
+        def _load():
+            return config_utils.load_config(CONFIG_PATH) if CONFIG_PATH.exists() else {}
+
         try:
-            config_utils.refuse_unclear_secrets(stored)  # an alias would keep the old credentials elsewhere
-            url = config_utils.restore_url(url, (stored.get("images") or {}).get("src"))
-            stored.setdefault("images", {})["src"] = url
-            config_utils.refuse_unclear_secrets(stored)
+            url = _set_source(await asyncio.to_thread(_load))
         except config_utils.SecretError as e:
             return JSONResponse({"success": False, "message": str(e)}, status_code=400)
 
@@ -195,15 +208,13 @@ async def set_image_source(request: Request):
 
         # Update config
         def _update(config):
-            config_utils.refuse_unclear_secrets(config)  # again: the file can have changed during the fetch
-            config.setdefault("images", {})["src"] = url
-            config_utils.refuse_unclear_secrets(config)
+            if _set_source(config) != url:  # the file can have changed during the fetch
+                raise config_utils.SecretError("The saved camera address changed in the meantime. Try again.")
 
-        config = config_utils.update_config(config_path, _update)
-
-        # Reload config in service
-        service = watermeter_service.get_service()
-        service.config = config
+        try:
+            await update_running_config(_update)
+        except config_utils.SecretError as e:
+            return JSONResponse({"success": False, "message": str(e)}, status_code=409)
 
         logger.info(f"Image source saved: {config_utils.mask_url(url)}")
 
@@ -293,18 +304,12 @@ async def get_roi_config():
 async def save_rotation(submission: RotationSubmission):
     """Save rotation value to config."""
     try:
-        config_path = Path("config.yaml")
-
         def _update(config):
             if "detection" not in config:
                 config["detection"] = {}
             config["detection"]["rotation"] = round(submission.rotation, 4)
 
-        config = config_utils.update_config(config_path, _update)
-
-        # Reload config in service
-        service = watermeter_service.get_service()
-        service.config = config
+        await update_running_config(_update)
 
         logger.info(f"Rotation saved: {submission.rotation}")
 
@@ -324,18 +329,13 @@ async def save_rotation(submission: RotationSubmission):
 async def delete_rotation():
     """Delete rotation value from config."""
     try:
-        config_path = Path("config.yaml")
-
         def _update(config):
             if "detection" in config and "rotation" in config["detection"]:
                 del config["detection"]["rotation"]
                 if not config["detection"]:
                     del config["detection"]
 
-        config = config_utils.update_config(config_path, _update)
-
-        service = watermeter_service.get_service()
-        service.config = config
+        await update_running_config(_update)
 
         logger.info("Rotation deleted")
 
@@ -350,16 +350,12 @@ async def delete_rotation():
 async def save_fisheye(submission: FisheyeSubmission):
     """Save fisheye correction coefficient to config."""
     try:
-        config_path = Path("config.yaml")
-
         def _update(config):
             if "detection" not in config:
                 config["detection"] = {}
             config["detection"]["fisheye_correction"] = round(submission.fisheye_correction, 4)
 
-        config = config_utils.update_config(config_path, _update)
-        service = watermeter_service.get_service()
-        service.config = config
+        await update_running_config(_update)
 
         logger.info(f"Fisheye correction saved: {submission.fisheye_correction}")
         return JSONResponse({"success": True, "message": f"Fisheye correction saved: {submission.fisheye_correction}"})
@@ -373,17 +369,13 @@ async def save_fisheye(submission: FisheyeSubmission):
 async def delete_fisheye():
     """Remove fisheye correction from config."""
     try:
-        config_path = Path("config.yaml")
-
         def _update(config):
             if "detection" in config and "fisheye_correction" in config["detection"]:
                 del config["detection"]["fisheye_correction"]
                 if not config["detection"]:
                     del config["detection"]
 
-        config = config_utils.update_config(config_path, _update)
-        service = watermeter_service.get_service()
-        service.config = config
+        await update_running_config(_update)
 
         logger.info("Fisheye correction deleted")
         return JSONResponse({"success": True, "message": "Fisheye correction deleted"})
@@ -507,19 +499,12 @@ async def save_markers(submission: MarkersSubmission):
             )
 
         # Save to config
-        config_path = Path("config.yaml")
-
         def _update(config):
             if "detection" not in config:
                 config["detection"] = {}
             config["detection"]["markers"] = markers_data
 
-        config = config_utils.update_config(config_path, _update)
-
-        # Reload config in service
-        service = watermeter_service.get_service()
-        service.config = config
-        service.invalidate_marker_cache()
+        await update_running_config(_update, _apply_markers)
 
         logger.info(f"Markers saved: {len(markers_data)} markers")
 
@@ -539,21 +524,15 @@ async def save_markers(submission: MarkersSubmission):
 async def delete_markers():
     """Delete markers from config."""
     try:
-        config_path = Path("config.yaml")
-
-        # Read marker count before deleting (for image cleanup)
-        existing = config_utils.load_config(config_path)
-        marker_count = len(existing.get("detection", {}).get("markers", []))
+        marker_count = 0
 
         def _update(config):
+            nonlocal marker_count  # for the images to delete
+            marker_count = len(config.get("detection", {}).get("markers", []))
             if "detection" in config and "markers" in config["detection"]:
                 del config["detection"]["markers"]
 
-        config = config_utils.update_config(config_path, _update)
-
-        service = watermeter_service.get_service()
-        service.config = config
-        service.invalidate_marker_cache()
+        await update_running_config(_update, _apply_markers)
 
         # Delete marker images
         for i in range(1, marker_count + 1):
@@ -627,17 +606,12 @@ async def save_digits(submission: DigitsSubmission):
             )
 
         # Save to config
-        config_path = Path("config.yaml")
-
         def _update(config):
             if "detection" not in config:
                 config["detection"] = {}
             config["detection"]["digits"] = {"count": submission.count, "rois": rois_data}
 
-        config = config_utils.update_config(config_path, _update)
-
-        service = watermeter_service.get_service()
-        service.config = config
+        await update_running_config(_update)
 
         logger.info(f"Digits saved: {submission.count} digits")
 
@@ -657,20 +631,15 @@ async def save_digits(submission: DigitsSubmission):
 async def delete_digits():
     """Delete digit ROIs from config."""
     try:
-        config_path = Path("config.yaml")
-        existing = config_utils.load_config(config_path)
         count = 0
-        if "detection" in existing and "digits" in existing["detection"]:
-            count = existing["detection"]["digits"].get("count", 0)
 
         def _update(config):
+            nonlocal count  # for the images to delete
             if "detection" in config and "digits" in config["detection"]:
+                count = config["detection"]["digits"].get("count", 0)
                 del config["detection"]["digits"]
 
-        config = config_utils.update_config(config_path, _update)
-
-        service = watermeter_service.get_service()
-        service.config = config
+        await update_running_config(_update)
 
         for i in range(1, count + 1):
             digit_path = Path(f"/data/digit_{i}.jpg")
@@ -786,17 +755,12 @@ async def save_analogs(submission: AnalogsSubmission):
                 }
             )
 
-        config_path = Path("config.yaml")
-
         def _update(config):
             if "detection" not in config:
                 config["detection"] = {}
             config["detection"]["analogs"] = {"count": submission.count, "rois": rois_data}
 
-        config = config_utils.update_config(config_path, _update)
-
-        service = watermeter_service.get_service()
-        service.config = config
+        await update_running_config(_update)
 
         logger.info(f"Analogs saved: {submission.count} analogs")
 
@@ -816,20 +780,15 @@ async def save_analogs(submission: AnalogsSubmission):
 async def delete_analogs():
     """Delete analog ROIs from config."""
     try:
-        config_path = Path("config.yaml")
-        existing = config_utils.load_config(config_path)
         count = 0
-        if "detection" in existing and "analogs" in existing["detection"]:
-            count = existing["detection"]["analogs"].get("count", 0)
 
         def _update(config):
+            nonlocal count  # for the images to delete
             if "detection" in config and "analogs" in config["detection"]:
+                count = config["detection"]["analogs"].get("count", 0)
                 del config["detection"]["analogs"]
 
-        config = config_utils.update_config(config_path, _update)
-
-        service = watermeter_service.get_service()
-        service.config = config
+        await update_running_config(_update)
 
         for i in range(1, count + 1):
             analog_path = Path(f"/data/analog_{i}.jpg")

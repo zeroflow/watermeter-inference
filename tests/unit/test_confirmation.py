@@ -10,6 +10,7 @@ Tests the confirmation request/response flow:
 - State cleanup on reset
 """
 
+import asyncio
 import json
 import threading
 from datetime import datetime, timedelta
@@ -35,6 +36,7 @@ def service():
     all service properties work without lazy-init shims.
     """
     svc = object.__new__(WatermeterService)
+    svc.processing_lock = asyncio.Lock()
 
     svc.config = {
         'confirmation': {
@@ -66,6 +68,7 @@ def service():
     class _MqttMock:
         mqtt_client = None
         loop = None
+        forget_state = MagicMock()
 
     svc._mqtt = _MqttMock()
     svc._confirmation_manager = ConfirmationManager(
@@ -130,6 +133,7 @@ def service_disabled():
     class _MqttMock:
         mqtt_client = None
         loop = None
+        forget_state = MagicMock()
 
     svc._mqtt = _MqttMock()
     svc._confirmation_manager = ConfirmationManager(
@@ -640,7 +644,7 @@ class TestResetClearsConfirmation:
         service._confirmation_timer.daemon = True
         service._confirmation_timer.start()
 
-        service.reset_previous_value()
+        asyncio.run(service.reset_previous_value())
 
         assert service._pending_confirmation is None
         assert service._confirmation_timer is None

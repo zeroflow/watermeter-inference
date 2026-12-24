@@ -129,7 +129,7 @@ def test_manual_value_counts_as_accepted_and_reset_restarts_the_age(service):
     assert service.current_state["health"]["reason"] == "ok"
 
     service.last_update_time = datetime.now() - timedelta(days=2)
-    service.reset_previous_value()
+    asyncio.run(service.reset_previous_value())
     health = service.current_state["health"]
     assert health["reason"] == "ok" and health["last_good_reading"] is None
 

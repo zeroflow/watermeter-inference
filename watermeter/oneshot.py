@@ -19,8 +19,7 @@ import asyncio
 import logging
 from typing import Dict
 
-import yaml
-
+from .config_utils import load_runtime_config
 from .image_pipeline import ImagePipeline
 from .inference import get_inference_service
 from .position_utils import calculate_total as _calculate_total
@@ -41,8 +40,7 @@ async def run_one_shot(config_path: str) -> int:
     """
     # Step 1: Load config
     try:
-        with open(config_path) as f:
-            config = yaml.safe_load(f)
+        config = load_runtime_config(config_path)
     except Exception as e:
         logger.error(f"Failed to load config from {config_path!r}: {e}")
         return 1

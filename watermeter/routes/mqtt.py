@@ -2,14 +2,12 @@
 
 import asyncio
 import logging
-import re
-from pathlib import Path
 
-import yaml
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from .. import config_utils, watermeter_service
+from ..config_changes import CONFIG_PATH, change_config
 from ..url_guard import UrlRefused, check_host
 
 logger = logging.getLogger(__name__)
@@ -33,15 +31,9 @@ except Exception:  # paho not available (e.g. unit-test environment)
 
 def _stored_mqtt() -> dict:
     """The mqtt section of config.yaml, or an empty dict if there is none."""
-    config_path = Path("config.yaml")
-    if not config_path.exists():
+    if not CONFIG_PATH.exists():
         return {}
-    return config_utils.service_mqtt(config_utils.load_config(config_path))
-
-
-def _has_unresolved_tokens(value: str) -> bool:
-    """Return True if the string contains ${...} tokens."""
-    return bool(re.search(r"\$\{(\w+)\}", value))
+    return config_utils.service_mqtt(config_utils.load_config(CONFIG_PATH))
 
 
 @router.get(
@@ -56,15 +48,14 @@ def _has_unresolved_tokens(value: str) -> bool:
 async def get_mqtt_config():
     """Return mqtt/trigger/homeassistant sections from config.yaml (tokens not resolved, secrets redacted)."""
     try:
-        config_path = Path("config.yaml")
-        if not config_path.exists():
+        if not CONFIG_PATH.exists():
             return JSONResponse(
                 {"success": False, "message": "Config file not found"},
                 status_code=404,
             )
 
         # Read raw file via ruamel to preserve ${...} tokens
-        stored = config_utils.load_config(config_path)
+        stored = await asyncio.to_thread(config_utils.load_config, CONFIG_PATH)
         raw_config = config_utils.redact(stored)
 
         # Extract only the relevant sections; default to empty dict if absent
@@ -78,6 +69,7 @@ async def get_mqtt_config():
         # Why the form must not offer another broker: MQTT_PASSWORD, or the fields with a reference
         stored_mqtt = config_utils.service_mqtt(stored)
         result["broker_lock"] = config_utils.broker_lock(stored_mqtt) if config_utils.has_broker(stored_mqtt) else []
+        result["login_notes"] = config_utils.login_notes(stored_mqtt)
         return JSONResponse(result)
 
     except Exception as e:
@@ -102,28 +94,24 @@ async def save_mqtt_config(request: Request):
     try:
         data = await request.json()
 
-        config_path = Path("config.yaml")
-        if not config_path.exists():
+        if not CONFIG_PATH.exists():
             return JSONResponse(
                 {"success": False, "message": "Config file not found"},
                 status_code=404,
             )
 
-        # Load existing config with ruamel (preserves comments)
-        stored = config_utils.load_config(config_path)
-        config = config_utils.load_config(config_path)
+        def _build(config):
+            """Merge the submitted sections into the stored config (comments are preserved)."""
+            stored = config_utils.load_config(CONFIG_PATH)  # still the same file: the lock is held
+            for section in ("mqtt", "trigger", "homeassistant"):
+                if section in data:
+                    if section not in config:
+                        config[section] = {}
+                    for key, value in data[section].items():
+                        if section == "mqtt" and key in ("password", "clear_password"):
+                            continue
+                        config[section][key] = value
 
-        # Merge submitted sections
-        for section in ("mqtt", "trigger", "homeassistant"):
-            if section in data:
-                if section not in config:
-                    config[section] = {}
-                for key, value in data[section].items():
-                    if section == "mqtt" and key in ("password", "clear_password"):
-                        continue
-                    config[section][key] = value
-
-        try:
             config_utils.refuse_unclear_secrets(stored)  # an alias would keep the old password elsewhere
             # Password: absent means keep, the clear flag removes it, anything else replaces it
             if "mqtt" in data:
@@ -136,22 +124,18 @@ async def save_mqtt_config(request: Request):
                 else:
                     # Go through restore(), so a kept password is not sent to another broker
                     config = config_utils.redact(config)
-            config = config_utils.prepare_save(config, stored)
+            return config_utils.prepare_save(config, stored)
+
+        service = watermeter_service.get_service()
+        try:
+            _, reload_result = await change_config(
+                lambda path: config_utils.rewrite_config(path, _build), service.reload_config
+            )
         except config_utils.SecretError as e:
             answer = {"success": False, "message": str(e)}
             if isinstance(e, config_utils.PasswordRequired):
                 answer["password_required"] = True
             return JSONResponse(answer, status_code=400)
-
-        # Save with comment preservation
-        config_utils.save_config(config, config_path)
-
-        # Reload with yaml.safe_load for a plain dict (required by service)
-        with open(config_path, "r") as f:
-            plain_config = yaml.safe_load(f)
-
-        service = watermeter_service.get_service()
-        reload_result = service.reload_config(plain_config)
 
         message = "MQTT config saved and applied"
         if reload_result.get("mqtt_reconnected"):
@@ -195,7 +179,7 @@ async def test_mqtt_connection(request: Request):
         raw_password = data.get("password")
 
         # The stored password goes to its own broker only
-        stored = _stored_mqtt()
+        stored = await asyncio.to_thread(_stored_mqtt)
         is_saved_broker = config_utils.broker_address({"broker": broker, "port": port}) == config_utils.broker_address(
             stored
         )
@@ -241,10 +225,10 @@ async def test_mqtt_connection(request: Request):
 
         # Warn about unresolved env vars
         warnings = []
-        if raw_username and _has_unresolved_tokens(username):
+        if config_utils.missing_variables(raw_username):
             warnings.append(f"Unresolved env var in username: {raw_username}")
-        if raw_password and _has_unresolved_tokens(password):
-            warnings.append("Unresolved env var in password")
+        if config_utils.missing_variables(raw_password):  # the names only, the rest can be a part of the password
+            warnings.append(f"Unresolved env var in password: {', '.join(config_utils.missing_variables(raw_password))}")
 
         # Create a temporary MQTT client
         client_class = mqtt_client_class
@@ -285,14 +269,6 @@ async def test_mqtt_connection(request: Request):
             return JSONResponse({"success": False, "message": message})
 
         result = {"success": True, "message": "Connection successful"}
-        unresolved = config_utils.unresolved_by_service(credentials)
-        if unresolved:
-            result["message"] = "The broker answered the test, but the service cannot log in with these settings."
-            warnings += [
-                f"The service does not resolve the reference in the {field} yet. "
-                f"Set MQTT_{field.upper()} in the container environment instead."
-                for field in unresolved
-            ]
         if warnings:
             result["warnings"] = warnings
         return JSONResponse(result)

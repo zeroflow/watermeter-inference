@@ -4,6 +4,7 @@ Tests the _check_sustained_consumption() method, MQTT payload leak_warning flag,
 current_state integration, and reset behavior.
 """
 
+import asyncio
 import json
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock
@@ -30,6 +31,7 @@ def service():
     all service properties work without lazy-init shims.
     """
     svc = object.__new__(WatermeterService)
+    svc.processing_lock = asyncio.Lock()
 
     svc.config = {
         "plausibility": {
@@ -335,7 +337,7 @@ class TestLeakWarningStateManagement:
         service.leak_warning = True
         service.current_state["leak_warning"] = True
 
-        service.reset_previous_value()
+        asyncio.run(service.reset_previous_value())
 
         assert service.leak_warning is False
         assert service.current_state["leak_warning"] is False

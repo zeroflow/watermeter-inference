@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import auth
 from .auth_middleware import AuthMiddleware
+from .body_limit import BodyLimitMiddleware
 from .image_hash import purge_duplicates
 from .security_headers import SecurityHeadersMiddleware
 from .watermeter_service import get_service
@@ -81,7 +82,6 @@ async def lifespan(app: FastAPI):
     logger.info("Starting Water Meter Dashboard...")
     await _auth_startup()
     service = get_service()
-    trigger_mode = service.trigger_mode
 
     # Initialize inference service (tolerates missing models)
     from .inference import get_inference_service
@@ -102,11 +102,10 @@ async def lifespan(app: FastAPI):
     # Evaluate the health every minute, so a missing reading is noticed too
     service.start_health_loop()
 
-    # Start cyclic loop if configured
-    if trigger_mode in ("cyclic", "both"):
-        service.start_cyclic_loop()
+    # Cyclic readings, if configured now or later
+    service.start_cyclic_loop()
 
-    logger.info(f"Water Meter Dashboard started (trigger_mode={trigger_mode})")
+    logger.info(f"Water Meter Dashboard started (trigger_mode={service.trigger_mode})")
 
     # Purge duplicate images from input folders on startup
     lc_config = service.config.get("low_confidence", {})
@@ -197,6 +196,9 @@ app = FastAPI(
     openapi_url=None,
 )
 
+# Limits request bodies. Added first, so it is innermost: the login gate refuses anonymous requests without reading them.
+app.add_middleware(BodyLimitMiddleware)
+
 # Default-deny login gate for every HTTP request. Installed unconditionally: there is no setting that skips it.
 app.add_middleware(AuthMiddleware)
 
@@ -241,11 +243,11 @@ app.include_router(calibration_router)
 def main():
     """Run the application directly (e.g. python -m watermeter)."""
     import uvicorn
-    import yaml as _yaml
+
+    from .config_utils import load_runtime_config
 
     # Load config for port
-    with open("config.yaml", "r") as f:
-        _config = _yaml.safe_load(f)
+    _config = load_runtime_config("config.yaml")
 
     host = _config["dashboard"]["host"]
     port = _config["dashboard"]["port"]
