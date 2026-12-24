@@ -1,14 +1,20 @@
 """Tests for the default-deny AuthMiddleware on a harness FastAPI app (the middleware is wired into the real app later)."""
 
+import itertools
+import random
+import re
+from pathlib import Path
+
 import pytest
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
+from starlette.datastructures import Headers
 from starlette.websockets import WebSocketDisconnect
 
 from watermeter import auth
-from watermeter.auth_middleware import AuthMiddleware
+from watermeter.auth_middleware import AuthMiddleware, _csrf_refusal
 
 PASSWORD = "correct horse battery"
 
@@ -556,3 +562,80 @@ def test_middleware_module_is_a_leaf():
             imported.add(module)
             imported.update(f"{module}.{alias.name}".strip(".") for alias in node.names)
     assert not [name for name in imported if "ratelimit" in name or "watermeter_service" in name]
+
+
+# -- CSRF as a property: the verdict depends on the request alone ----------------------------------------------------
+
+
+def _expected_refusal(method, path, sec_fetch_site, origin, csrf_header, has_session):
+    """The documented rule, written independently of the implementation. Host is always testserver."""
+    if method not in ("POST", "PUT", "PATCH", "DELETE"):
+        return False
+    if sec_fetch_site is not None:
+        cross_site = sec_fetch_site not in ("same-origin", "none")
+    else:
+        cross_site = origin is not None and origin not in ("http://testserver", "https://testserver")
+    return cross_site or (has_session and path.startswith("/api/") and not csrf_header)
+
+
+CSRF_CASES = list(
+    itertools.product(
+        ("GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"),
+        ("/api/trigger", "/login", "/logout", "/training"),
+        (None, "same-origin", "none", "same-site", "cross-site", "garbage"),
+        (None, "null", "http://testserver", "https://testserver", "http://testserver:8002", "http://evil.example"),
+        (True, False),
+        (True, False),
+    )
+)
+
+
+def _case_headers(sec_fetch_site, origin, csrf_header):
+    headers = {"host": "testserver"}
+    if sec_fetch_site is not None:
+        headers["sec-fetch-site"] = sec_fetch_site
+    if origin is not None:
+        headers["origin"] = origin
+    if csrf_header:
+        headers[auth.CSRF_HEADER] = auth.CSRF_HEADER_VALUE
+    return headers
+
+
+def test_csrf_verdict_is_a_function_of_the_request(monkeypatch):
+    """Every combination matches the rule, in two random orders: no call can influence a later one."""
+    monkeypatch.delenv(auth.ALLOWED_ORIGINS_ENV, raising=False)
+    for seed in (1, 2):
+        cases = CSRF_CASES[:]
+        random.Random(seed).shuffle(cases)
+        for method, path, site, origin, csrf_header, has_session in cases:
+            headers = Headers(_case_headers(site, origin, csrf_header))
+            refused = _csrf_refusal(headers, method, path, has_session) is not None
+            assert refused == _expected_refusal(method, path, site, origin, csrf_header, has_session), (
+                method, path, site, origin, csrf_header, has_session,
+            )
+
+
+def test_csrf_verdict_ignores_client_history(logged_in):
+    """Through the middleware: earlier logins, refusals and successes never change the answer to the same request."""
+    client, record = logged_in
+    cookie = f"{record.cookie_name}={auth.issue_token(record)}"
+    client.cookies.clear()
+    cases = [c for c in CSRF_CASES if c[1] in ("/api/trigger", "/login")]
+    random.Random(3).shuffle(cases)
+    for method, path, site, origin, csrf_header, has_session in cases[:600]:
+        headers = _case_headers(site, origin, csrf_header)
+        if has_session:
+            headers["cookie"] = cookie
+        status = client.request(method, path, headers=headers, follow_redirects=False).status_code
+        refused = _expected_refusal(method, path, site, origin, csrf_header, has_session)
+        assert (status == 403) == refused, (method, path, headers, status)
+
+
+def test_no_setting_turns_the_login_off():
+    """The gate reads one variable only (extra allowed origins) and is installed without a condition."""
+    package = Path(auth.__file__).parent
+    gate = (package / "auth_middleware.py").read_text(encoding="utf-8")
+    assert re.findall(r"environ[^\n]*", gate) == ['environ.get(auth.ALLOWED_ORIGINS_ENV, "")']
+    assert "config" not in re.findall(r"^(?:from|import) .*$", gate, flags=re.M).__str__()
+    app_source = (package / "app.py").read_text(encoding="utf-8")
+    assert re.search(r"^app\.add_middleware\(AuthMiddleware\)", app_source, flags=re.M)

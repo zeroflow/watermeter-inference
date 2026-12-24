@@ -1,8 +1,11 @@
 """Training E2E integration tests.
 
-These tests start real training jobs and can take several minutes.
+These tests start real training jobs. They finish within a few minutes on the ground-truth slice of a self-started
+container; against --base-url they train on everything that instance has. On a slow host raise the limit with
+WATERMETER_TEST_TRAINING_TIMEOUT (seconds).
 """
 
+import os
 import time
 
 import pytest
@@ -15,14 +18,14 @@ FAST_TRAINING_CONFIG = {
     "architecture": "mobilenetv3_small_050",
     "resolution": 32,
     "seeds": [42],
-    "epochs": 2,
+    "epochs": 1,
     "batch_size": 8,
     "step_size": 1.0,
     "notes": "integration-test",
     "auto_benchmark": False,
 }
 
-TRAINING_TIMEOUT = 300  # 5 minutes max
+TRAINING_TIMEOUT = int(os.environ.get("WATERMETER_TEST_TRAINING_TIMEOUT", "300"))
 
 
 def _has_enough_ground_truth(api, model_type="digits", min_images=10):
@@ -47,6 +50,22 @@ def _poll_training_status(api, timeout=TRAINING_TIMEOUT):
     pytest.fail(f"Training did not complete within {timeout}s")
 
 
+def _model_ids(api):
+    r = api.get("/api/models", params={"model_type": "digits"})
+    assert r.status_code == 200
+    return {m["id"] for m in r.json()["models"]}
+
+
+@pytest.fixture(autouse=True)
+def remove_trained_models(api):
+    """Delete every model (and failed or cancelled leftover) that a test created on the instance."""
+    before = _model_ids(api)
+    yield
+    for model_id in _model_ids(api) - before:
+        api.delete(f"/api/models/digits/{model_id}")
+    assert _model_ids(api) == before
+
+
 def _get_logs(api, job_id):
     """Fetch training logs for a job."""
     r = api.get(f"/api/training/logs/{job_id}")
@@ -60,6 +79,8 @@ def test_training_e2e(api):
     enough, total = _has_enough_ground_truth(api)
     if not enough:
         pytest.skip(f"Not enough digits ground truth data ({total} images)")
+
+    before = _model_ids(api)
 
     # Start training
     r = api.post("/api/training/start", json=FAST_TRAINING_CONFIG)
@@ -80,23 +101,9 @@ def test_training_e2e(api):
     if training:
         assert training["status"] in ("completed", "idle")
 
-    # Verify model appears in model list
-    r = api.get("/api/models", params={"model_type": "digits"})
-    assert r.status_code == 200
-    models = r.json()["models"]
-
-    # Find our model (notes contain 'integration-test')
-    test_models = [
-        m for m in models
-        if "integration-test" in (m.get("notes", "") or m.get("metadata", {}).get("notes", ""))
-        or "integration" in m.get("id", "")
-    ]
-
-    # Cleanup: delete test models
-    for model in test_models:
-        model_id = model.get("id") or model.get("model_id")
-        if model_id:
-            api.delete(f"/api/models/digits/{model_id}")
+    # The trained model appears in the model list (remove_trained_models deletes it afterwards)
+    new_models = _model_ids(api) - before
+    assert len(new_models) == 1 and not next(iter(new_models)).startswith("_failed_"), new_models
 
     # Check logs were recorded
     r = api.get(f"/api/training/logs/{job_id}")
@@ -113,19 +120,13 @@ def test_training_cancel(api):
     assert r.status_code == 200
     job_id = r.json()["job_id"]
 
-    # Small delay to let it start
-    time.sleep(1)
-
     # Cancel
     r = api.post("/api/training/cancel", params={"job_id": job_id})
     assert r.status_code == 200
     assert r.json()["success"] is True
 
-    # Wait for status to settle
-    time.sleep(2)
-    r = api.get("/api/training/status")
-    status = r.json()
-    training = status.get("training")
+    # The flag is checked between batches, so wait until the job has really stopped
+    training = _poll_training_status(api).get("training")
     if training:
         # "failed" is acceptable if training failed before cancel took effect
         assert training["status"] in ("cancelled", "idle", "completed", "failed")
@@ -162,4 +163,4 @@ def test_training_queue(api):
     api.post("/api/training/cancel", params={"job_id": job1_id})
 
     # Wait for cleanup
-    _poll_training_status(api, timeout=30)
+    _poll_training_status(api)

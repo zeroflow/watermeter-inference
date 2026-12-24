@@ -171,7 +171,9 @@ WATERMETER_TEST_PASSWORD=<admin password> \
 
 When the password is missing or rejected, the tests that need a login are skipped with a message naming these options; two tests that check the unauthenticated behavior still run.
 
-The test suite includes 45 unit test files, 8 integration test files, 2 regression test files, and 1 export test file.
+A self-started container gets a slice of the local ground truth (20 images per class) so that training finishes quickly without a GPU. `WATERMETER_TEST_IMAGES_PER_CLASS` changes the slice (`0` = everything) and `WATERMETER_TEST_TRAINING_TIMEOUT` the limit per training job in seconds (default 300).
+
+The test suite includes 70 unit test files, 8 integration test files, 2 regression test files, and 1 export test file.
 
 ### Linting
 
@@ -293,6 +295,7 @@ If you do not have an existing MQTT broker, uncomment the `mosquitto` service bl
 |--------|---------|
 | `debug.sh` | Launch the debug container on port 8002 with source volume mounts (`--detach`, `--purge-models`); passes `WATERMETER_ADMIN_PASSWORD` through |
 | `debug_clean.sh` | Ephemeral first-boot test container on port 8003 with an nginx stub image source; no volumes, cleaned up on exit; prints a throwaway admin password (`--setup` shows the real setup page instead) |
+| `scripts/auth_browser_check.py` | Drives Chrome through login, logout, session loss and password change on throwaway containers (usage in the file header) |
 | `setup.sh` | Create `.venv` and install `requirements.txt` + `requirements-dev.txt` via `uv` |
 | `scripts/fetch_upstream_data.sh` | Download upstream training data from jomjol/AI-on-the-edge-device (see `DATA_PROVENANCE.md`) |
 

@@ -12,8 +12,10 @@ Starts a fresh, isolated watermeter container for testing.
 
 import os
 import secrets
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass
@@ -23,6 +25,9 @@ import pytest
 
 CONTAINER_PORT = 8001
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+# A slice of the ground truth keeps training and benchmarks fast on CPU-only hosts. 0 copies everything.
+IMAGES_PER_CLASS = int(os.environ.get("WATERMETER_TEST_IMAGES_PER_CLASS", "20"))
 
 
 # ---------------------------------------------------------------------------
@@ -109,14 +114,34 @@ def _wait_healthy(url, timeout=90):
     return False
 
 
+def _slice_ground_truth(source, target):
+    """Copy the first IMAGES_PER_CLASS images (by name, so always the same ones) of every class to target."""
+    for label in sorted(os.listdir(source)):
+        class_dir = os.path.join(source, label)
+        if os.path.isdir(class_dir):
+            os.makedirs(os.path.join(target, label))
+            for name in sorted(os.listdir(class_dir))[:IMAGES_PER_CLASS]:
+                shutil.copy(os.path.join(class_dir, name), os.path.join(target, label, name))
+    return target
+
+
 def _copy_ground_truth(container):
-    """Copy local ground truth into the test container (if available)."""
+    """Copy a slice of the local ground truth into the test container (if available)."""
     for subdir in ("digits", "arrows"):
         local_gt = os.path.join(PROJECT_ROOT, subdir, "ground_truth")
-        if os.path.isdir(local_gt):
+        if not os.path.isdir(local_gt):
+            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            if IMAGES_PER_CLASS > 0:
+                local_gt = _slice_ground_truth(local_gt, os.path.join(tmp, "ground_truth"))
             # docker cp copies the dir itself, so target is the parent
             # e.g. digits/ground_truth → /training/digits/  (creates /training/digits/ground_truth/)
             _docker_cp(container, local_gt, f"/training/{subdir}/")
+    # docker cp keeps the host's owner; the app user must be able to add images (synthetic data tests)
+    subprocess.run(
+        ["docker", "exec", container, "chown", "-R", "watermeter:watermeter", "/training"],
+        check=True, capture_output=True,
+    )
 
 
 # ---------------------------------------------------------------------------

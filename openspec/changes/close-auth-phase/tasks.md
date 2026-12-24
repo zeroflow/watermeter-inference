@@ -17,19 +17,19 @@
 ## 3. Info findings
 
 - [x] 3.1 Epoch check on password change (D4); verify a test that resets the password during a change
-- [ ] 3.2 Disable the submit button on login and setup, and add the logout text to the Account page; verify with a template test and in a browser
-- [ ] 3.3 Harden `debug.sh`, `debug_clean.sh` and `scripts/auth_smoke.sh` (IN-04, IN-05); verify a seed containing `$`, `#` and a space logs in, and that an unreachable URL prints a FAIL line
-- [ ] 3.4 Update the README (seed failure, `FORWARDED_ALLOW_IPS`, sessions) and `.env.example`; verify every documented command runs as written
+- [x] 3.2 Disable the submit button on login and setup, and add the logout text to the Account page; verify with a template test and in a browser
+- [x] 3.3 Harden `debug.sh`, `debug_clean.sh` and `scripts/auth_smoke.sh` (IN-04, IN-05); verify a seed containing `$`, `#` and a space logs in, and that an unreachable URL prints a FAIL line
+- [x] 3.4 Update the README (seed failure, `FORWARDED_ALLOW_IPS`, sessions) and `.env.example`; verify every documented command runs as written
 
 ## 4. Integration tests
 
-- [ ] 4.1 Shrink the training tests and make their timeout configurable (D7); verify `test_training.py` passes on this host
-- [ ] 4.2 Remove the race from `test_benchmark_cancel`; verify 10 consecutive passes
+- [x] 4.1 Shrink the training tests and make their timeout configurable (D7); verify `test_training.py` passes on this host
+- [x] 4.2 Remove the race from `test_benchmark_cancel`; verify 10 consecutive passes
 
 ## 5. Acceptance and sign-off
 
-- [ ] 5.1 Automate acceptance checks 2, 3 and 4 (two instances, session loss, two browsers) in a real browser against throwaway instances; verify screenshots or a log for each
-- [ ] 5.2 Check that the CSRF decision depends only on the request, with a property-style test (check 8); verify the test passes
+- [x] 5.1 Automate acceptance checks 2, 3 and 4 (two instances, session loss, two browsers) in a real browser against throwaway instances; verify screenshots or a log for each
+- [x] 5.2 Check that the CSRF decision depends only on the request, with a property-style test (check 8); verify the test passes
 - [ ] 5.3 Rebuild the debug container after telling the maintainer; verify `/health` answers and the next reading is accepted
 - [ ] 5.4 Maintainer: log in from another device over plain HTTP, check the setup page in both themes, run the interactive recovery command, and view the navigation on a phone (checks 1, 5 and 6); verify each result is noted here
-- [ ] 5.5 Run unit, regression and full integration tests, `ruff`, `debug_clean.sh` and `oneshot_test.sh`; verify all pass (check 7)
+- [x] 5.5 Run unit, regression and full integration tests, `ruff`, `debug_clean.sh` and `oneshot_test.sh`; verify all pass (check 7)
