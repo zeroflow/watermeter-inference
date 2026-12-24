@@ -134,6 +134,16 @@ The whole web UI and API sit behind one admin password. There is no switch to tu
 - **Reverse proxies.** Keep the original `Host` header when forwarding. If the proxy rewrites it, list the public origin in `WATERMETER_ALLOWED_ORIGINS` (comma separated, for example `https://meter.example.lan`). To make the session cookie Secure over HTTPS, set `FORWARDED_ALLOW_IPS` to the proxy address (for example `192.168.x.x`) so the app trusts its `X-Forwarded-Proto` header. Name only the proxy there, never `*`: the variable also decides which address the login throttle and the log see. Without it, all visitors behind the proxy share one throttle, so someone else's failed logins can block you for up to an hour; with `*`, anyone can fake their address and avoid the throttle. Plain HTTP on a LAN works without any proxy.
 - **API clients and automations.** Every endpoint except `/health` needs a logged-in session. A script has to `POST /login` with the password and keep the cookie, and requests to `/api/` must send the header `X-Requested-With: watermeter`. For Home Assistant automations, prefer the MQTT trigger and reset topics over calling the HTTP API.
 
+### Stored secrets
+
+The MQTT password and credentials in the camera URL are write-only. The web UI and the API show the placeholder `__stored_secret__` instead of the value, and the log shows `***`.
+
+- **Keep, replace, clear.** Leave the placeholder (or the empty password field that says "Password set") to keep the stored value, enter a new value to replace it, or use Clear next to the password field. In the config editor, delete the line to clear it.
+- **Another server.** A stored secret is used only with the broker or camera it was saved for. After changing the address or port, enter it again.
+- **Environment references** such as `${MQTT_PASSWORD}` are not secret themselves and stay visible.
+- **Not covered.** Secrets in YAML comments or in the path of the camera URL are shown as they are, so do not keep any there. `config.yaml` itself is not encrypted.
+- **Upgrading.** Scripts that read secrets from `/api/config` or `/api/mqtt/config` now get the placeholder. Sending it back unchanged keeps the stored value.
+
 ### Forgot the admin password
 
 Run the recovery command inside the container. It asks for a new password, logs out every session and needs no restart:

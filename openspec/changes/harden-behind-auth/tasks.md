@@ -2,11 +2,11 @@
 
 ## 1. Write-only secrets
 
-- [ ] 1.1 Add `redact` and `restore` with the secret path list to `config_utils.py` (D1); verify tests for keep, replace, clear, environment references, comments and an orphaned placeholder
-- [ ] 1.2 Use them in `/api/config`, `/api/config/save` and `/api/mqtt/config`; verify a test that no response contains the stored password, and a regression test for an unrelated change in the YAML editor
-- [ ] 1.3 Use the stored password in `/api/mqtt/test` only for the saved host and port; verify tests for the same broker, another host and another port
-- [ ] 1.4 Mask camera credentials in responses, the ROI page and all logs, including `httpx` (D2); verify a test on captured log output for success and failure
-- [ ] 1.5 Update the MQTT form and ROI wizard: "password set", replace and clear; verify in a browser that saving without touching the field keeps the connection working
+- [x] 1.1 Add `redact` and `restore` with the secret path list to `config_utils.py` (D1); verify tests for keep, replace, clear, environment references, comments and an orphaned placeholder
+- [x] 1.2 Use them in `/api/config`, `/api/config/save` and `/api/mqtt/config`; verify a test that no response contains the stored password, and a regression test for an unrelated change in the YAML editor
+- [x] 1.3 Use the stored password in `/api/mqtt/test` only for the saved host and port; verify tests for the same broker, another host and another port
+- [x] 1.4 Mask camera credentials in responses, the ROI page and all logs, including `httpx` (D2); verify a test on captured log output for success and failure
+- [x] 1.5 Update the MQTT form and ROI wizard: "password set", replace and clear; verify in a browser that saving without touching the field keeps the connection working
 
 ## 2. Outbound URL guard
 

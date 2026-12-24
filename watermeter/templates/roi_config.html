@@ -36,6 +36,10 @@
                            placeholder="http://192.168.1.x/img_tmp/alg.jpg" class="image-source-input">
                     <button id="test-image-btn" class="btn btn-primary" onclick="testImageSource()">Test &amp; Save</button>
                 </div>
+                <p id="image-source-secret-hint" class="optional-hint"{% if not camera_secret_stored %} hidden{% endif %}>
+                    Credentials are set and shown as <code>__stored_secret__</code>. Leave that text to keep them,
+                    overwrite it to replace them, or delete it to remove them.
+                </p>
                 <div id="image-source-status"></div>
             </section>
 
@@ -310,6 +314,7 @@
                         <button type="button" class="btn-icon" id="mqtt-password-toggle" title="Show/hide password">
                             <span id="mqtt-password-eye">&#128065;</span>
                         </button>
+                        <button type="button" class="btn-icon" id="mqtt-password-clear" title="Remove the stored password" hidden>Clear</button>
                     </div>
 
                     <label for="mqtt-client-id">Client ID</label>

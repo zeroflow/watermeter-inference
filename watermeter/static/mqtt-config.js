@@ -107,6 +107,61 @@ const MqttConfig = (function () {
     }
 
     // ============================================================
+    // Stored password (write-only: the server only says whether one is set)
+    // ============================================================
+
+    let _passwordStored = false;   // a password is stored that the server does not show
+    let _loadedReference = '';     // a ${VAR} reference is not secret and is shown as it is
+    let _clearPassword = false;    // the Clear button was pressed, applied on save
+    let _emptyPlaceholder = '';
+
+    function _renderPassword() {
+        const input = document.getElementById('mqtt-password');
+        const btn = document.getElementById('mqtt-password-clear');
+        if (!input || !btn) return;
+        if (_clearPassword) {
+            input.placeholder = 'Password will be removed when you save';
+        } else if (_passwordStored) {
+            input.placeholder = 'Password set. Leave empty to keep it';
+        } else {
+            input.placeholder = _emptyPlaceholder;
+        }
+        btn.hidden = !_passwordStored;
+        btn.textContent = _clearPassword ? 'Undo' : 'Clear';
+        btn.title = _clearPassword ? 'Keep the stored password' : 'Remove the stored password';
+    }
+
+    function _setupPasswordClear() {
+        const input = document.getElementById('mqtt-password');
+        const btn = document.getElementById('mqtt-password-clear');
+        if (!input || !btn) return;
+        _emptyPlaceholder = input.placeholder;
+        btn.addEventListener('click', function () {
+            _clearPassword = !_clearPassword;
+            input.value = '';
+            input.classList.remove('error');
+            _renderPassword();
+        });
+        input.addEventListener('input', function () {
+            input.classList.remove('error');
+            _clearPassword = false;  // typing replaces the password instead
+            _renderPassword();
+        });
+    }
+
+    // True when the owner removed the password: with the button, or by emptying a visible reference
+    function _passwordRemoved() {
+        return _clearPassword || (_loadedReference !== '' && _getVal('mqtt-password') === '');
+    }
+
+    function _askForPassword(data) {
+        const input = document.getElementById('mqtt-password');
+        if (!data.password_required || !input) return;
+        input.classList.add('error');
+        input.focus();
+    }
+
+    // ============================================================
     // loadConfig
     // ============================================================
 
@@ -120,7 +175,11 @@ const MqttConfig = (function () {
             _setVal('mqtt-broker', mqtt.broker);
             _setVal('mqtt-port', mqtt.port !== undefined ? mqtt.port : 1883);
             _setVal('mqtt-username', mqtt.username);
-            _setVal('mqtt-password', mqtt.password);
+            _passwordStored = !!data.password_stored;
+            _loadedReference = _passwordStored ? '' : String(mqtt.password || '');
+            _clearPassword = false;
+            _setVal('mqtt-password', _loadedReference);
+            _renderPassword();
             _setVal('mqtt-client-id', mqtt.client_id);
 
             // Trigger mode
@@ -164,7 +223,7 @@ const MqttConfig = (function () {
         const resultEl = document.getElementById('mqtt-save-result');
 
         // Clear previous errors
-        ['mqtt-broker', 'mqtt-port'].forEach(function (id) {
+        ['mqtt-broker', 'mqtt-port', 'mqtt-password'].forEach(function (id) {
             const el = document.getElementById(id);
             if (el) el.classList.remove('error');
         });
@@ -212,7 +271,6 @@ const MqttConfig = (function () {
                 broker: broker,
                 port: port || 1883,
                 username: _getVal('mqtt-username').trim(),
-                password: _getVal('mqtt-password'),
                 client_id: _getVal('mqtt-client-id').trim(),
                 keepalive: 60,
                 trigger_topic: _getVal('trigger-topic').trim(),
@@ -234,6 +292,13 @@ const MqttConfig = (function () {
             }
         };
 
+        // An untouched password is left out, which keeps the stored one
+        if (_passwordRemoved()) {
+            payload.mqtt.clear_password = true;
+        } else if (_getVal('mqtt-password')) {
+            payload.mqtt.password = _getVal('mqtt-password');
+        }
+
         const saveBtn = document.getElementById('mqtt-save-btn');
         if (saveBtn) {
             saveBtn.disabled = true;
@@ -251,6 +316,7 @@ const MqttConfig = (function () {
             if (data.success) {
                 _hide('mqtt-edit');
                 _show('mqtt-saved');
+                await loadConfig();  // replaces a typed password by "password set"
 
                 if (resultEl) {
                     resultEl.textContent = data.message || 'Settings saved.';
@@ -267,6 +333,7 @@ const MqttConfig = (function () {
                     resultEl.textContent = data.message || 'Save failed.';
                     resultEl.className = 'error';
                 }
+                _askForPassword(data);
             }
         } catch (e) {
             if (resultEl) {
@@ -298,7 +365,17 @@ const MqttConfig = (function () {
         const broker = _getVal('mqtt-broker').trim();
         const portStr = _getVal('mqtt-port').trim();
         const username = _getVal('mqtt-username').trim();
-        const password = _getVal('mqtt-password');
+        const body = {
+            broker: broker,
+            port: parseInt(portStr, 10) || 1883,
+            username: username
+        };
+        // Left out: the server uses the stored password, but only for the saved broker
+        if (_passwordRemoved()) {
+            body.password = '';
+        } else if (_getVal('mqtt-password')) {
+            body.password = _getVal('mqtt-password');
+        }
 
         const resultEl = document.getElementById('mqtt-test-result');
         const btn = document.getElementById('mqtt-test-btn');
@@ -324,12 +401,7 @@ const MqttConfig = (function () {
             const resp = await fetch('/api/mqtt/test', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    broker: broker,
-                    port: parseInt(portStr, 10) || 1883,
-                    username: username,
-                    password: password
-                })
+                body: JSON.stringify(body)
             });
             const data = await resp.json();
 
@@ -347,6 +419,7 @@ const MqttConfig = (function () {
                     resultEl.textContent = '\u274c ' + (data.message || 'Connection failed.');
                     resultEl.className = 'error';
                 }
+                _askForPassword(data);
             }
         } catch (e) {
             if (resultEl) {
@@ -369,6 +442,7 @@ const MqttConfig = (function () {
         _setupTriggerModeRadios();
         _setupHaToggle();
         _setupPasswordToggle();
+        _setupPasswordClear();
         loadConfig();
     }
 

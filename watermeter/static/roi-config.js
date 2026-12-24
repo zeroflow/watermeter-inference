@@ -28,6 +28,8 @@
                 if (data.success) {
                     status.textContent = data.message;
                     status.style.color = 'var(--success)';
+                    document.getElementById('image-source-url').value = data.url;
+                    document.getElementById('image-source-secret-hint').hidden = !data.secret_stored;
                     // Hide step 0, reload image onto canvas
                     document.getElementById('step-image-source').style.display = 'none';
                     fetchAndReload();

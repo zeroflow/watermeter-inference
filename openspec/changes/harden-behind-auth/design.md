@@ -17,12 +17,14 @@ One list of secret paths (`mqtt.password`, credentials in `images.src`) and one 
 
 - YAML editor: load, redact, dump with ruamel. Saving already goes through the same round trip, so formatting is unaffected.
 - MQTT form: an absent or placeholder password means keep, an explicit clear flag removes it, anything else replaces it.
-- Camera URL: user info and query values named like a credential (`password`, `pwd`, `token`, `key`, `auth`) are masked. The mask is restored only if scheme, host and port are unchanged.
+- Camera URL: user info and query values named like a credential (`password`, `pwd`, `token`, `key`, `auth`) are masked. The mask is restored only if scheme, host and port are unchanged. A URL that cannot be parsed reliably is masked as a whole.
+- The MQTT password is likewise restored only if broker and port are unchanged; otherwise saving is refused and asks for it. A stored `${VAR}` is visible and may be saved with a new broker, but the connection test resolves it only for the saved one.
+- Clearing in the form stores an empty string, because ruamel drops the comments behind a deleted key.
 
 Alternative: move secrets to a separate file. Cleaner, but it changes the config layout of existing installs; it stays in the backlog as SEC-03.
 
 ### D2: Log redaction at the source and for httpx
-Code that logs the camera URL uses a masking helper. The `httpx` logger is raised to WARNING, because it logs full request URLs at INFO. Task 1.4 confirms this with a test on captured output.
+Code that logs the camera URL uses a masking helper. The `httpx` logger is raised to WARNING, because it logs full request URLs at INFO. `httpcore` is raised too, because it logs response headers at DEBUG. Error messages of `httpx` can quote the URL, so `describe_fetch_error` replaces them. Task 1.4 confirms this with a test on captured output.
 
 ### D3: One guarded fetch function
 `url_guard.py` offers `check_url` (syntax, scheme, resolve, classify every address) and `fetch` (check, then request with redirects off). All four places use `fetch`. A policy refusal raises its own error type; a DNS or connection failure keeps the existing error path. IPv6-mapped addresses are unwrapped before classification, and the host is parsed by the same library that sends the request.
