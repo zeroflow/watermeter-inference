@@ -31,5 +31,5 @@
 - [x] 5.1 Automate acceptance checks 2, 3 and 4 (two instances, session loss, two browsers) in a real browser against throwaway instances; verify screenshots or a log for each
 - [x] 5.2 Check that the CSRF decision depends only on the request, with a property-style test (check 8); verify the test passes
 - [x] 5.3 Rebuild the debug container after telling the maintainer; verify `/health` answers and the next reading is accepted
-- [ ] 5.4 Maintainer: log in from another device over plain HTTP, check the setup page in both themes, run the interactive recovery command, and view the navigation on a phone (checks 1, 5 and 6); verify each result is noted here
+- [x] 5.4 Maintainer: log in from another device over plain HTTP, check the setup page in both themes, run the interactive recovery command, and view the navigation on a phone (checks 1, 5 and 6); verify each result is noted here
 - [x] 5.5 Run unit, regression and full integration tests, `ruff`, `debug_clean.sh` and `oneshot_test.sh`; verify all pass (check 7)
