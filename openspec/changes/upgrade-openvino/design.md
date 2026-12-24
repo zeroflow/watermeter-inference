@@ -46,3 +46,25 @@ PyTorch stays below 2.16 in the image, `requirements.txt` and CI. Python 3.10 he
 ## Migration Plan
 
 No manual steps on a CPU with AVX2. Rollback: use the `sha-` image of an earlier commit. Models and data are unchanged, so both directions work.
+
+## Results
+
+### Comparison (D2), 2026-12-24
+OpenVINO 2025.0.0 with Python 3.10 and NumPy 2.2.6 against OpenVINO 2026.5.1 with Python 3.12 and NumPy 2.5.5. OpenCV 4.14.0, the service code, the inputs and the CPU (Intel Core i5-12600H, 8 threads) are the same.
+
+| Compared | Items | Result |
+|---|---|---|
+| Labelled digit crops and digits in frames | 27588 | same class everywhere, also below the threshold |
+| Labelled arrow crops and arrows in frames | 24415 | largest distance 0.000001 (limit 0.05), no rounded value changed |
+| Frames (895 frames in 4 arrow modes) | 3580 | same status; 2603 accepted and all rejected totals identical |
+
+About 1500 of the recorded numbers differ, all by at most 0.000001, so the runtime did change. Two runs of the old image do not differ in any prediction.
+
+Limits of this record:
+- CPU only. The host has no render device, so GPU inference with the new drivers is untested.
+- The classifier arrow mode had only the weak bootstrap model, which accepts 43 of the 895 frames. Its predictions are the same, but few of its totals are accepted ones.
+
+Time per crop, three alternating runs per image: the median over all models and modes is unchanged; single ones are between 8 percent faster and 12 percent slower (0.3 ms, the OpenCV arrow mode, which does not use OpenVINO). The largest arrow model takes 20.6 ms in both images, the alignment 273 and 275 ms per frame. A ResNet-18 training step takes the same time with PyTorch 2.14.1 and 2.15.0 (about 0.23 s).
+
+### Training export (D5), 2026-12-24
+Trained, exported, benchmarked and activated through the API of the running service in the new image, with 60 images per digit class and up to 15 per arrow class, ResNet-18 at 64 pixels. The digit classifier has 100 percent validation accuracy in PyTorch and 100 percent in OpenVINO on all 660 images; the arrow regressor is within 0.5 of the true position (0 to 10) for 86 percent (validation) and 88 percent (all 1456 images). With both models active, the service read the test image and accepted the total, also after a restart of the container.

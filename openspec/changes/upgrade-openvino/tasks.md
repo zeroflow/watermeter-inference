@@ -14,8 +14,8 @@
 
 ## 3. Compare
 
-- [ ] 3.1 Run the comparison in the new image on CPU, and on GPU if available; verify the limits from D2 hold and record the numbers in this change
-- [ ] 3.2 Train, export and activate a small model in the new image; verify it reads a frame
+- [x] 3.1 Run the comparison in the new image on CPU, and on GPU if available; verify the limits from D2 hold and record the numbers in this change
+- [x] 3.2 Train, export and activate a small model in the new image; verify it reads a frame
 - [ ] 3.3 Run `debug_clean.sh`, `oneshot_test.sh` and the integration tests; verify all pass
 
 ## 4. Docs
