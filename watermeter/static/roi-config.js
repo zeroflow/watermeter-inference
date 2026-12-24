@@ -56,6 +56,7 @@
 
         let image = null;
         let imageLoaded = false;
+        let pendingImage = null;  // the load requested last
 
         // ============================================================
         // Overlay System
@@ -1556,9 +1557,13 @@
             loadingIndicator.textContent = 'Loading image...';
             loadingIndicator.style.color = 'white';
 
-            image = new Image();
+            // Keep the shown image until the new one is ready: an unloaded image has no size to draw with
+            const newImage = new Image();
+            pendingImage = newImage;
 
-            image.onload = function() {
+            newImage.onload = function() {
+                if (newImage !== pendingImage) return;  // a later load replaces this one
+                image = newImage;
                 imageLoaded = true;
                 loadingIndicator.style.display = 'none';
                 canvas.width = image.width;
@@ -1566,13 +1571,14 @@
                 render();
             };
 
-            image.onerror = function() {
+            newImage.onerror = function() {
+                if (newImage !== pendingImage) return;
                 loadingIndicator.textContent = 'No image available. Click "Reload Image" to fetch.';
                 loadingIndicator.style.color = 'var(--warning)';
             };
 
             // Load the fully corrected image (fisheye + rotation + expanded canvas applied server-side)
-            image.src = '/api/roi/corrected-reference-image?t=' + Date.now();
+            newImage.src = '/api/roi/corrected-reference-image?t=' + Date.now();
         }
 
         // ============================================================
