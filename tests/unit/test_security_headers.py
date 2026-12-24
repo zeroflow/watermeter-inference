@@ -77,7 +77,7 @@ def test_refusals_of_the_gate(anon_client_configured, expected):
 
 def test_unavailable_store(anon_client, monkeypatch, expected):
     """The 503 of a damaged credential store."""
-    monkeypatch.setattr(auth.get_store(), "state", lambda: auth.AuthState.UNAVAILABLE)
+    monkeypatch.setattr(auth.AuthStore, "state", lambda self: auth.AuthState.UNAVAILABLE)
     response = anon_client.get("/")
     assert response.status_code == 503
     assert_protected(response, expected)

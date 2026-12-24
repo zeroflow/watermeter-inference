@@ -49,7 +49,7 @@ def async_client(test_client):
         transport=httpx.ASGITransport(app=app),
         base_url="http://testserver",
         headers=test_client.headers,
-        cookies=test_client.cookies,
+        cookies=dict(test_client.cookies),  # newer Starlette clients use another library with its own cookie class
     )
 
 

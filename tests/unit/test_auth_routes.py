@@ -238,7 +238,7 @@ def test_setup_closed_for_anonymous_visitor(configured, auth_path):
 
 def test_setup_lost_race_redirects_without_cookie(client, monkeypatch):
     """When another request created the file first, this one is sent to login and gets no session."""
-    monkeypatch.setattr(auth.get_store(), "create", lambda password_hash: False)
+    monkeypatch.setattr(auth.AuthStore, "create", lambda self, password_hash: False)
     resp = post_form(client, "/setup", {"password": PASSWORD, "confirm": PASSWORD})
     assert resp.status_code == 303
     assert resp.headers["location"] == "/login"
@@ -628,10 +628,10 @@ def test_password_change_success_logs_the_event(logged_in, caplog):
 def test_setup_reports_why_the_password_could_not_be_saved(client, auth_path, monkeypatch, caplog):
     """A read-only data directory gives a readable reason on the setup page, not a bare 500."""
 
-    def refuse(_password_hash):
+    def refuse(_store, _password_hash):
         raise OSError(30, "Read-only file system")
 
-    monkeypatch.setattr(auth.get_store(), "create", refuse)
+    monkeypatch.setattr(auth.AuthStore, "create", refuse)
     r = post_form(client, "/setup", {"password": PASSWORD, "confirm": PASSWORD})
     assert r.status_code == 500
     assert "could not be saved" in r.text and "Read-only file system" in r.text
