@@ -33,8 +33,11 @@ ln -sf /config/config.yaml /app/config.yaml
 
 # Copy default digits model if models directory is empty
 if [ -z "$(ls -A /app/models/digits 2>/dev/null)" ]; then
-    if ls /app/digits/selected/*.xml >/dev/null 2>&1; then
-        MODEL_NAME=$(basename /app/digits/selected/*.xml .xml)
+    MODEL_NAME=$(basename /app/digits/selected/*.xml .xml)
+    # Update config first, and install the model only if that worked: otherwise the next start tries again
+    if ! ls /app/digits/selected/*.xml >/dev/null 2>&1; then
+        echo "INFO: No default digits model shipped. Train or import a model via the Training page."
+    elif python3 /docker-set-model.py digits_model "/app/models/digits/${MODEL_NAME}/${MODEL_NAME}.xml" /config/config.yaml; then
         mkdir -p "/app/models/digits/${MODEL_NAME}"
         cp /app/digits/selected/* "/app/models/digits/${MODEL_NAME}/"
 
@@ -51,11 +54,7 @@ if [ -z "$(ls -A /app/models/digits 2>/dev/null)" ]; then
 EOF
         fi
 
-        # Update config to point to this model
-        sed -i "s|digits_model:.*|digits_model: \"/app/models/digits/${MODEL_NAME}/${MODEL_NAME}.xml\"|" /config/config.yaml
         echo "OK digits model: ${MODEL_NAME}"
-    else
-        echo "INFO: No default digits model shipped. Train or import a model via the Training page."
     fi
 else
     echo "OK digits models (existing)"
@@ -63,8 +62,11 @@ fi
 
 # Copy default arrows model if models directory is empty
 if [ -z "$(ls -A /app/models/arrows 2>/dev/null)" ]; then
-    if ls /app/arrows/selected/*.xml >/dev/null 2>&1; then
-        MODEL_NAME=$(basename /app/arrows/selected/*.xml .xml)
+    MODEL_NAME=$(basename /app/arrows/selected/*.xml .xml)
+    # Update config first, and install the model only if that worked: otherwise the next start tries again
+    if ! ls /app/arrows/selected/*.xml >/dev/null 2>&1; then
+        echo "INFO: No default arrows model shipped. Train or import a model via the Training page."
+    elif python3 /docker-set-model.py arrows_model "/app/models/arrows/${MODEL_NAME}/${MODEL_NAME}.xml" /config/config.yaml; then
         mkdir -p "/app/models/arrows/${MODEL_NAME}"
         cp /app/arrows/selected/* "/app/models/arrows/${MODEL_NAME}/"
 
@@ -81,11 +83,7 @@ if [ -z "$(ls -A /app/models/arrows 2>/dev/null)" ]; then
 EOF
         fi
 
-        # Update config to point to this model
-        sed -i "s|arrows_model:.*|arrows_model: \"/app/models/arrows/${MODEL_NAME}/${MODEL_NAME}.xml\"|" /config/config.yaml
         echo "OK arrows model: ${MODEL_NAME}"
-    else
-        echo "INFO: No default arrows model shipped. Train or import a model via the Training page."
     fi
 else
     echo "OK arrows models (existing)"

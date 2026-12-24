@@ -43,6 +43,14 @@ def worker_init_fn(worker_id: int):
     random.seed(worker_seed)
 
 
+# --- Best epoch ---
+
+
+def copy_weights(model: torch.nn.Module) -> dict[str, torch.Tensor]:
+    """Copy all weights to the CPU. state_dict() only refers to the tensors that the training goes on changing."""
+    return {name: tensor.detach().to("cpu", copy=True) for name, tensor in model.state_dict().items()}
+
+
 # --- Data transforms ---
 
 # ImageNet normalization constants

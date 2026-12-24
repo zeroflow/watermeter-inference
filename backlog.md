@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-97
+Next ID: BL-98
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -314,3 +314,4 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 - **BL-94** `idea` — **No INFO messages in `docker logs` without a log file**: with `logging.file: null` the app's INFO messages reach neither a file nor stdout.
 - **BL-95** `idea` — **Some settings still need a restart**: `alignment.marker_confidence_threshold`, `inference.data_collection`, `logging` and `persistence` are read only at the start, although saving says "applied" (found by reading the code).
 - **BL-96** `idea` — **ZIP upload can fill the disk and delay readings**: there is no limit on the unpacked size, and the upload is read into memory (up to 200 MB) and unpacked on the event loop. Limit the unpacked size and move the work into a thread; the prune preview, its confirmation and the deduplication run on the event loop too.
+- **BL-97** `idea` — **Interrupted training vanishes after a restart**: if the container runs out of memory during a training, it restarts and readings continue, but the running job and the queue are lost without a message. The Training page should say that the job was interrupted.
