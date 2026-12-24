@@ -85,7 +85,6 @@ Running the app:
 ## Conventions
 
 - Build any filesystem path from user input via `safe_subpath()` (`watermeter/app.py`), and validate model IDs with `_validate_model_id()` (`model_manager.py`).
-- No API auth and no SSRF protection are deliberate, documented decisions (`docs/decisions.md`). Don't "fix" them unasked.
 - Backlog: `backlog.md`, with items `BL-{id}` and status `idea → planned → in-progress → done`. Bump "Next ID" when adding items. Design docs for larger work go in `docs/plans/YYYY-MM-DD-name.md`.
 
 ## Git
