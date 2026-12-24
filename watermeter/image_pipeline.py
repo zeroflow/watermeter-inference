@@ -7,6 +7,9 @@ All methods are self-contained; the only shared state is _marker_templates.
 
 import asyncio
 import logging
+import math
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -107,6 +110,27 @@ def rotate_image_full(img, rotation_degrees):
 
 DEFAULT_FETCH_TIMEOUT = 30  # seconds
 DEFAULT_FETCH_DELAY = 0.1  # seconds between individual image fetches
+DEFAULT_MAX_FETCH_SECONDS = 120  # for all images of a reading
+
+
+@asynccontextmanager
+async def _fetch_limit(images_cfg: dict) -> AsyncIterator[None]:
+    """Give up after ``images.max_fetch_seconds``: the other timeout only limits the wait for the next bytes.
+
+    Raises:
+        TimeoutError: the limit is over. The message is meant for the user.
+    """
+    limit = images_cfg.get("max_fetch_seconds")
+    if limit is None:
+        limit = DEFAULT_MAX_FETCH_SECONDS
+    elif isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 < limit < math.inf:
+        logger.warning(f"images.max_fetch_seconds is not a positive number, using {DEFAULT_MAX_FETCH_SECONDS} s")
+        limit = DEFAULT_MAX_FETCH_SECONDS
+    try:
+        async with asyncio.timeout(limit):
+            yield
+    except TimeoutError:
+        raise TimeoutError(f"The images were not complete within {limit:g} s") from None
 
 
 class ImagePipeline:
@@ -138,6 +162,7 @@ class ImagePipeline:
 
         Raises:
             UrlRefused: the camera address is not allowed.
+            TimeoutError: ``images.max_fetch_seconds`` is over.
         """
         images = {}
         images_cfg = self.config["images"]
@@ -155,7 +180,7 @@ class ImagePipeline:
 
         logger.info(f"Fetching {len(all_ids)} images from camera")
 
-        async with session(timeout) as fetch_one:
+        async with _fetch_limit(images_cfg), session(timeout) as fetch_one:
             for idx, (image_id, image_class) in enumerate(all_ids):
                 # Rate limiting - delay between fetches
                 if idx > 0:
@@ -183,6 +208,7 @@ class ImagePipeline:
 
         Raises:
             UrlRefused: the camera address is not allowed.
+            TimeoutError: ``images.max_fetch_seconds`` is over.
         """
         src_url = self.config["images"]["src"]
         timeout = self.config["images"].get("timeout", DEFAULT_FETCH_TIMEOUT)
@@ -190,7 +216,8 @@ class ImagePipeline:
         logger.info(f"Fetching whole image from {mask_url(src_url)}")
 
         try:
-            response = await fetch(src_url, timeout)
+            async with _fetch_limit(self.config["images"]):
+                response = await fetch(src_url, timeout)
             logger.info(f"Successfully fetched whole image ({len(response.content)} bytes)")
             return response.content
         except FETCH_ERRORS as e:

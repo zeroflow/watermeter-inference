@@ -709,7 +709,15 @@ CONFIG_SCHEMA = {
                     "description": "Fetch individual images (true) or extract ROIs from whole image (false)",
                 },
                 "src": {"type": "string", "description": "URL of the whole meter image"},
-                "timeout": {"type": "number", "description": "Image fetch timeout in seconds (default 30)"},
+                "timeout": {
+                    "type": "number",
+                    "description": "Seconds without any data from the camera before a fetch fails (default 30)",
+                },
+                "max_fetch_seconds": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Give up a reading when its images are not complete after this time (default 120)",
+                },
                 "fetch_delay": {
                     "type": "number",
                     "description": "Delay between individual image fetches when process_separate is true (default 0.1)",
