@@ -30,7 +30,7 @@ from .leak_detector import LeakDetector
 from .low_confidence_capture import LowConfidenceCapture
 from .meter_state import MeterState
 from .metrics import PipelineMetrics
-from .mqtt_publisher import MqttPublisher
+from .mqtt_publisher import RETAINED_QOS, MqttPublisher
 from .persistence import FailureStore, StateStore
 from .plausibility import PlausibilityChecker, PlausibilityResult
 from .position_utils import calculate_total as _calculate_total_impl
@@ -1264,6 +1264,7 @@ class WatermeterService:
         self.last_update_time = None
         self._reset_at = datetime.now()
         self._state.published_high_water = None
+        self._mqtt.forget_state()
         self._rate_tracker.reset()
         self.consecutive_rejections = 0
         self._reset_reanchor_candidates()
@@ -1356,27 +1357,23 @@ class WatermeterService:
         self.update_health()
 
         # Publish to MQTT via shared method (raw_value=value since no raw
-        # predictions exist for a manual set)
-        can_publish = self.ha_publish_enabled and self.mqtt_client and self.mqtt_client.is_connected()
+        # predictions exist for a manual set). Without a connection it is sent after the next connect.
+        can_publish = bool(self.ha_publish_enabled and self.mqtt_client and self.mqtt_client.is_connected())
+        try:
+            await self.publish_to_mqtt(
+                value,
+                [],
+                {},
+                leak_warning=False,
+                raw_value=value,
+                allow_decrease=True,
+            )
+        except Exception as e:
+            logger.error(f"Failed to publish manual value to MQTT: {e}")
+            return False
         if can_publish:
-            try:
-                await self.publish_to_mqtt(
-                    value,
-                    [],
-                    {},
-                    leak_warning=False,
-                    raw_value=value,
-                    allow_decrease=True,
-                )
-                logger.info(f"Published manual value {value:.4f} to MQTT")
-                return True
-            except Exception as e:
-                logger.error(f"Failed to publish manual value to MQTT: {e}")
-                return False
-        elif self.ha_publish_enabled:
-            logger.warning("MQTT not connected, manual value not published to Home Assistant")
-
-        return False
+            logger.info(f"Published manual value {value:.4f} to MQTT")
+        return can_publish
 
     def toggle_ha_publish(self, enabled: bool) -> None:
         """Toggle Home Assistant MQTT publishing."""
@@ -1425,7 +1422,7 @@ class WatermeterService:
         }
 
         topic = ha_config["publish_topic"] + "/training_stats"
-        self.mqtt_client.publish(topic, json.dumps(payload), qos=1, retain=True)
+        self.mqtt_client.publish(topic, json.dumps(payload), qos=RETAINED_QOS, retain=True)
         logger.info(f"Published training stats to {topic}")
 
     async def _stats_loop(self) -> None:
@@ -1547,7 +1544,7 @@ class WatermeterService:
             self.start_mqtt()
 
         # Changed trigger settings apply at once; a running reading goes on
-        self._mqtt.update_trigger_subscription()
+        self._mqtt.update_subscriptions()
         self._scheduler.update_cyclic(self._cyclic_enabled(), self.cyclic_interval)
 
         self.update_health()  # the thresholds may have changed

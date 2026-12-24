@@ -66,7 +66,7 @@ def discovery(client):
 def test_will_is_set_before_connect(client):
     make_publisher().start()
     client.will_set.assert_called_once_with(f"{TOPIC}/availability", "offline", qos=1, retain=True)
-    assert names(client).index("will_set") < names(client).index("connect")
+    assert names(client).index("will_set") < names(client).index("connect_async") < names(client).index("loop_start")
 
 
 def test_connect_publishes_entities_then_health_then_online(client):
@@ -184,11 +184,3 @@ def test_state_makes_no_claim_about_the_connection(client):
     publisher.start()
     asyncio.run(publisher.publish_to_mqtt(1.0, [], {}))
     assert "mqtt_connected" not in json.loads(published(client)[0][1])
-
-
-def test_own_reconnect_loop_leaves_a_restored_connection_alone(client, monkeypatch):
-    publisher = make_publisher()
-    publisher.start()
-    monkeypatch.setattr("watermeter.mqtt_publisher.time.sleep", lambda _: None)
-    publisher._reconnect_loop()
-    client.reconnect.assert_not_called()

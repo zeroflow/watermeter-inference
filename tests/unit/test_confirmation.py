@@ -68,6 +68,7 @@ def service():
     class _MqttMock:
         mqtt_client = None
         loop = None
+        forget_state = MagicMock()
 
     svc._mqtt = _MqttMock()
     svc._confirmation_manager = ConfirmationManager(
@@ -132,6 +133,7 @@ def service_disabled():
     class _MqttMock:
         mqtt_client = None
         loop = None
+        forget_state = MagicMock()
 
     svc._mqtt = _MqttMock()
     svc._confirmation_manager = ConfirmationManager(

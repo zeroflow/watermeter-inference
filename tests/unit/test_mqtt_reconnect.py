@@ -1,225 +1,397 @@
-"""Unit tests for MQTT reconnection logic."""
+"""Connection to the broker: the real paho client against a minimal broker on the loopback interface."""
 
+import asyncio
+import json
+import logging
+import socket
 import threading
-from unittest.mock import MagicMock, patch
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import paho.mqtt.client
+import pytest
+import yaml
+
+from watermeter import mqtt_publisher
+from watermeter.health import HealthResult
+from watermeter.meter_state import MeterState
+from watermeter.mqtt_publisher import _HA_ENTITIES, MqttPublisher
+from watermeter.watermeter_service import WatermeterService
+
+RealClient = paho.mqtt.client.Client  # conftest replaces it in every test
+ROOT = Path(__file__).resolve().parents[2]
+STATE = "water/state"
+HEALTH = HealthResult(False, "ok", "Fine.", "", "2026-11-05T12:00:00+01:00", 60)
+CONNECT, PUBLISH, SUBSCRIBE, DISCONNECT = 1, 3, 8, 14
 
 
-def _wait_for_reconnect_loop(publisher, timeout=5.0):
-    """Block until the reconnect thread is done.
+class Connection:
+    def __init__(self, sock):
+        self.sock = sock
+        self.packets = []
 
-    Must not use time.sleep: patching watermeter.mqtt_publisher.time.sleep replaces it everywhere.
-    """
+    def of_type(self, kind):
+        return [p for p in list(self.packets) if p[0] >> 4 == kind]
+
+    def published(self, topic=None):
+        """(topic, payload) of every message, in order."""
+        messages = []
+        for flags, body in self.of_type(PUBLISH):
+            end = 2 + int.from_bytes(body[:2], "big")
+            payload = body[end + 2 :] if flags & 6 else body[end:]
+            messages.append((body[2:end].decode(), payload.decode()))
+        return [m for m in messages if topic in (None, m[0])]
+
+    def send(self, topic, payload):
+        body = len(topic).to_bytes(2, "big") + topic.encode() + payload
+        self.sock.sendall(bytes([PUBLISH << 4, len(body)]) + body)
+
+    def drop(self):
+        self.sock.shutdown(socket.SHUT_RDWR)
+
+
+class Broker:
+    """Answers CONNECT with `answer` and acknowledges nothing else."""
+
+    def __init__(self, answer=0, port=0):
+        self.answer = answer
+        self.connections = []
+        self.listener = socket.create_server(("127.0.0.1", port))
+        self.port = self.listener.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        while True:
+            try:
+                connection = Connection(self.listener.accept()[0])
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(connection,), daemon=True).start()
+
+    def _serve(self, connection):
+        stream = connection.sock.makefile("rb")
+        try:
+            while head := stream.read(1):
+                length = shift = 0
+                while True:
+                    byte = stream.read(1)[0]
+                    length |= (byte & 127) << shift
+                    shift += 7
+                    if byte < 128:
+                        break
+                connection.packets.append((head[0], stream.read(length)))
+                if head[0] >> 4 == CONNECT:
+                    self.connections.append(connection)  # not before: port scanners on the host connect too
+                    connection.sock.sendall(bytes([0x20, 2, 0, self.answer]))
+                    if self.answer:
+                        break
+        except (OSError, IndexError):
+            pass
+        connection.sock.close()
+
+    def close(self):
+        self.listener.close()
+        for connection in self.connections:
+            connection.sock.close()
+
+
+def wait_for(condition, seconds=10):
     pause = threading.Event()
-    for _ in range(int(timeout / 0.01)):
-        if not publisher._reconnecting:
-            return
-        pause.wait(0.01)
-    raise AssertionError("reconnect loop did not finish")
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if value := condition():
+            return value
+        pause.wait(0.005)
+    raise AssertionError("condition not met in time")
 
 
-class TestMqttReconnect:
-    """Tests for MQTT reconnect-on-disconnect behavior."""
+@pytest.fixture(autouse=True)
+def real_client(monkeypatch):
+    monkeypatch.setattr(paho.mqtt.client, "Client", RealClient)
+    monkeypatch.setattr(mqtt_publisher, "RECONNECT_MIN_S", 0.02, raising=False)
+    monkeypatch.setattr(mqtt_publisher, "RECONNECT_MAX_S", 0.16, raising=False)
+    monkeypatch.setattr(mqtt_publisher, "STOP_TIMEOUT_S", 0.1)  # this broker never acknowledges "offline"
 
-    def _make_publisher(self):
-        """Create an MqttPublisher with minimal mocked dependencies."""
-        from watermeter.mqtt_publisher import MqttPublisher
 
+@pytest.fixture
+def broker():
+    broker = Broker()
+    yield broker
+    broker.close()
+
+
+@pytest.fixture
+def make_publisher():
+    publishers = []
+
+    def make(broker_port, **mqtt):
         config = {
             "mqtt": {
-                "broker": "localhost",
-                "port": 1883,
+                "broker": "127.0.0.1",
+                "port": broker_port,
                 "client_id": "test",
                 "keepalive": 60,
                 "trigger_topic": "trigger",
                 "trigger_payload": "go",
                 "reset_topic": "reset",
+                **mqtt,
             },
             "trigger": {"mode": "mqtt"},
-            "homeassistant": {"enabled": False},
+            "homeassistant": {
+                "discovery_prefix": "homeassistant",
+                "publish_topic": STATE,
+                "device": {"name": "n", "manufacturer": "m", "model": "x"},
+            },
+            "low_confidence": {"save_path": "/nonexistent"},
+        }
+        confirmation = MagicMock(_pending_confirmation=None)
+        confirmation.get_config.side_effect = lambda: {
+            "enabled": False,
+            "response_topic": "response",
+            **publisher.config.get("confirmation", {}),
         }
         publisher = MqttPublisher(
-            config=config,
-            meter_state=MagicMock(),
-            rate_tracker=MagicMock(),
-            confirmation_manager=MagicMock(get_config=MagicMock(return_value={"enabled": False})),
-            on_trigger=MagicMock(),
-            on_reset=MagicMock(),
-            get_active_model_fn=MagicMock(return_value=("none", "none")),
-            get_inference_duration_fn=MagicMock(return_value=None),
-            get_processing_duration_fn=MagicMock(return_value=None),
+            config,
+            MeterState(ha_publish_enabled=True),
+            SimpleNamespace(average_rate_per_hour=None),
+            confirmation,
+            MagicMock(),
+            MagicMock(),
+            get_health_fn=lambda: HEALTH,
         )
-        publisher.mqtt_client = MagicMock()
+        publishers.append(publisher)
         return publisher
 
-    def test_unclean_disconnect_schedules_reconnect(self):
-        """on_disconnect with reason_code != 0 must attempt reconnect."""
-        publisher = self._make_publisher()
-        reason_code = MagicMock()
-        reason_code.__eq__ = lambda self, other: False  # non-zero
-        reason_code.__str__ = lambda self: "Unspecified error"
+    yield make
+    for publisher in publishers:
+        publisher.stop()
 
-        with patch("watermeter.mqtt_publisher.time.sleep"):
-            publisher.on_disconnect(
-                client=publisher.mqtt_client,
-                userdata=None,
-                disconnect_flags=MagicMock(),
-                reason_code=reason_code,
-                properties=None,
-            )
-            _wait_for_reconnect_loop(publisher)
 
-        publisher.mqtt_client.reconnect.assert_called()
+def publish(publisher, value):
+    asyncio.run(publisher.publish_to_mqtt(value, [], {}))
 
-    def test_clean_disconnect_does_not_reconnect(self):
-        """on_disconnect with reason_code == 0 must NOT attempt reconnect."""
-        publisher = self._make_publisher()
-        reason_code = MagicMock()
-        reason_code.__eq__ = lambda self, other: other == 0  # is zero
-        reason_code.__str__ = lambda self: "Success"
 
-        publisher.on_disconnect(
-            client=publisher.mqtt_client,
-            userdata=None,
-            disconnect_flags=MagicMock(),
-            reason_code=reason_code,
-            properties=None,
-        )
+def announced(connection):
+    """True once everything that follows a connect has arrived."""
+    return connection.published(f"{STATE}/training_stats")
 
-        assert publisher._reconnecting is False
-        publisher.mqtt_client.reconnect.assert_not_called()
 
-    def test_reconnect_retries_on_failure(self):
-        """Reconnect loop retries with backoff when reconnect() raises."""
-        publisher = self._make_publisher()
-        publisher.mqtt_client.reconnect.side_effect = [OSError("refused"), None]
+def connected(broker, number=1):
+    wait_for(lambda: len(broker.connections) >= number and announced(broker.connections[number - 1]))
+    return broker.connections[number - 1]
 
-        reason_code = MagicMock()
-        reason_code.__eq__ = lambda self, other: False
-        reason_code.__str__ = lambda self: "Unspecified error"
 
-        with patch("watermeter.mqtt_publisher.time.sleep"):
-            publisher.on_disconnect(
-                client=publisher.mqtt_client,
-                userdata=None,
-                disconnect_flags=MagicMock(),
-                reason_code=reason_code,
-                properties=None,
-            )
-            _wait_for_reconnect_loop(publisher)
+@pytest.fixture
+def blocked_connect(monkeypatch):
+    """Connection attempts hang, like a slow name lookup, until the event is set."""
+    connect = socket.create_connection
+    blocked = SimpleNamespace(entered=threading.Event(), release=threading.Event())
 
-        assert publisher.mqtt_client.reconnect.call_count == 2
+    def slow(*args, **kwargs):
+        blocked.entered.set()
+        blocked.release.wait(20)
+        return connect(*args, **kwargs)
 
-    def test_reconnect_uses_exponential_backoff(self):
-        """Reconnect delays double on each failure up to max."""
-        publisher = self._make_publisher()
-        sleep_calls = []
+    monkeypatch.setattr(socket, "create_connection", slow)
+    yield blocked
+    blocked.release.set()
 
-        publisher.mqtt_client.reconnect.side_effect = [
-            OSError("fail1"),
-            OSError("fail2"),
-            OSError("fail3"),
-            OSError("fail4"),
-            None,
-        ]
 
-        reason_code = MagicMock()
-        reason_code.__eq__ = lambda self, other: False
-        reason_code.__str__ = lambda self: "error"
+def test_start_does_not_wait_for_the_broker(broker, make_publisher, blocked_connect):
+    publisher = make_publisher(broker.port)
+    starter = threading.Thread(target=publisher.start, daemon=True)
+    starter.start()
+    starter.join(5)
+    assert not starter.is_alive()
+    assert publisher.mqtt_client.is_connected() is False
+    blocked_connect.release.set()
+    connected(broker)
 
-        def mock_sleep(secs):
-            sleep_calls.append(secs)
 
-        with patch("watermeter.mqtt_publisher.time.sleep", side_effect=mock_sleep):
-            publisher.on_disconnect(
-                client=publisher.mqtt_client,
-                userdata=None,
-                disconnect_flags=MagicMock(),
-                reason_code=reason_code,
-                properties=None,
-            )
-            _wait_for_reconnect_loop(publisher)
+def test_broker_offline_at_start(make_publisher, caplog):
+    placeholder = socket.create_server(("127.0.0.1", 0))
+    port = placeholder.getsockname()[1]
+    placeholder.close()
+    publisher = make_publisher(port)
+    publisher.start()
+    wait_for(lambda: "not reachable" in caplog.text)
+    assert "refused" in caplog.text  # names the reason
+    publish(publisher, 12.5)
+    broker = Broker(port=port)
+    try:
+        states = connected(broker).published(STATE)
+        assert [json.loads(p)["water_usage"] for _, p in states] == [12.5]
+    finally:
+        broker.close()
 
-        assert sleep_calls == [5, 10, 20, 40, 80]
 
-    def test_reconnect_caps_at_120_seconds(self):
-        """Backoff is capped at 120 seconds."""
-        publisher = self._make_publisher()
-        sleep_calls = []
+def test_lost_connections_are_replaced_one_at_a_time(broker, make_publisher):
+    publisher = make_publisher(broker.port)
+    publisher.start()
+    connected(broker)
+    threads = threading.active_count()
+    for number in range(2, 7):
+        broker.connections[-1].drop()
+        connected(broker, number)
+        assert threading.active_count() <= threads + 1  # the fake broker may still end its old thread
+    assert len(broker.connections) == 6
+    assert not hasattr(publisher, "_reconnect_loop")
 
-        publisher.mqtt_client.reconnect.side_effect = [OSError("fail")] * 10 + [None]
 
-        reason_code = MagicMock()
-        reason_code.__eq__ = lambda self, other: False
-        reason_code.__str__ = lambda self: "error"
+def test_everything_is_sent_again_after_each_connect(broker, make_publisher):
+    publisher = make_publisher(broker.port)
+    publisher.start()
+    connected(broker)
+    publish(publisher, 7.25)
+    wait_for(lambda: broker.connections[0].published(STATE))
+    sent = broker.connections[0].published(STATE)
+    for number in (2, 3):
+        broker.connections[-1].drop()
+        connection = connected(broker, number)
+        topics = [t for t, _ in connection.published()]
+        assert len([t for t in topics if t.endswith("/config")]) == len(_HA_ENTITIES)
+        assert connection.published(STATE) == sent  # unchanged, with the time of the reading
+        assert connection.published(f"{STATE}/availability") == [(f"{STATE}/availability", "online")]
+        order = [topics.index(t) for t in (STATE, f"{STATE}/health", f"{STATE}/availability")]
+        assert order == sorted(order)
+        subscribed = b"".join(body for _, body in connection.of_type(SUBSCRIBE))
+        assert all(t in subscribed for t in (b"trigger", b"reset", b"homeassistant/status"))
 
-        def mock_sleep(secs):
-            sleep_calls.append(secs)
 
-        with patch("watermeter.mqtt_publisher.time.sleep", side_effect=mock_sleep):
-            publisher.on_disconnect(
-                client=publisher.mqtt_client,
-                userdata=None,
-                disconnect_flags=MagicMock(),
-                reason_code=reason_code,
-                properties=None,
-            )
-            _wait_for_reconnect_loop(publisher)
+def test_old_values_are_not_repeated_after_a_reconnect(broker, make_publisher):
+    """Paho repeats unacknowledged messages after on_connect, so they would overwrite the current state."""
+    publisher = make_publisher(broker.port)
+    publisher.start()
+    first = connected(broker)
+    publish(publisher, 1.0)
+    wait_for(lambda: first.published(STATE))
+    first.drop()
+    publish(publisher, 2.0)  # lost with the connection, or sent on the next one
+    second = connected(broker, 2)
+    publish(publisher, 3.0)
+    wait_for(lambda: "3.0" in str(second.published(STATE)))
+    values = [json.loads(p)["water_usage"] for _, p in second.published(STATE)]
+    assert 1.0 not in values and values[-1] == 3.0
+    assert len(second.published(f"{STATE}/health")) == 1
 
-        assert max(sleep_calls) == 120
 
-    def test_no_concurrent_reconnect_loops(self):
-        """Multiple disconnect events must not spawn multiple reconnect loops."""
-        publisher = self._make_publisher()
+def test_announcement_runs_on_the_event_loop(broker, make_publisher):
+    publisher = make_publisher(broker.port)
+    seen = []
+    publisher._get_health_fn = lambda: seen.append(threading.current_thread()) or HEALTH
 
-        release = threading.Event()  # keeps the first loop busy while the second disconnect arrives
-        publisher.mqtt_client.reconnect = MagicMock(side_effect=lambda: release.wait(5))
+    async def scenario():
+        publisher.start()
+        await asyncio.to_thread(connected, broker)
 
-        reason_code = MagicMock()
-        reason_code.__eq__ = lambda self, other: False
-        reason_code.__str__ = lambda self: "error"
+    asyncio.run(scenario())
+    assert seen == [threading.current_thread()]
 
-        with patch("watermeter.mqtt_publisher.time.sleep"):
-            publisher.on_disconnect(
-                client=publisher.mqtt_client,
-                userdata=None,
-                disconnect_flags=MagicMock(),
-                reason_code=reason_code,
-                properties=None,
-            )
-            publisher.on_disconnect(
-                client=publisher.mqtt_client,
-                userdata=None,
-                disconnect_flags=MagicMock(),
-                reason_code=reason_code,
-                properties=None,
-            )
-            release.set()
-            _wait_for_reconnect_loop(publisher)
 
-        assert publisher.mqtt_client.reconnect.call_count == 1
+def test_stop_during_a_connection_attempt(broker, make_publisher, blocked_connect):
+    """The old client must not appear later and throw out its successor with the same client id."""
+    publisher = make_publisher(broker.port)
+    publisher.start()
+    assert blocked_connect.entered.wait(5)
+    old = publisher.mqtt_client
+    stopper = threading.Thread(target=publisher.stop, daemon=True)
+    stopper.start()
+    stopper.join(5)
+    assert not stopper.is_alive()
+    publisher.start()
+    blocked_connect.release.set()
+    wait_for(lambda: any(announced(c) for c in broker.connections))
+    wait_for(lambda: old._thread is None)
+    assert sum(len(c.of_type(CONNECT)) for c in broker.connections) == 1
+    assert publisher.mqtt_client.is_connected()
 
-    def test_start_configures_reconnect_delay(self):
-        """start() must call reconnect_delay_set on the paho client."""
-        from enum import IntEnum
 
-        import watermeter.mqtt_publisher as _mqtt_pub_module
+def test_refused_login_is_visible_and_slows_down(make_publisher, caplog):
+    broker = Broker(answer=5)
+    try:
+        publisher = make_publisher(broker.port, username="u", password="secret-value")
+        publisher.start()
+        wait_for(lambda: len(broker.connections) >= 3)
+        assert publisher.mqtt_client._reconnect_delay >= 0.04  # grows although the TCP connection works
+        assert "refused the login" in caplog.text and "Not authorized" in caplog.text
+        assert "secret-value" not in caplog.text
+        broker.answer = 0
+        wait_for(lambda: publisher.mqtt_client.is_connected())
+    finally:
+        broker.close()
 
-        class CallbackAPIVersion(IntEnum):
-            VERSION1 = 1
-            VERSION2 = 2
 
-        publisher = self._make_publisher()
-        publisher.mqtt_client = None  # will be created in start()
+def test_a_broken_message_does_not_end_the_connection(broker, make_publisher, caplog):
+    publisher = make_publisher(broker.port)
+    publisher.loop = None
+    publisher.start()
+    connection = connected(broker)
+    connection.send("trigger", b"\xff\xfe")
+    connection.send("homeassistant/status", b"online")
+    wait_for(lambda: len(connection.published(f"{STATE}/health")) == 2)
+    assert len(broker.connections) == 1
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
 
-        mock_mqtt = MagicMock()
-        mock_mqtt.CallbackAPIVersion = CallbackAPIVersion
-        mock_instance = MagicMock()
-        mock_mqtt.Client.return_value = mock_instance
-        mock_instance.connect.return_value = None
 
-        with patch.object(_mqtt_pub_module, "mqtt", mock_mqtt):
-            publisher.start()
+@pytest.mark.parametrize("address", [{"broker": "a..b"}, {"broker": ""}, {"broker": None}, {"port": 70000}])
+def test_unusable_address_is_reported_and_can_be_corrected(broker, make_publisher, caplog, address):
+    publisher = make_publisher(broker.port, **address)
+    publisher.start()
+    assert "address" in caplog.text
+    assert publisher.mqtt_client.is_connected() is False
+    publisher.stop()
+    publisher.config["mqtt"].update(broker="127.0.0.1", port=broker.port)
+    publisher.start()
+    connected(broker)
 
-            mock_instance.reconnect_delay_set.assert_called_once_with(
-                min_delay=5, max_delay=120
-            )
+
+def test_subscriptions_follow_the_configuration(broker, make_publisher):
+    publisher = make_publisher(broker.port)
+    publisher.start()
+    connected(broker)
+    client = publisher.mqtt_client = MagicMock(wraps=publisher.mqtt_client)
+    publisher.config = {
+        **publisher.config,
+        "mqtt": {**publisher.config["mqtt"], "reset_topic": "reset2"},
+        "confirmation": {"enabled": True},
+    }
+    publisher.update_subscriptions()
+    publisher.update_subscriptions()  # nothing left to change
+    assert sorted(c.args[0] for c in client.subscribe.call_args_list) == ["reset2", "response"]
+    assert [c.args[0] for c in client.unsubscribe.call_args_list] == ["reset"]
+
+
+@pytest.fixture
+def service(tmp_path):
+    config = yaml.safe_load((ROOT / "tests/fixtures/oneshot_config.yaml").read_text())
+    config["persistence"] = {"enabled": True, "state_file": str(tmp_path / "state.json")}
+    config["homeassistant"]["enabled"] = True
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(config))
+    service = WatermeterService(str(tmp_path / "config.yaml"))
+    service.mqtt_client = MagicMock()
+    service.mqtt_client.is_connected.return_value = False
+    return service
+
+
+def states(service):
+    topic = service.config["homeassistant"]["publish_topic"]
+    return [json.loads(c.args[1]) for c in service.mqtt_client.publish.call_args_list if c.args[0] == topic]
+
+
+def test_manual_value_given_offline_replaces_the_older_state(service):
+    asyncio.run(service.publish_to_mqtt(50.0, [], {}))
+    assert asyncio.run(service.set_manual_value(20.0)) is False
+    assert states(service) == []
+    service.mqtt_client.is_connected.return_value = True
+    service.on_mqtt_connect(service.mqtt_client, None, None, 0, None)
+    assert [s["water_usage"] for s in states(service)] == [20.0]
+
+
+def test_reset_forgets_the_last_state(service):
+    asyncio.run(service.publish_to_mqtt(50.0, [], {}))
+    asyncio.run(service.reset_previous_value())
+    service.mqtt_client.is_connected.return_value = True
+    service.on_mqtt_connect(service.mqtt_client, None, None, 0, None)
+    assert states(service) == []
