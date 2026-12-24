@@ -10,11 +10,11 @@
 
 ## 2. Outbound URL guard
 
-- [ ] 2.1 Add `url_guard.py` (D3); verify a table test of allowed and refused addresses, including decimal, hexadecimal, short and IPv6-mapped forms and names with mixed results
-- [ ] 2.2 Route all four fetches, the one-shot mode and the broker test through the guard; verify a test that fails if `httpx` is used elsewhere in the package
-- [ ] 2.3 Validate the camera URL on save in the YAML editor and the ROI wizard; verify the API answers 400 with a reason
-- [ ] 2.4 Show the dedicated error for an already configured refused URL (D4); verify on a throwaway instance with a loopback URL, and that a normal LAN camera still reads
-- [ ] 2.5 Add the refused ranges and the redirect rule to the README upgrade notes; verify the text matches the guard's table
+- [x] 2.1 Add `url_guard.py` (D3); verify a table test of allowed and refused addresses, including decimal, hexadecimal, short and IPv6-mapped forms and names with mixed results
+- [x] 2.2 Route all four fetches, the one-shot mode and the broker test through the guard; verify a test that fails if `httpx` is used elsewhere in the package
+- [x] 2.3 Validate the camera URL on save in the YAML editor and the ROI wizard; verify the API answers 400 with a reason
+- [x] 2.4 Show the dedicated error for an already configured refused URL (D4); verify on a throwaway instance with a loopback URL, and that a normal LAN camera still reads
+- [x] 2.5 Add the refused ranges and the redirect rule to the README upgrade notes; verify the text matches the guard's table
 
 ## 3. Heavy jobs
 

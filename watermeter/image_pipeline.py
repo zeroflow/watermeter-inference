@@ -12,17 +12,13 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import cv2
-import httpx
 import numpy as np
 
 from .config_utils import mask_url
 from .feature_alignment import FeatureAligner
+from .url_guard import FETCH_ERRORS, describe_fetch_error, fetch, session
 
 logger = logging.getLogger(__name__)
-
-# Both log below WARNING what may contain camera credentials: httpx the full request URL, httpcore response headers.
-for _name in ("httpx", "httpcore"):
-    logging.getLogger(_name).setLevel(logging.WARNING)
 
 
 @dataclass
@@ -52,17 +48,6 @@ class AlignmentResult:
     inliers: int = 0
     inlier_ratio: Optional[float] = None
     homography: Optional[np.ndarray] = None
-
-
-def describe_fetch_error(exc: Exception) -> str:
-    """Reason of a failed camera fetch without the URL, which httpx puts into some of its messages."""
-    if isinstance(exc, httpx.HTTPStatusError):
-        return f"HTTP {exc.response.status_code} {exc.response.reason_phrase}".strip()
-    if isinstance(exc, httpx.InvalidURL):
-        return "the URL is not valid"  # the message of httpx quotes the part it could not parse
-    if isinstance(exc, httpx.HTTPError) and str(exc):
-        return f"{type(exc).__name__}: {exc}"
-    return type(exc).__name__
 
 
 def apply_fisheye_correction(image, k1):
@@ -150,6 +135,9 @@ class ImagePipeline:
 
         Returns:
             Dict mapping ID to (image_bytes, image_class)
+
+        Raises:
+            UrlRefused: the camera address is not allowed.
         """
         images = {}
         images_cfg = self.config["images"]
@@ -167,7 +155,7 @@ class ImagePipeline:
 
         logger.info(f"Fetching {len(all_ids)} images from camera")
 
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with session(timeout) as fetch_one:
             for idx, (image_id, image_class) in enumerate(all_ids):
                 # Rate limiting - delay between fetches
                 if idx > 0:
@@ -176,11 +164,10 @@ class ImagePipeline:
                 url = f"{base_url}/{image_id}.jpg"
                 try:
                     logger.debug(f"Fetching {mask_url(url)}")
-                    response = await client.get(url)
-                    response.raise_for_status()
+                    response = await fetch_one(url)
                     images[image_id] = (response.content, image_class)
                     logger.debug(f"✓ Fetched {image_id} ({len(response.content)} bytes)")
-                except (httpx.HTTPError, httpx.InvalidURL) as e:
+                except FETCH_ERRORS as e:
                     logger.error(f"Failed to fetch {image_id} from {mask_url(url)}: {describe_fetch_error(e)}")
                     # Continue with other images
 
@@ -193,21 +180,22 @@ class ImagePipeline:
 
         Returns:
             Image bytes or None on failure
+
+        Raises:
+            UrlRefused: the camera address is not allowed.
         """
         src_url = self.config["images"]["src"]
         timeout = self.config["images"].get("timeout", DEFAULT_FETCH_TIMEOUT)
 
         logger.info(f"Fetching whole image from {mask_url(src_url)}")
 
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            try:
-                response = await client.get(src_url)
-                response.raise_for_status()
-                logger.info(f"Successfully fetched whole image ({len(response.content)} bytes)")
-                return response.content
-            except (httpx.HTTPError, httpx.InvalidURL) as e:
-                logger.error(f"Failed to fetch whole image from {mask_url(src_url)}: {describe_fetch_error(e)}")
-                return None
+        try:
+            response = await fetch(src_url, timeout)
+            logger.info(f"Successfully fetched whole image ({len(response.content)} bytes)")
+            return response.content
+        except FETCH_ERRORS as e:
+            logger.error(f"Failed to fetch whole image from {mask_url(src_url)}: {describe_fetch_error(e)}")
+            return None
 
     def process_whole_image(self, image_bytes: bytes) -> Tuple[Optional[Dict[str, Tuple[bytes, str]]], AlignmentResult]:
         """

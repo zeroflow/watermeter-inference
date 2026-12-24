@@ -10,10 +10,13 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from .. import config_utils, watermeter_service
+from ..url_guard import UrlRefused, check_host
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+BROKER_LOOKUP_TIMEOUT = 5  # seconds
 
 # Importable reference to the MQTT client class — allows monkeypatching in tests.
 # paho.mqtt.client is mocked in the unit test conftest, so we import it lazily
@@ -191,12 +194,12 @@ async def test_mqtt_connection(request: Request):
 
         # The stored password goes to its own broker only
         stored = _stored_mqtt()
-        stored_password = stored.get("password")
-        saved_broker = config_utils.broker_address({"broker": broker, "port": port}) == config_utils.broker_address(
+        is_saved_broker = config_utils.broker_address({"broker": broker, "port": port}) == config_utils.broker_address(
             stored
         )
+        stored_password = stored.get("password")
         if stored_password not in (None, "") and raw_password in (None, config_utils.SECRET_PLACEHOLDER):
-            if not saved_broker:
+            if not is_saved_broker:
                 return JSONResponse(
                     {
                         "success": False,
@@ -217,7 +220,7 @@ async def test_mqtt_connection(request: Request):
 
         # The value of a ${VAR} is a secret too: only what is saved for this broker is resolved
         used = _env_names(raw_username, raw_password)
-        if used and not (saved_broker and used <= _env_names(*stored.values())):
+        if used and not (is_saved_broker and used <= _env_names(*stored.values())):
             return JSONResponse(
                 {
                     "success": False,
@@ -265,8 +268,13 @@ async def test_mqtt_connection(request: Request):
             client.username_pw_set(username, password or None)
 
         try:
+            if not is_saved_broker:  # the service itself connects to the saved one, for example on the same host
+                await check_host(broker, port, BROKER_LOOKUP_TIMEOUT)
             await asyncio.to_thread(client.connect, broker, port, 5)
             await asyncio.to_thread(client.disconnect)
+        except UrlRefused as e:
+            message = f"This broker address cannot be tested: {e}. Save it first if it is the right one."
+            return JSONResponse({"success": False, "message": message}, status_code=400)
         except (OSError, ConnectionRefusedError, TimeoutError) as exc:
             message = f"Connection failed: {exc}"
             if warnings:

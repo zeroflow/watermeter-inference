@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from .. import config_utils, watermeter_service
+from ..url_guard import save_error
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,11 @@ async def save_config(submission: ConfigSaveSubmission):
             config = config_utils.restore(config, stored)
         except config_utils.SecretError as e:
             return JSONResponse({"success": False, "message": str(e)}, status_code=400)
+
+        src = (config.get("images") or {}).get("src")
+        camera_error = await save_error(str(src)) if src else None
+        if camera_error:
+            return JSONResponse({"success": False, "message": camera_error}, status_code=400)
 
         # Save to file
         config_utils.save_config(config, config_path)

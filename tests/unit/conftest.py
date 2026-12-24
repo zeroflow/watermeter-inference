@@ -4,6 +4,7 @@ Never edit sys.modules for cv2, openvino, paho or watermeter modules in a test f
 initialised twice in one process, and a swapped module leaks into every test that runs later.
 """
 
+import socket
 import sys
 from unittest.mock import MagicMock
 
@@ -17,18 +18,28 @@ from fastapi.templating import Jinja2Templates
 import watermeter.app as app_module
 import watermeter.routes.auth as auth_routes
 import watermeter.routes.pages as pages_module
-from watermeter import auth, inference, watermeter_service
+from watermeter import auth, inference, url_guard, watermeter_service
 from watermeter.ratelimit import FailureLimiter
+
+
+async def _lookup_without_dns(host, port):
+    """Numeric forms go through the real resolver, every name is a public documentation address."""
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, flags=socket.AI_NUMERICHOST)
+        return {info[4][0] for info in infos}
+    except socket.gaierror:
+        return {'127.0.0.1'} if host == 'localhost' else {'192.0.2.10'}
 
 
 @pytest.fixture(autouse=True)
 def isolate_outside_world(monkeypatch):
-    """No MQTT connection, no OpenVINO device and no real service singletons in unit tests.
+    """No MQTT connection, no DNS, no OpenVINO device and no real service singletons in unit tests.
 
     monkeypatch undoes all of it after each test, so the result never depends on the test order.
     """
     monkeypatch.setattr(paho.mqtt.client, 'Client', MagicMock(name='mqtt.Client'))
     monkeypatch.setattr(openvino, 'Core', MagicMock(name='openvino.Core'))
+    monkeypatch.setattr(url_guard, '_lookup', _lookup_without_dns)
 
     # get_inference_service and get_service are bound by name in several modules: replace every binding.
     replacements = {

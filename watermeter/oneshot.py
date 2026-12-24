@@ -24,6 +24,7 @@ import yaml
 from .image_pipeline import ImagePipeline
 from .inference import get_inference_service
 from .position_utils import calculate_total as _calculate_total
+from .url_guard import UrlRefused
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,9 @@ async def run_one_shot(config_path: str) -> int:
     pipeline = ImagePipeline(config)
     try:
         image_bytes = await pipeline.fetch_whole_image()
+    except UrlRefused as e:
+        logger.error(f"The camera address is not allowed: {e}. Change images.src in the configuration")
+        return 1
     except Exception as e:
         logger.error(f"Exception fetching image: {e}")
         return 1

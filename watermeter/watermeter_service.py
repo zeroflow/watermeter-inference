@@ -37,6 +37,7 @@ from .position_utils import calculate_total as _calculate_total_impl
 from .position_utils import get_position_ids
 from .rate_tracker import RateTracker
 from .scheduling import SchedulingManager
+from .url_guard import UrlRefused
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,7 @@ class WatermeterService:
     _started_at: Optional[datetime] = None
     _reset_at: Optional[datetime] = None
     _recovery_due = False  # a STALE notification was sent and the pipeline was not OK since
+    _camera_refusal: Optional[Tuple[str, str]] = None  # refused images.src (may hold credentials) and the reason
 
     def __init__(self, config_path: str = "config.yaml"):
         """Initialize the watermeter service."""
@@ -624,6 +626,12 @@ class WatermeterService:
             return "no recognition models are loaded"
         return None
 
+    def _camera_refused(self) -> Optional[str]:
+        """Why the configured camera address is refused, or None. Obsolete as soon as the address changes."""
+        if self._camera_refusal and self._camera_refusal[0] == self.config.get("images", {}).get("src"):
+            return self._camera_refusal[1]
+        return None
+
     def refresh_health(self) -> HealthResult:
         """Evaluate the health now and store it in the state for the dashboard and the status API."""
         self._derive_pipeline_status()
@@ -637,6 +645,7 @@ class WatermeterService:
                 started_at=self._started_at or now,
                 reset_at=self._reset_at,
                 setup_missing=self._setup_missing(),
+                camera_refused=self._camera_refused(),
                 failure_stage=state.get("failure_stage"),
                 failure_detail=state.get("failure_detail"),
                 consecutive_failures=self.consecutive_alignment_failures,
@@ -765,6 +774,7 @@ class WatermeterService:
 
             t_start = time.monotonic()
             camera_answered = False
+            camera_src = self.config["images"].get("src")  # the config can be replaced while this reading runs
             try:
                 self._derive_pipeline_status()  # the status that stands while this reading runs
                 self.current_state["processing"] = True
@@ -784,12 +794,14 @@ class WatermeterService:
                     if not images:
                         raise Exception("No images fetched")
                     camera_answered = True
+                    self._camera_refusal = None
                 else:
                     # Fetch whole image and extract ROIs
                     whole_image = await self.fetch_whole_image()
                     if not whole_image:
                         raise Exception("Failed to fetch whole image")
                     camera_answered = True
+                    self._camera_refusal = None
                     # Optional: archive raw image for offline confidence analysis
                     alignment_cfg = self.config.get("alignment", {})
                     if alignment_cfg.get("archive_raw_images", False):
@@ -1095,8 +1107,20 @@ class WatermeterService:
 
                 logger.info("=" * 60)
 
+            except UrlRefused as e:
+                # Permanent until the address is changed: log it once, not on every cycle
+                refusal = (camera_src, str(e))
+                message = f"The camera address is not allowed: {e}"
+                if refusal != self._camera_refusal:
+                    logger.error(f"{message}. No readings until images.src is changed")
+                self._camera_refusal = refusal
+                self.current_state["status"] = "error"
+                self.current_state["warnings"] = [message]
+                self._set_failure("camera")
             except Exception as e:
                 logger.error(f"Error during processing: {e}", exc_info=True)
+                if not camera_answered:
+                    self._camera_refusal = None  # allowed, but not reachable
                 self.current_state["status"] = "error"
                 self.current_state["warnings"] = [str(e)]
                 if camera_answered:

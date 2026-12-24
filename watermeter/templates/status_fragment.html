@@ -12,6 +12,7 @@
 <div class="health-banner" data-reason="{{ health.reason }}">
     <strong>⚠️ {{ health.message }}</strong>
     <span>{{ health.hint }}</span>
+    {% if health.reason == 'camera_address_refused' %}<a href="/roi-config?setup=1">Change the camera address</a>{% endif %}
     <span class="health-age">{{ reading_age(health.age_seconds) }}</span>
 </div>
 {% elif pipeline_status is defined and pipeline_status %}
