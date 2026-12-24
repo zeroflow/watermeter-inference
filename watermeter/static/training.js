@@ -1109,6 +1109,7 @@ async function startMatrixTraining() {
     // Submit all jobs
     let queued = 0;
     let refusal = '';
+    let benchmarkQueued = false; // the last job carries the automatic benchmark
     for (const config of jobs) {
         try {
             const resp = await fetch('/api/training/start', {
@@ -1118,6 +1119,7 @@ async function startMatrixTraining() {
             });
             if (resp.ok) {
                 queued++;
+                benchmarkQueued = config.auto_benchmark;
             } else {
                 refusal = (await resp.json()).message || 'HTTP ' + resp.status;
             }
@@ -1131,7 +1133,8 @@ async function startMatrixTraining() {
     startBtn.textContent = 'Start Training';
 
     const summary = 'Matrix: ' + queued + '/' + jobs.length + ' jobs queued';
-    showMessage(refusal ? summary + '. Not queued: ' + refusal : summary, refusal ? 'error' : 'success');
+    const note = benchmarkQueued ? '' : '. The automatic benchmark will not run.';
+    showMessage(refusal ? summary + '. Not queued: ' + refusal + note : summary, refusal ? 'error' : 'success');
     pollTrainingStatus();
 }
 
