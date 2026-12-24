@@ -461,13 +461,14 @@ const MqttConfig = (function () {
             const data = await resp.json();
 
             if (data.success) {
-                let msg = '\u2705 ' + (data.message || 'Connection successful.');
-                if (data.warnings && data.warnings.length > 0) {
+                const warned = data.warnings && data.warnings.length > 0;
+                let msg = (warned ? '\u26a0\ufe0f ' : '\u2705 ') + (data.message || 'Connection successful.');
+                if (warned) {
                     msg += ' Warnings: ' + data.warnings.join('; ');
                 }
                 if (resultEl) {
                     resultEl.textContent = msg;
-                    resultEl.className = 'success';
+                    resultEl.className = warned ? 'warning' : 'success';
                 }
             } else {
                 if (resultEl) {

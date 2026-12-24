@@ -285,6 +285,14 @@ async def test_mqtt_connection(request: Request):
             return JSONResponse({"success": False, "message": message})
 
         result = {"success": True, "message": "Connection successful"}
+        unresolved = config_utils.unresolved_by_service(credentials)
+        if unresolved:
+            result["message"] = "The broker answered the test, but the service cannot log in with these settings."
+            warnings += [
+                f"The service does not resolve the reference in the {field} yet. "
+                f"Set MQTT_{field.upper()} in the container environment instead."
+                for field in unresolved
+            ]
         if warnings:
             result["warnings"] = warnings
         return JSONResponse(result)

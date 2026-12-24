@@ -1713,6 +1713,10 @@ main {
     color: var(--success);
 }
 
+#mqtt-test-result.warning {
+    color: var(--warning);
+}
+
 #mqtt-test-result.error {
     color: var(--danger);
 }

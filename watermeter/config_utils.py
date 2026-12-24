@@ -358,6 +358,14 @@ def check_credentials(mqtt: Dict[str, Any]) -> None:
             )
 
 
+def unresolved_by_service(mqtt: Dict[str, Any]) -> list[str]:
+    """Credential fields whose ${VAR} reference the service would send to the broker as it is written.
+
+    The service does not resolve references yet; it only prefers MQTT_USERNAME and MQTT_PASSWORD over the config.
+    """
+    return [f for f in CREDENTIALS if _env_names(mqtt.get(f)) and not os.environ.get(f"MQTT_{f.upper()}")]
+
+
 def new_reference(mqtt: Dict[str, Any], stored: Dict[str, Any]) -> Optional[str]:
     """The credential field with a ${VAR} reference that is not stored exactly like this in the same field, or None."""
     return next((f for f in CREDENTIALS if _env_names(mqtt.get(f)) and mqtt[f] != stored.get(f)), None)
