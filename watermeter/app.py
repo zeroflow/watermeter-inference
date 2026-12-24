@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from . import auth
 from .auth_middleware import AuthMiddleware
 from .image_hash import purge_duplicates
+from .security_headers import SecurityHeadersMiddleware
 from .watermeter_service import get_service
 
 logger = logging.getLogger(__name__)
@@ -198,6 +199,9 @@ app = FastAPI(
 
 # Default-deny login gate for every HTTP request. Installed unconditionally: there is no setting that skips it.
 app.add_middleware(AuthMiddleware)
+
+# Added last, so it is outermost: the refusals of the gate carry the security headers too.
+app.add_middleware(SecurityHeadersMiddleware)
 
 # Mount static files relative to this package
 _pkg_dir = Path(__file__).resolve().parent
