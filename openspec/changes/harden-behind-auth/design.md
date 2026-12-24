@@ -35,7 +35,11 @@ Check-then-fetch leaves a DNS rebinding gap. Accepted: only the logged-in admin 
 A refused URL sets a dedicated error in the service state and is logged once, not on every cycle. The dashboard shows it with a link. It also becomes a reason of the health result (`watermeter/health.py`), ranked right after an unfinished setup.
 
 ### D5: Job guard as a small helper
-A helper combines "already running" (409) and a cool-down (429, `Retry-After`) per action name. Cool-downs: manual trigger 5 s, others 10 s. They are constants, not config. The mislabel scan moves to a worker thread.
+A helper combines "already running" (409) and a cool-down (429, `Retry-After`) per action name. Cool-downs: manual trigger 5 s, others 10 s. They are constants, not config. The mislabel scan moves to a worker thread and uses its own infer request, because OpenVINO refuses two threads on the same one.
+
+For training, the cool-down applies only to a start that would run at once. While a job runs or waits, further starts go to the queue without a cool-down, so matrix training can post its jobs back to back. The training slot is taken from the moment a job is accepted until the queue is empty after it. Checking the slot, checking the cool-down and starting or queuing the job happen under one lock.
+
+The queue holds up to 200 waiting jobs (one constant). A waiting job is only a small config and jobs run one after another, so the limit is a stop for a runaway script, not a load limit. All curated models for both types and all resolutions are 72 jobs.
 
 ### D6: Headers in a pure ASGI middleware outside the auth gate
 Placed outermost, so 401, 403 and 503 responses carry the headers too. The CSP allows inline scripts and styles, because eight templates use inline handlers; it still blocks foreign scripts, objects, base tags and framing.
