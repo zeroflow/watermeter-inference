@@ -11,6 +11,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / "docker-check-cpu.sh"
+SET_MODEL = ROOT / "docker-set-model.sh"
 
 
 def run_check(tmp_path, content):
@@ -143,3 +144,61 @@ def test_debug_script_stops_a_container_that_fails_at_the_start(tmp_path, state)
     assert result.returncode == 1
     assert "exited unexpectedly" in result.stdout
     assert "stop watermeter-dashboard-debug" in calls
+
+
+CONFIG = "# my notes\ninference:\n  digits_model: \"{}\"  # old\n  arrows_model: \"/a.xml\"\nend: 1 # ü"
+
+
+def set_model(config, path, env=None):
+    command = ["bash", str(SET_MODEL), "digits_model", path, str(config)]
+    return subprocess.run(command, capture_output=True, text=True, timeout=10, env=env)
+
+
+@pytest.fixture(params=["replace", "in place"])
+def config_file(request, tmp_path):
+    """A config file; "in place" refuses a replacement, like a bind mount of the file itself."""
+    if request.param == "in place" and os.geteuid() == 0:
+        pytest.skip("root may write into a read-only directory")
+    config = tmp_path / "mount" / "config.yaml"
+    config.parent.mkdir()
+    config.write_text(CONFIG.format("/some/old/model.xml"))
+    config.chmod(0o640)
+    if request.param == "in place":
+        config.parent.chmod(0o555)
+    yield config
+    config.parent.chmod(0o755)
+
+
+@pytest.mark.parametrize("path", ["/app/models/digits/a_much_longer_name/a_much_longer_name.xml", "/s.xml"])
+def test_model_path_is_written_and_the_rest_is_kept(config_file, path):
+    replaceable = os.access(config_file.parent, os.W_OK)
+    inode = config_file.stat().st_ino
+    result = set_model(config_file, path)
+    assert result.returncode == 0, result.stderr
+    assert config_file.read_text() == CONFIG.format(path).replace("  # old", "")
+    assert config_file.stat().st_mode & 0o777 == 0o640
+    assert replaceable or config_file.stat().st_ino == inode
+    assert [p.name for p in config_file.parent.iterdir()] == ["config.yaml"]
+
+
+def test_config_stays_intact_if_the_model_path_cannot_be_written(tmp_path):
+    """A fake tr writes only a part of the extra space and fails, like on a full disk."""
+    if os.geteuid() == 0:
+        pytest.skip("root may write into a read-only directory")
+    config = tmp_path / "mount" / "config.yaml"
+    config.parent.mkdir()
+    before = CONFIG.format("/x.xml")
+    config.write_text(before)
+    config.parent.chmod(0o555)
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "tr").write_text("#!/bin/bash\necho partly\nexit 1\n")
+    (fake / "tr").chmod(0o755)
+    try:
+        env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"}
+        result = set_model(config, "/app/models/digits/longer/longer.xml", env)
+    finally:
+        config.parent.chmod(0o755)
+    assert result.returncode == 1
+    assert "It is unchanged" in result.stderr
+    assert config.read_text() == before
