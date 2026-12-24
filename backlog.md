@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-95
+Next ID: BL-96
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -312,3 +312,4 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - Done there: the loop is started, stopped or restarted on reload, and the subscription to the trigger topic follows the mode
   - **Ref**: `scheduling.py`, `reload_config` in `watermeter_service.py`, `app.py` (the only caller of `start_cyclic_loop`)
 - **BL-94** `idea` — **No INFO messages in `docker logs` without a log file**: with `logging.file: null` the app's INFO messages reach neither a file nor stdout.
+- **BL-95** `idea` — **Some settings still need a restart**: `alignment.marker_confidence_threshold`, `inference.data_collection`, `logging` and `persistence` are read only at the start, although saving says "applied" (found by reading the code).
