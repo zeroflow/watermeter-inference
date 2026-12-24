@@ -27,6 +27,16 @@ Stored as a list of value and time beside the existing keys, so older versions i
 ### D5: Leave reconnecting to paho
 Remove the own loop. `connect_async` plus `loop_start` retries the first connection and later ones, with the existing backoff of 5 to 120 seconds. This also removes the blocking connect at start.
 
+Paho leaves gaps that the publisher has to close:
+
+- **Unfinished messages.** Paho sends messages with QoS 1 and 2 that were not acknowledged again after a reconnect, and it does so after `on_connect`. An old reading would overwrite the current one. Retained messages (discovery, state, health, "online", training stats) therefore use QoS 0, which paho drops with the connection. Nothing is lost, because all of them are sent again after every connect. Events, confirmation requests, "offline" and the Will keep QoS 1.
+- **Current state.** The publisher remembers the last state message, also while offline, and sends it unchanged after the connect, so `last_update` stays the time of the reading. A reset forgets it.
+- **Order.** The messages after a connect are sent from the event loop, like all others, so an older state cannot overtake a newer one.
+- **Stopping.** `loop_stop` waits for a running name lookup or connection attempt. The service waits 2 seconds at most. A connection that such an attempt still opens is closed before it sends anything, so two clients never use the same client id.
+- **Errors.** An exception in a callback, or a broker address that cannot be used, would end paho's thread for good. Callbacks are guarded, and the address is checked at start.
+- **First setup.** Without a broker, or with the placeholder of the shipped config, the service starts without a connection attempt and says so in the log. Saving a broker connects at once.
+- **Subscriptions.** All of them follow a changed configuration on the current connection, not only the trigger topic.
+
 ### D6: One write path for the configuration
 `save_config` writes a temporary file in the same directory, syncs it and replaces the target. A symbolic link is resolved first, so the link stays. Owner, mode and extended attributes are kept. A file without write permission is refused as before, although replacing it would be possible.
 

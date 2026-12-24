@@ -10,8 +10,8 @@
 
 ## 2. MQTT connection
 
-- [ ] 2.1 Remove the own reconnect loop and connect asynchronously (D5); verify against a throwaway broker: offline at start, restart, rapid flapping, with one connection at a time
-- [ ] 2.2 Verify that availability and discovery from `show-reading-health` are sent again after every reconnect
+- [x] 2.1 Remove the own reconnect loop and connect asynchronously (D5); verify against a throwaway broker: offline at start, restart, rapid flapping, with one connection at a time
+- [x] 2.2 Verify that availability and discovery from `show-reading-health` are sent again after every reconnect
 
 ## 3. Configuration
 

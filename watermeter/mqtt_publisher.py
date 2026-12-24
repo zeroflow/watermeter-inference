@@ -10,13 +10,15 @@ import asyncio
 import json
 import logging
 import os
+import sys
 import threading
-import time
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 import paho.mqtt.client as mqtt
+
+from .config_utils import has_broker
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +27,11 @@ AVAILABLE = "online"
 UNAVAILABLE = "offline"
 HEALTH_EXPIRE_AFTER_S = 300  # the health message is repeated every minute
 STOP_TIMEOUT_S = 2.0
+RECONNECT_MIN_S = 5
+RECONNECT_MAX_S = 120
+# Retained messages use QoS 0. Paho repeats unacknowledged messages with a higher QoS after a reconnect, where an old
+# one would overwrite the current state. Nothing is lost: all of them are sent again after every connect.
+RETAINED_QOS = 0
 
 
 # ---------------------------------------------------------------------------
@@ -275,6 +282,16 @@ _HA_ENTITIES = [
 ]
 
 
+def wanted_subscriptions(mqtt_config: dict, trigger_mode: str, confirmation: dict) -> Dict[str, int]:
+    """Topics and their QoS that a configuration needs."""
+    topics = {mqtt_config.get("reset_topic"): 2, "homeassistant/status": 1}
+    if trigger_mode in ("mqtt", "both"):
+        topics[mqtt_config.get("trigger_topic")] = 2
+    if confirmation["enabled"]:
+        topics[confirmation["response_topic"]] = 2
+    return {topic: qos for topic, qos in topics.items() if topic}
+
+
 class MqttPublisher:
     """Manages the paho MQTT client, HA discovery, and all publish/callback logic.
 
@@ -324,8 +341,9 @@ class MqttPublisher:
 
         self.mqtt_client = None
         self.loop = None
-        self._trigger_subscription: Optional[str] = None  # trigger topic subscribed on the current connection
-        self._reconnecting = False  # guard against concurrent reconnect loops
+        self._subscriptions: Dict[str, int] = {}  # topic -> QoS on the current connection
+        self._subscription_lock = threading.Lock()  # on_connect runs in paho's thread, config changes do not
+        self._last_state: Optional[Dict] = None  # last state message, also if it could not be sent
         # Availability topic of the current connection. None while publishing is off: such an instance must not
         # mark a publishing instance with the same topics as offline.
         self._availability_topic: Optional[str] = None
@@ -348,17 +366,10 @@ class MqttPublisher:
         leak_warning: bool = False,
         raw_value: Optional[float] = None,
     ) -> None:
-        """Publish a full-state JSON payload to the shared HA state topic."""
-        if not self._meter_state.ha_publish_enabled:
-            logger.info("HA publishing disabled - skipping MQTT publish")
-            return
+        """Publish a full-state JSON payload to the shared HA state topic.
 
-        if not self.mqtt_client or not self.mqtt_client.is_connected():
-            logger.warning("MQTT client not connected - skipping publish")
-            return
-
-        ha_config = self.config["homeassistant"]
-
+        Without a connection the payload is kept and sent after the next connect.
+        """
         # Minimum confidence across all predictions (percent)
         if predictions:
             min_conf = min(p["confidence"] for p in predictions.values()) * 100
@@ -382,7 +393,7 @@ class MqttPublisher:
         digits_model = self._get_active_model_fn("digits") if self._get_active_model_fn else None
         arrows_model = self._get_active_model_fn("arrows") if self._get_active_model_fn else None
 
-        payload = {
+        self._last_state = {
             "water_usage": round(value, 4),
             "water_usage_raw": round(raw_value, 6) if raw_value is not None else round(value, 4),
             "leak_warning": leak_warning,
@@ -405,9 +416,23 @@ class MqttPublisher:
             "last_alignment_error": self._meter_state.current_state.get("last_alignment_error"),
         }
 
-        topic = ha_config["publish_topic"]
-        self.mqtt_client.publish(topic, json.dumps(payload), qos=2, retain=True)
+        if not self._meter_state.ha_publish_enabled:
+            logger.info("HA publishing disabled - skipping MQTT publish")
+        elif not self.mqtt_client or not self.mqtt_client.is_connected():
+            logger.warning("MQTT client not connected - the state is sent after the next connect")
+        else:
+            self._send_last_state()
+
+    def _send_last_state(self) -> None:
+        if self._last_state is None or not self._meter_state.ha_publish_enabled:
+            return
+        topic = self.config["homeassistant"]["publish_topic"]
+        self.mqtt_client.publish(topic, json.dumps(self._last_state), qos=RETAINED_QOS, retain=True)
         logger.info(f"Published to MQTT: {topic}")
+
+    def forget_state(self) -> None:
+        """After a reset the last state is no longer sent on a new connection."""
+        self._last_state = None
 
     def publish_health(self, health) -> None:
         """Publish the health result and repeat the availability (both retained)."""
@@ -424,17 +449,35 @@ class MqttPublisher:
             "last_error": (state.get("failure_detail") or stage) if stage else None,
         }
         topic = self.config["homeassistant"]["publish_topic"] + "/health"
-        self.mqtt_client.publish(topic, json.dumps(payload), qos=1, retain=True)
+        self.mqtt_client.publish(topic, json.dumps(payload), qos=RETAINED_QOS, retain=True)
         # Last, so entities become available only after their state is there.
-        self.mqtt_client.publish(self._availability_topic, AVAILABLE, qos=1, retain=True)
+        self.mqtt_client.publish(self._availability_topic, AVAILABLE, qos=RETAINED_QOS, retain=True)
 
     def _publish_current_health(self) -> None:
-        if self._get_health_fn is None:
-            return
-        try:
+        if self._get_health_fn is not None:
             self.publish_health(self._get_health_fn())
-        except Exception as e:
-            logger.error(f"Failed to publish the health: {e}")
+
+    def _publish_everything(self) -> None:
+        """Entities first, then their state and health, then "online" (with the health), then the training stats."""
+        if not self.mqtt_client or not self.mqtt_client.is_connected():
+            return
+        for publish in (
+            self.publish_discovery,
+            self._send_last_state,
+            self._publish_current_health,
+            self.publish_training_stats,
+        ):
+            try:
+                publish()
+            except Exception as e:
+                logger.error(f"Publishing after the connect failed in {publish.__name__}: {e!r}")
+
+    def _on_event_loop(self, function: Callable[[], None]) -> None:
+        """Run it where the readings publish too, so an older state cannot overtake a newer one."""
+        if self.loop and self.loop.is_running():
+            self.loop.call_soon_threadsafe(function)
+        else:
+            function()
 
     def publish_training_stats(self) -> None:
         """Publish training data statistics to HA via MQTT (slow cadence)."""
@@ -467,7 +510,7 @@ class MqttPublisher:
         }
 
         topic = ha_config["publish_topic"] + "/training_stats"
-        self.mqtt_client.publish(topic, json.dumps(payload), qos=1, retain=True)
+        self.mqtt_client.publish(topic, json.dumps(payload), qos=RETAINED_QOS, retain=True)
         logger.info(f"Published training stats to {topic}")
 
     def publish_discovery(self) -> None:
@@ -549,7 +592,7 @@ class MqttPublisher:
 
             # Discovery topic: {prefix}/{component}/{device_id}/{object_id}/config
             discovery_topic = f"{discovery_prefix}/{component}/{device_id}/{object_id}/config"
-            self.mqtt_client.publish(discovery_topic, json.dumps(payload), qos=1, retain=True)
+            self.mqtt_client.publish(discovery_topic, json.dumps(payload), qos=RETAINED_QOS, retain=True)
 
         logger.info(f"Published MQTT Discovery for {len(_HA_ENTITIES)} entities")
 
@@ -559,93 +602,47 @@ class MqttPublisher:
         """MQTT connect callback (paho v2 API)."""
         if reason_code == 0:
             logger.info("Connected to MQTT broker")
-            mqtt_config = self.config["mqtt"]
-
-            # Subscribe to trigger topic only in mqtt/both mode
-            if self.trigger_mode in ("mqtt", "both"):
-                client.subscribe(mqtt_config["trigger_topic"], qos=2)
-                self._trigger_subscription = mqtt_config["trigger_topic"]
-                logger.info(f"Subscribed to {mqtt_config['trigger_topic']}")
-            else:
-                self._trigger_subscription = None
-                logger.info("Cyclic-only mode — skipping trigger topic subscription")
-
-            # Always subscribe to reset and HA status
-            client.subscribe(mqtt_config["reset_topic"], qos=2)
-            client.subscribe("homeassistant/status", qos=1)
-            logger.info(f"Subscribed to {mqtt_config['reset_topic']}")
-            logger.info("Subscribed to homeassistant/status")
-
-            # Subscribe to confirmation response topic if enabled (BL-07)
-            conf_config = self._confirmation_manager.get_config()
-            if conf_config["enabled"]:
-                client.subscribe(conf_config["response_topic"], qos=2)
-                logger.info(f"Subscribed to {conf_config['response_topic']}")
-
-            # Entities first, then their health, then "online", then the initial training stats
-            self.publish_discovery()
-            self._publish_current_health()
-            self.publish_training_stats()
+            with self._subscription_lock:
+                self._subscriptions = wanted_subscriptions(
+                    self.config["mqtt"], self.trigger_mode, self._confirmation_manager.get_config()
+                )
+                for topic, qos in self._subscriptions.items():
+                    client.subscribe(topic, qos=qos)
+                    logger.info(f"Subscribed to {topic}")
+            self._on_event_loop(self._publish_everything)
         else:
-            logger.error(f"MQTT connection failed: {reason_code}")
+            logger.error(f"The MQTT broker refused the login: {reason_code}. Trying again with growing pauses")
 
-    def update_trigger_subscription(self) -> None:
-        """Follow a changed trigger mode or topic on the current connection. A later connection does it by itself."""
+    def update_subscriptions(self) -> None:
+        """Follow changed topics and trigger modes on the current connection. A later connection does it by itself."""
         client = self.mqtt_client
         if not client or not client.is_connected():
             return
         try:
-            wanted = self.config["mqtt"]["trigger_topic"] if self.trigger_mode in ("mqtt", "both") else None
-            current = self._trigger_subscription
-            if wanted == current:
-                return
-            self._trigger_subscription = wanted
-            if current:
-                client.unsubscribe(current)
-                logger.info(f"Unsubscribed from {current}")
-            if wanted:
-                client.subscribe(wanted, qos=2)
-                logger.info(f"Subscribed to {wanted}")
+            wanted = wanted_subscriptions(
+                self.config["mqtt"], self.trigger_mode, self._confirmation_manager.get_config()
+            )
+            with self._subscription_lock:
+                current, self._subscriptions = self._subscriptions, wanted
+                for topic in current.keys() - wanted.keys():
+                    client.unsubscribe(topic)
+                    logger.info(f"Unsubscribed from {topic}")
+                for topic in wanted.keys() - current.keys():
+                    client.subscribe(topic, qos=wanted[topic])
+                    logger.info(f"Subscribed to {topic}")
         except Exception as e:
-            logger.error(f"Could not change the subscription to the trigger topic: {e}")
+            logger.error(f"Could not change the MQTT subscriptions: {e!r}")
+
+    def on_connect_fail(self, client, userdata):
+        """No connection to the broker. Paho calls this while it handles the error and then tries again by itself."""
+        logger.warning(f"MQTT broker not reachable ({sys.exc_info()[1]}). Trying again")
 
     def on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties):
-        """MQTT disconnect callback (paho v2 API)."""
+        """MQTT disconnect callback (paho v2 API). Paho reconnects by itself."""
         if reason_code == 0:
             logger.info("Disconnected from MQTT broker (clean)")
-            return
-
-        logger.warning(f"Disconnected from MQTT broker: {reason_code}")
-
-        # Guard: only one reconnect loop at a time
-        if self._reconnecting:
-            logger.debug("Reconnect loop already active — skipping")
-            return
-
-        self._reconnecting = True
-        thread = threading.Thread(target=self._reconnect_loop, daemon=True)
-        thread.start()
-
-    def _reconnect_loop(self):
-        """Reconnect to broker with exponential backoff (5s -> 120s cap)."""
-        delay = 5
-        client = self.mqtt_client
-        try:
-            while True:
-                time.sleep(delay)
-                # paho reconnects by itself as well. A second reconnect() would drop the new connection, and the
-                # broker would then send the Will.
-                if self.mqtt_client is not client or client.is_connected() is True:
-                    return
-                try:
-                    client.reconnect()
-                    logger.info("Reconnected to MQTT broker")
-                    return
-                except (OSError, ConnectionRefusedError) as exc:
-                    logger.warning(f"MQTT reconnect failed ({exc}), retrying in {delay}s")
-                    delay = min(delay * 2, 120)
-        finally:
-            self._reconnecting = False
+        else:
+            logger.warning(f"Disconnected from MQTT broker: {reason_code}")
 
     def on_message(self, client, userdata, msg):
         """MQTT message callback."""
@@ -655,8 +652,8 @@ class MqttPublisher:
 
         logger.info(f"MQTT message: {topic} = {payload}")
 
-        if topic == mqtt_config["trigger_topic"]:
-            if payload == mqtt_config["trigger_payload"]:
+        if topic == mqtt_config.get("trigger_topic"):
+            if payload == mqtt_config.get("trigger_payload"):
                 logger.info("Trigger received - starting processing")
                 # Start processing in background from MQTT thread
                 if self.loop:
@@ -664,7 +661,7 @@ class MqttPublisher:
                 else:
                     logger.error("Event loop not available - cannot process reading")
 
-        elif topic == mqtt_config["reset_topic"]:
+        elif topic == mqtt_config.get("reset_topic"):
             # On the event loop, where the reset waits for a running reading
             if self.loop:
                 asyncio.run_coroutine_threadsafe(self._on_reset(), self.loop)
@@ -692,16 +689,14 @@ class MqttPublisher:
         elif topic == "homeassistant/status":
             if payload == "online":
                 logger.info("Home Assistant came online - republishing discovery")
-                self.publish_discovery()
-                self._publish_current_health()
+                self._on_event_loop(self._publish_everything)
 
     # ── Client lifecycle ────────────────────────────────────────────────────
 
     def start(self) -> None:
-        """Initialize and start MQTT client.
+        """Initialize and start the MQTT client. Does not wait for the broker.
 
-        Connects to the MQTT broker. If the broker is unreachable the app
-        continues without MQTT — paho's background loop will keep retrying.
+        Paho's thread makes the first connection and all later ones, one attempt at a time.
         """
         # Capture the event loop for MQTT callbacks
         try:
@@ -710,45 +705,74 @@ class MqttPublisher:
         except RuntimeError:
             logger.warning("No running event loop - MQTT triggers may not work")
 
-        mqtt_config = self.config["mqtt"]
+        mqtt_config = self.config.get("mqtt") or {}
 
+        # Exists without a usable broker too: a reload replaces it once a broker is saved
         self.mqtt_client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-            client_id=mqtt_config["client_id"],
+            client_id=str(mqtt_config.get("client_id") or ""),
         )
+        if not has_broker(mqtt_config):
+            logger.warning("No MQTT broker is configured. MQTT starts when one is saved")
+            return
 
         # MQTT authentication: env vars override config
         username = os.environ.get("MQTT_USERNAME") or mqtt_config.get("username")
         password = os.environ.get("MQTT_PASSWORD") or mqtt_config.get("password")
         if username:
-            self.mqtt_client.username_pw_set(username, password)
+            try:
+                # An unquoted number in config.yaml is not a string
+                self.mqtt_client.username_pw_set(str(username), None if password is None else str(password))
+            except ValueError:  # not logged: its text can quote the login
+                logger.error("The MQTT username or password contains invalid characters. No MQTT until it is changed")
+                return
             logger.info("MQTT authentication configured")
 
-        # Must be set before connect(). The broker sends it when the connection ends without a disconnect.
+        # Must be set before the connection. The broker sends it when the connection ends without a disconnect.
         self._availability_topic = None
         publish_topic = self.config.get("homeassistant", {}).get("publish_topic")
         if self._meter_state.ha_publish_enabled and publish_topic:
             self._availability_topic = f"{publish_topic}/availability"
             self.mqtt_client.will_set(self._availability_topic, UNAVAILABLE, qos=1, retain=True)
 
-        self.mqtt_client.on_connect = self.on_connect
-        self.mqtt_client.on_message = self.on_message
-        self.mqtt_client.on_disconnect = self.on_disconnect
+        self.mqtt_client.on_connect = self._guarded(self.on_connect)
+        self.mqtt_client.on_connect_fail = self._guarded(self.on_connect_fail)
+        self.mqtt_client.on_message = self._guarded(self.on_message)
+        self.mqtt_client.on_disconnect = self._guarded(self.on_disconnect)
+        self.mqtt_client.on_socket_open = self._close_if_stopped
+        self.mqtt_client.reconnect_delay_set(min_delay=RECONNECT_MIN_S, max_delay=RECONNECT_MAX_S)
 
-        logger.info(f"Connecting to MQTT broker {mqtt_config['broker']}:{mqtt_config['port']}")
+        broker, port = mqtt_config["broker"], mqtt_config.get("port", 1883)
+        logger.info(f"Connecting to MQTT broker {broker}:{port}")
         try:
-            self.mqtt_client.connect(mqtt_config["broker"], mqtt_config["port"], mqtt_config["keepalive"])
-        except (OSError, ConnectionRefusedError) as exc:
-            logger.warning(
-                f"MQTT broker not reachable ({exc}). " f"App continues without MQTT — will reconnect automatically."
-            )
-
-        # Configure paho's built-in reconnect backoff as belt-and-suspenders
-        self.mqtt_client.reconnect_delay_set(min_delay=5, max_delay=120)
-
-        # Start loop in background thread (handles reconnect automatically)
+            # Paho's thread would end without a message on these
+            str(broker).encode("idna")
+            if not 0 < port < 65536:
+                raise ValueError("Invalid port number.")
+            self.mqtt_client.connect_async(broker, port, mqtt_config.get("keepalive", 60))
+        except (TypeError, ValueError) as e:
+            logger.error(f"The address of the MQTT broker cannot be used ({e}). No MQTT until it is changed")
+            return
         self.mqtt_client.loop_start()
         logger.info("MQTT client started")
+
+    def _guarded(self, callback: Callable) -> Callable:
+        """An exception in a callback would end paho's thread, and with it the connection, for good."""
+
+        def run(client, *args):
+            if client is not self.mqtt_client:  # stopped or replaced
+                return
+            try:
+                callback(client, *args)
+            except Exception as e:
+                logger.error(f"MQTT callback {callback.__name__} failed: {e!r}")
+
+        return run
+
+    def _close_if_stopped(self, client, userdata, sock) -> None:
+        """A connection attempt can outlast stop(). Its client id may be in use again, so it must not log in."""
+        if client is not self.mqtt_client:
+            sock.close()
 
     def stop(self) -> None:
         """Mark the entities unavailable and stop the MQTT client.
@@ -765,7 +789,17 @@ class MqttPublisher:
                 client.publish(topic, UNAVAILABLE, qos=1, retain=True).wait_for_publish(STOP_TIMEOUT_S)
             except (RuntimeError, ValueError) as e:
                 logger.warning(f"Could not mark the entities unavailable: {e}")
+        self.mqtt_client = None  # from here on the old client opens no connection, see _close_if_stopped
         client.disconnect()
-        client.loop_stop()
-        self.mqtt_client = None
+        # loop_stop() waits for a running name lookup or connection attempt
+        stopper = threading.Thread(target=self._stop_thread, args=(client,), daemon=True)
+        stopper.start()
+        stopper.join(STOP_TIMEOUT_S)
         logger.info("MQTT client stopped")
+
+    @staticmethod
+    def _stop_thread(client) -> None:
+        try:
+            client.loop_stop()
+        except AttributeError:  # paho 2.1: its thread ended between the check and the join
+            pass
