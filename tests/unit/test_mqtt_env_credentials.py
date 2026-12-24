@@ -153,6 +153,18 @@ class TestDetours:
         text = "images: {digits: [], arrows: []}\n" + mqtt + "inference: {}\n"
         assert save("editor", config(), text=text).status_code == 400
 
+    @pytest.mark.parametrize("env", [None, "from-the-environment"])
+    def test_removed_section_gets_the_instruction(self, save, monkeypatch, env):
+        """Without the mqtt section the config is invalid anyway, but the user has to learn what to do instead."""
+        if env:
+            monkeypatch.setenv("MQTT_PASSWORD", env)
+        text = "images: {digits: [], arrows: []}\ninference: {}\n"
+        response = save("editor", config(), text=text)
+        assert response.status_code == 400
+        assert HINT in response.json()["message"]
+        response = save("editor", "images: {}\n", text=text)  # no saved broker
+        assert response.json()["message"] == "Invalid config: Missing required sections: mqtt"
+
     @pytest.mark.parametrize("password", [P, "typed"])
     def test_port_is_compared_as_the_service_reads_it(self, save, password):
         """03533 is 3533 for ruamel and 1883 for PyYAML."""

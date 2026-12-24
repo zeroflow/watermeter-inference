@@ -169,7 +169,11 @@ def validate_config(yaml_string: str) -> Dict[str, Any]:
         missing = [s for s in required_sections if s not in config]
 
         if missing:
-            return {"valid": False, "error": f"Missing required sections: {', '.join(missing)}"}
+            return {
+                "valid": False,
+                "error": f"Missing required sections: {', '.join(missing)}",
+                "missing": missing,
+            }
 
         return {"valid": True, "error": None}
 
@@ -430,6 +434,15 @@ def _check_mqtt(submitted: Any, stored: Any) -> None:
             f"The MQTT {field} can keep a saved ${{VAR}} reference, but a new or changed one is not accepted here. "
             f"Add it {host}"
         )
+
+
+def removed_broker_hint(stored: Any) -> Optional[str]:
+    """What to do instead of saving a config without the mqtt section, or None if no broker is saved."""
+    try:
+        _check_mqtt({}, stored)
+    except SecretError as e:
+        return str(e)
+    return None
 
 
 def broker_address(mqtt: Any) -> tuple:

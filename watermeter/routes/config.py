@@ -55,17 +55,6 @@ async def get_config():
 async def save_config(submission: ConfigSaveSubmission):
     """Save config with comment preservation."""
     try:
-        # Validate the YAML first
-        validation = config_utils.validate_config(submission.content)
-        if not validation["valid"]:
-            return JSONResponse(
-                {"success": False, "message": f"Invalid config: {validation['error']}"}, status_code=400
-            )
-
-        # Parse to verify it's valid YAML (ruamel.yaml preserves comments)
-        config = config_utils.load_config_string(submission.content)
-
-        # Put stored secrets back where the placeholder was left unchanged
         config_path = Path("config.yaml")
         try:
             stored = config_utils.load_config(config_path)
@@ -73,6 +62,20 @@ async def save_config(submission: ConfigSaveSubmission):
             stored = {}
         except (OSError, ValueError):
             stored = None  # damaged file: only a config that needs nothing from it can be saved
+
+        # Validate the YAML first
+        validation = config_utils.validate_config(submission.content)
+        if not validation["valid"]:
+            message = f"Invalid config: {validation['error']}"
+            hint = config_utils.removed_broker_hint(stored) if "mqtt" in validation.get("missing", []) else None
+            if hint:
+                message += f". {hint}"
+            return JSONResponse({"success": False, "message": message}, status_code=400)
+
+        # Parse to verify it's valid YAML (ruamel.yaml preserves comments)
+        config = config_utils.load_config_string(submission.content)
+
+        # Put stored secrets back where the placeholder was left unchanged
         try:
             config = config_utils.prepare_save(config, stored)
         except config_utils.SecretError as e:
