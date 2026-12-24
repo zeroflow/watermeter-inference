@@ -1,0 +1,35 @@
+schema: spec-driven
+
+context: |
+  Core value: the value Home Assistant shows is either correct and current, or visibly flagged as not.
+  Port 8001 / container watermeter-dashboard-prod is production: never stop, restart, rebuild or exec into it.
+  Verify on debug (:8002, debug.sh) or on a throwaway instance (:8003, debug_clean.sh). The debug instance may be
+  the one feeding a real Home Assistant: announce it before recreating it.
+  The repo is public: no real IPs, hostnames, credentials, home paths or personal data in any artifact or commit.
+  Existing installs upgrade by pulling an image. Config and /data must keep working without manual edits; anything
+  else is marked BREAKING and gets an upgrade note in the README.
+  Stay within FastAPI/Starlette, Jinja2, HTMX and vanilla JS. No auth-disable switch, ever.
+  .planning/ is a read-only archive of the former GSD workflow. Requirement ids such as HARD-01 refer to
+  .planning/REQUIREMENTS.md.
+  Planned order of changes: close-auth-phase, harden-behind-auth, show-reading-health, upgrade-openvino,
+  stabilize-service-runtime, review-production-readiness.
+
+rules:
+  proposal:
+    - List assumptions about existing behavior with evidence (file, command or test), or mark them "unverified"
+    - Name what is out of scope
+  design:
+    - New config fields name their default, their schema entry in config_utils.py and the behavior when absent
+  tasks:
+    - Each task group includes its own tests and docs
+    - The last group runs unit and regression tests, ruff, and a check on a running debug or throwaway instance
+
+operations:
+  apply:
+    guidance:
+      - Verify by running commands and showing output, not by reading code
+      - If the implementation deviates from the design, update the artifact first
+      - Browser and Home Assistant checks that only the maintainer can do stay unchecked until they confirm them
+  archive:
+    guidance:
+      - Archive only when every task is done and CI on main is green

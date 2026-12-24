@@ -5,44 +5,14 @@ Discrete arrow training labels are floored (training_manager: floor(value / step
 reading before the carry-aware cascade.
 """
 
-import importlib
-import importlib.util
 import io
 import json
-import sys
-from pathlib import Path
-from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 from PIL import Image
 
-
-def _real_cv2():
-    """The real cv2 (the unit conftest installs a mock in sys.modules)."""
-    mocked = sys.modules.pop("cv2", None)
-    try:
-        return importlib.import_module("cv2")
-    finally:
-        if mocked is not None:
-            sys.modules["cv2"] = mocked
-
-
-def _load_real_inference():
-    """Load the real watermeter.inference module (conftest mocks it).
-
-    Only OpenVINO is faked (no model compilation on the host); image decoding uses the real cv2.
-    """
-    path = Path(__file__).resolve().parents[2] / "watermeter" / "inference.py"
-    spec = importlib.util.spec_from_file_location("_inference_bin_width", str(path))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    mod.ov = MagicMock()
-    mod.cv2 = _real_cv2()
-    return mod
-
-
-inference = _load_real_inference()
+from watermeter import inference
 
 C10 = [f"{i}.0" for i in range(10)]
 C100 = [f"{i / 10:.1f}" for i in range(100)]

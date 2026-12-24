@@ -1,71 +1,10 @@
 """Unit tests for WatermeterService._archive_raw_image (best-effort archive helper).
-
-This file follows the same sys.modules dance as test_marker_alignment.py so we can
-import the real WatermeterService class instead of the conftest mock. The archive
-helper itself does not use cv2/openvino/paho — those are still mocked via
-sys.modules so the module-level imports succeed.
 """
 
-import sys
 from datetime import datetime, timedelta
-from types import ModuleType
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-# ---------------------------------------------------------------------------
-# Save conftest mocks that we will temporarily replace, so we can restore them
-# after importing the real watermeter_service.
-# ---------------------------------------------------------------------------
-_saved_ws_mocks = {}
-for _ws_name in ["watermeter_service", "watermeter.watermeter_service", "watermeter.image_pipeline"]:
-    if _ws_name in sys.modules:
-        _saved_ws_mocks[_ws_name] = sys.modules[_ws_name]
-
-# Mock heavy modules that watermeter_service imports at module level.
-_modules_to_mock = [
-    "paho",
-    "paho.mqtt",
-    "paho.mqtt.client",
-    "openvino",
-    "openvino.runtime",
-]
-for _mod in _modules_to_mock:
-    if _mod not in sys.modules or isinstance(sys.modules[_mod], MagicMock):
-        mock_mod = MagicMock()
-        mock_mod.__name__ = _mod
-        sys.modules[_mod] = mock_mod
-
-# Mock watermeter.inference (module-level init loads OpenVINO models)
-for _inf_name in ["inference", "watermeter.inference"]:
-    if _inf_name not in sys.modules or isinstance(sys.modules[_inf_name], MagicMock):
-        _inf_mock = MagicMock()
-        _inf_mock.__name__ = _inf_name
-        _inf_mock.get_inference_service = MagicMock(return_value=MagicMock())
-        sys.modules[_inf_name] = _inf_mock
-
-# cv2 may be mocked by conftest; that is fine for these tests because the
-# archive helper does not call cv2. But the watermeter_service module imports
-# cv2 at the top, so the mock must be present and look like a module.
-if "cv2" not in sys.modules:
-    cv2_mock = MagicMock(spec=ModuleType)
-    cv2_mock.__name__ = "cv2"
-    sys.modules["cv2"] = cv2_mock
-
-# Remove conftest's full mocks of watermeter_service / image_pipeline so we can
-# import the real ones.
-for _ws_name in ["watermeter_service", "watermeter.watermeter_service", "watermeter.image_pipeline"]:
-    if _ws_name in sys.modules:
-        del sys.modules[_ws_name]
-
-from watermeter.watermeter_service import WatermeterService  # noqa: E402, I001
-
-# Restore the conftest mocks so that other test files are not affected.
-import watermeter as _wm_pkg  # noqa: E402, I001
-
-for _ws_name, _ws_mock in _saved_ws_mocks.items():
-    sys.modules[_ws_name] = _ws_mock
-    _attr = _ws_name.split(".")[-1]
-    if hasattr(_wm_pkg, _attr):
-        setattr(_wm_pkg, _attr, _ws_mock)
+from watermeter.watermeter_service import WatermeterService
 
 
 def _make_service(config: dict):

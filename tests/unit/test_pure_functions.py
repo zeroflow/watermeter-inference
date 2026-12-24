@@ -5,7 +5,6 @@ Tests functions that don't require Docker or heavy deps:
 - training_manager._generate_arrow_classes / _round_to_arrow_class
 """
 
-
 import pytest
 
 from watermeter.app import safe_subpath

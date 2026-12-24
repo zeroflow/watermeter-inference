@@ -1,11 +1,12 @@
 """Calibration tab: nav gating, /calibration page, arrows-mode select on the ROI page."""
 
-import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 from fastapi.templating import Jinja2Templates
+
+from watermeter import watermeter_service
 
 TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "watermeter" / "templates"
 
@@ -17,9 +18,8 @@ def _service(mode):
 
 
 def _wire_service(svc):
-    for name in ("watermeter_service", "watermeter.watermeter_service"):
-        if name in sys.modules:
-            sys.modules[name].get_service = MagicMock(return_value=svc)
+    """Swap what the already patched get_service returns (undone with the conftest patch)."""
+    watermeter_service.get_service.return_value = svc
 
 
 @pytest.fixture
@@ -44,9 +44,7 @@ def test_arrows_mode_global_reads_service_config(test_client, mode, expected):
 def test_arrows_mode_global_survives_broken_service(test_client):
     from watermeter.routes.pages import current_arrows_mode
 
-    for name in ("watermeter_service", "watermeter.watermeter_service"):
-        if name in sys.modules:
-            sys.modules[name].get_service = MagicMock(side_effect=RuntimeError("no service"))
+    watermeter_service.get_service.side_effect = RuntimeError("no service")
     assert current_arrows_mode() == "model"
 
 

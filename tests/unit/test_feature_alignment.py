@@ -1,32 +1,16 @@
 """
 Unit tests for feature-based (AKAZE + homography) image alignment.
 
-Uses REAL cv2 on the meter snapshot fixture. The unit conftest mocks cv2 in
-sys.modules, so we temporarily swap in the real module while importing
-watermeter.feature_alignment, then restore the mock for other test files.
+Runs on the meter snapshot fixture.
 """
 
-import sys
 from pathlib import Path
-from unittest.mock import MagicMock
 
+import cv2
 import numpy as np
 import pytest
 
-_saved_cv2_mock = sys.modules.get("cv2")
-if isinstance(_saved_cv2_mock, MagicMock):
-    del sys.modules["cv2"]
-
-cv2 = pytest.importorskip("cv2")
-if not hasattr(cv2, "AKAZE_create"):
-    pytest.skip("real cv2 not available", allow_module_level=True)
-
-sys.modules["cv2"] = cv2
-sys.modules.pop("watermeter.feature_alignment", None)
-import watermeter.feature_alignment as fa  # noqa: E402
-
-if _saved_cv2_mock is not None:
-    sys.modules["cv2"] = _saved_cv2_mock
+import watermeter.feature_alignment as fa
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "meter_snapshot.jpg"
 

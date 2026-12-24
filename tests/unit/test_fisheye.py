@@ -1,31 +1,7 @@
-"""Tests for fisheye correction helper.
+"""Tests for fisheye correction helper."""
 
-Note: cv2 is mocked in unit test conftest. Tests that exercise cv2.undistort
-patch the module-level cv2 reference in roi.py with the real cv2 module.
-"""
-import sys
-
+import cv2
 import numpy as np
-
-
-def _real_cv2():
-    """Return the real cv2 module, bypassing the unit-test mock.
-
-    The conftest replaces cv2 in sys.modules with a MagicMock. We temporarily
-    remove it, import the real module, then put the mock back.
-    """
-    cv2_mod = sys.modules.get('cv2')
-    if cv2_mod is not None and hasattr(cv2_mod, 'undistort'):
-        return cv2_mod  # already the real cv2
-    # Temporarily remove the mock so the real cv2 can be imported
-    mock_cv2 = sys.modules.pop('cv2', None)
-    try:
-        import cv2 as real_cv2_module
-        return real_cv2_module
-    finally:
-        # Restore the mock so other unit tests are not affected
-        if mock_cv2 is not None:
-            sys.modules['cv2'] = mock_cv2
 
 
 def _make_circle_image(size=200):
@@ -53,8 +29,7 @@ def test_apply_fisheye_no_correction():
 def test_apply_fisheye_barrel_correction():
     """Positive k1 (barrel) should produce a different image via cv2.undistort."""
     import unittest.mock
-    real_cv2 = _real_cv2()
-    with unittest.mock.patch('watermeter.image_pipeline.cv2', real_cv2):
+    with unittest.mock.patch('watermeter.image_pipeline.cv2', cv2):
         from watermeter.image_pipeline import apply_fisheye_correction
         img = _make_circle_image(200)
         result = apply_fisheye_correction(img, 0.5)
@@ -66,8 +41,7 @@ def test_apply_fisheye_barrel_correction():
 def test_apply_fisheye_pincushion_correction():
     """Negative k1 (pincushion) should also produce a different image via cv2.undistort."""
     import unittest.mock
-    real_cv2 = _real_cv2()
-    with unittest.mock.patch('watermeter.image_pipeline.cv2', real_cv2):
+    with unittest.mock.patch('watermeter.image_pipeline.cv2', cv2):
         from watermeter.image_pipeline import apply_fisheye_correction
         img = _make_circle_image(200)
         result = apply_fisheye_correction(img, -0.5)

@@ -13,7 +13,7 @@ SEED = "seeded-password-123"
 
 @pytest.fixture
 def app_module():
-    """watermeter.app, importable because the unit conftest stubs the heavy modules."""
+    """watermeter.app, already imported by the unit conftest."""
     import watermeter.app as module
 
     return module

@@ -1,8 +1,6 @@
 """Tests for the calibration tab API: session control, preview, pivot override, arrows-mode switch."""
 
 import base64
-import importlib
-import sys
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -20,20 +18,10 @@ _CV2_MODULES = (
 
 @pytest.fixture(scope="module")
 def cv2():
-    """Real cv2 for the preview route: reload keeps the module dicts the route's imported helpers refer to."""
-    mock_cv2 = sys.modules.pop("cv2", None)
+    """The real cv2 (imported once by the conftest)."""
     import cv2 as real
 
-    sys.modules["cv2"] = real
-    for name in _CV2_MODULES:
-        if name in sys.modules:
-            importlib.reload(sys.modules[name])
-    yield real
-    if mock_cv2 is not None:
-        sys.modules["cv2"] = mock_cv2
-    for name in _CV2_MODULES:
-        if name in sys.modules:
-            importlib.reload(sys.modules[name])
+    return real
 
 
 class FakeCalibrate:

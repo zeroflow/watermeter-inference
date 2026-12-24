@@ -1,0 +1,49 @@
+# Design
+
+## Context
+
+See proposal.md for motivation. Readings are serialized by an `asyncio.Lock`. The reading runs on the event loop and hands image work to threads; a thread that has started cannot be cancelled. `config.yaml` is loaded with PyYAML for the service and with ruamel for edits.
+
+## Goals / Non-Goals
+
+**Goals:** fix each weakness where it occurs, with a test that fails before the fix.
+
+**Non-Goals:** restructuring the service.
+
+## Decisions
+
+### D1: Reset and manual value take the processing lock
+Both become coroutines that acquire the lock. HTTP callers wait, limited by D2. The MQTT reset is scheduled on the event loop. This replaces the current 409 for a manual value during a reading.
+
+### D2: Time limit on the fetch phase
+`asyncio.timeout` or its Python 3.10 equivalent wraps the whole fetch. Inference and image work are local and bounded, and cancelling their threads is not possible. New key `images.max_fetch_seconds`: default 120, with a schema entry; absent means default. With separate images the limit covers all of them.
+
+### D3: Merge triggers with a pending flag
+A trigger during a reading sets "one more". The running reading starts it when done. Cyclic ticks during a reading are dropped, because the next tick follows anyway.
+
+### D4: Rate history in `state.json`
+Stored as a list of value and time beside the existing keys, so older versions ignore it. On load, entries in the future or above the stored previous value are dropped. Reset clears it. Only `StateStore` writes the file.
+
+### D5: Leave reconnecting to paho
+Remove the own loop. `connect_async` plus `loop_start` retries the first connection and later ones, with the existing backoff of 5 to 120 seconds. This also removes the blocking connect at start.
+
+### D6: One write path for the configuration
+`save_config` writes a temporary file in the same directory, syncs it and replaces the target. A symbolic link is resolved first, so the link stays. If the file itself is a bind mount and cannot be replaced, it writes in place after keeping a backup copy. A process-wide lock covers load, change and save; all routes use `update_config`.
+
+The YAML editor receives a hash of the file and sends it back, which detects stale content.
+
+### D7: One function to load the runtime configuration
+`load_runtime_config(path)` loads and resolves references. The service, all reload paths and the one-shot mode use it. Edits continue to work on the unresolved file, so references are kept.
+
+### D8: Limits
+Request bodies: 10 MB for JSON, unchanged for the training ZIP upload, enforced while reading. Previews and scan results: 30 minutes and at most 4 entries.
+
+## Risks / Trade-offs
+
+- [A manual value waits up to the fetch limit] → The UI shows that it is waiting for the running reading.
+- [A literal `${...}` in an existing value is now resolved] → Unset names stay unchanged, as today in the connection test; a warning names them.
+- [A restored history hides a meter replacement] → Reset clears it, as today.
+
+## Migration Plan
+
+No manual steps. Rollback: older versions ignore the new keys in `state.json` and `config.yaml`.

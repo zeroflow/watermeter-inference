@@ -1,59 +1,48 @@
-"""Unit test conftest - mocks heavy dependencies so app.py can be imported without Docker."""
+"""Unit test fixtures. Real modules are imported once; their outside effects are stubbed per test.
+
+Never edit sys.modules for cv2, openvino, paho or watermeter modules in a test file: cv2 cannot be
+initialised twice in one process, and a swapped module leaks into every test that runs later.
+"""
 
 import sys
-from types import ModuleType
 from unittest.mock import MagicMock
 
+import cv2  # noqa: F401 - imported once, before anything else can import it partially
+import openvino
+import paho.mqtt.client
 import pytest
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-# ---- Mock heavy modules BEFORE importing app ----
-# These are not available on the host (only in Docker), or have module-level
-# side effects (inference.py reads config.yaml at import time).
-
-_MOCK_MODULES = [
-    'cv2',
-    'paho',
-    'paho.mqtt',
-    'paho.mqtt.client',
-    'openvino',
-    'openvino.runtime',
-]
+import watermeter.app as app_module
+import watermeter.routes.auth as auth_routes
+import watermeter.routes.pages as pages_module
+from watermeter import auth, inference, watermeter_service
+from watermeter.ratelimit import FailureLimiter
 
 
-def _install_mock_modules():
-    """Install mock modules into sys.modules so imports don't fail."""
-    for mod_name in _MOCK_MODULES:
-        if mod_name not in sys.modules:
-            mock_mod = MagicMock(spec=ModuleType)
-            mock_mod.__name__ = mod_name
-            sys.modules[mod_name] = mock_mod
+@pytest.fixture(autouse=True)
+def isolate_outside_world(monkeypatch):
+    """No MQTT connection, no OpenVINO device and no real service singletons in unit tests.
 
-    # Note: numpy is NOT mocked - it's available in the venv and torch/timm need it at import time
+    monkeypatch undoes all of it after each test, so the result never depends on the test order.
+    """
+    monkeypatch.setattr(paho.mqtt.client, 'Client', MagicMock(name='mqtt.Client'))
+    monkeypatch.setattr(openvino, 'Core', MagicMock(name='openvino.Core'))
 
+    # get_inference_service and get_service are bound by name in several modules: replace every binding.
+    replacements = {
+        inference.get_inference_service: MagicMock(name='get_inference_service'),
+        watermeter_service.get_service: MagicMock(name='get_service'),
+    }
+    for name, module in list(sys.modules.items()):
+        if name.startswith('watermeter.'):
+            for original, stub in replacements.items():
+                if getattr(module, original.__name__, None) is original:
+                    monkeypatch.setattr(module, original.__name__, stub)
 
-_install_mock_modules()
-
-# Mock inference module (has module-level init that reads config.yaml + loads OpenVINO models)
-for _inf_name in ['inference', 'watermeter.inference']:
-    if _inf_name not in sys.modules:
-        _inference_mock = MagicMock(spec=ModuleType)
-        _inference_mock.__name__ = _inf_name
-        _inference_mock.get_inference_service = MagicMock(return_value=MagicMock())
-        sys.modules[_inf_name] = _inference_mock
-
-# Mock watermeter_service module (imports inference, cv2, paho.mqtt, etc.)
-for _ws_name in ['watermeter_service', 'watermeter.watermeter_service']:
-    if _ws_name not in sys.modules:
-        _ws_mock = MagicMock(spec=ModuleType)
-        _ws_mock.__name__ = _ws_name
-        _ws_mock.get_service = MagicMock()
-        sys.modules[_ws_name] = _ws_mock
-
-# auth and ratelimit are stdlib-only leaves, so they are safe to import before the app.
-from watermeter import auth  # noqa: E402
-from watermeter.ratelimit import FailureLimiter  # noqa: E402
+    # Mounts and routes a test adds to the shared app are removed again.
+    monkeypatch.setattr(app_module.app.router, 'routes', list(app_module.app.router.routes))
 
 
 @pytest.fixture
@@ -128,18 +117,7 @@ def _make_client(mock_service, tmp_path, monkeypatch):
     )
     (tmp_path / "config.yaml").write_text(config_yaml)
 
-    # Wire the mock service into the watermeter_service mock module
-    for _ws_name in ['watermeter_service', 'watermeter.watermeter_service']:
-        if _ws_name in sys.modules:
-            sys.modules[_ws_name].get_service = MagicMock(return_value=mock_service)
-    for _inf_name in ['inference', 'watermeter.inference']:
-        if _inf_name in sys.modules:
-            sys.modules[_inf_name].get_inference_service = MagicMock(return_value=MagicMock())
-
-    # Import app after mocking (deferred to avoid import errors at collection time)
-    import watermeter.app as app_module
-    import watermeter.routes.auth as auth_routes
-    import watermeter.routes.pages as pages_module
+    watermeter_service.get_service.return_value = mock_service
 
     # A fresh throttle per test so failed logins in one test never lock out the next.
     monkeypatch.setattr(auth_routes, 'limiter', FailureLimiter())

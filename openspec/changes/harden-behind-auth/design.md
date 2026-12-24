@@ -1,0 +1,55 @@
+# Design
+
+## Context
+
+See proposal.md for motivation. Config is stored in one YAML file edited through three paths: the YAML editor, the MQTT form and the ROI wizard. Images are fetched in four places: twice in `image_pipeline.py` and twice in `routes/roi.py`. Background is in `.planning/research/` (`PITFALLS.md`, `ARCHITECTURE.md`).
+
+## Goals / Non-Goals
+
+**Goals:** one place for each protection, so a new route cannot forget it. No new runtime dependency.
+
+**Non-Goals:** encrypting `config.yaml`; hiding secrets from someone with host access.
+
+## Decisions
+
+### D1: Redaction and restore live in `config_utils.py`
+One list of secret paths (`mqtt.password`, credentials in `images.src`) and one placeholder constant. `redact(config)` runs before anything leaves the server; `restore(submitted, stored)` runs before anything is saved and raises if a placeholder has no stored counterpart. All three edit paths use both.
+
+- YAML editor: load, redact, dump with ruamel. Saving already goes through the same round trip, so formatting is unaffected.
+- MQTT form: an absent or placeholder password means keep, an explicit clear flag removes it, anything else replaces it.
+- Camera URL: user info and query values named like a credential (`password`, `pwd`, `token`, `key`, `auth`) are masked. The mask is restored only if scheme, host and port are unchanged.
+
+Alternative: move secrets to a separate file. Cleaner, but it changes the config layout of existing installs; it stays in the backlog as SEC-03.
+
+### D2: Log redaction at the source and for httpx
+Code that logs the camera URL uses a masking helper. The `httpx` logger is raised to WARNING, because it logs full request URLs at INFO. Task 1.4 confirms this with a test on captured output.
+
+### D3: One guarded fetch function
+`url_guard.py` offers `check_url` (syntax, scheme, resolve, classify every address) and `fetch` (check, then request with redirects off). All four places use `fetch`. A policy refusal raises its own error type; a DNS or connection failure keeps the existing error path. IPv6-mapped addresses are unwrapped before classification, and the host is parsed by the same library that sends the request.
+
+Check-then-fetch leaves a DNS rebinding gap. Accepted: only the logged-in admin can set the URL. It is recorded in `docs/decisions.md`.
+
+### D4: Policy refusals are permanent errors
+A refused URL sets a dedicated error in the service state and is logged once, not on every cycle. The dashboard shows it with a link. `show-reading-health` later uses it as a problem reason.
+
+### D5: Job guard as a small helper
+A helper combines "already running" (409) and a cool-down (429, `Retry-After`) per action name. Cool-downs: manual trigger 5 s, others 10 s. They are constants, not config. The mislabel scan moves to a worker thread.
+
+### D6: Headers in a pure ASGI middleware outside the auth gate
+Placed outermost, so 401, 403 and 503 responses carry the headers too. The CSP allows inline scripts and styles, because eight templates use inline handlers; it still blocks foreign scripts, objects, base tags and framing.
+
+New config field `security.frame_ancestors`: list of origins, default empty, meaning only the app itself. Schema entry in `CONFIG_SCHEMA`; absent section means default.
+
+### D7: Vendor htmx at the version in use
+Copy 1.9.10 into `static/` with its license and a checksum in the README of that folder. The Phase 1 browser checks were made with this version. An upgrade is a separate step.
+
+## Risks / Trade-offs
+
+- [The placeholder ends up in the file] → `restore` refuses it; a regression test covers every edit path.
+- [A user keeps a password in a YAML comment] → Not detected; the README says so.
+- [The guard blocks a working camera] → Private ranges are allowed, the error names the reason, and the README upgrade note lists the refused ranges.
+- [The CSP breaks the config editor] → Browser check with and without the CDN before release.
+
+## Migration Plan
+
+No data migration. Rollback is the previous image; `security.frame_ancestors` is ignored by older versions.

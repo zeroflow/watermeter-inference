@@ -2,42 +2,18 @@
 
 Tests config validation, schema, trigger mode defaults, cyclic loop behavior,
 and conditional MQTT subscription.
-
-Note: watermeter.watermeter_service is mocked at module level in the unit test
-conftest (it imports cv2, paho, openvino which aren't available on host).
-We use importlib to load the real source file for method-level tests.
 """
 
 import asyncio
-import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from watermeter import mqtt_publisher
 from watermeter.config_utils import get_config_schema, load_config_string, validate_config
-
-# ---------------------------------------------------------------------------
-# Load the REAL WatermeterService class (bypassing the conftest mock).
-# The heavy deps (cv2, paho, openvino) are already mocked in conftest,
-# so the real module can be imported once we remove the module-level mock.
-# ---------------------------------------------------------------------------
-_ws_mock_backup = {}
-for _name in ['watermeter_service', 'watermeter.watermeter_service']:
-    if _name in sys.modules:
-        _ws_mock_backup[_name] = sys.modules.pop(_name)
-
-from watermeter.mqtt_publisher import MqttPublisher  # noqa: E402
-from watermeter.scheduling import SchedulingManager  # noqa: E402
-from watermeter.watermeter_service import WatermeterService  # noqa: E402
-
-# Keep a reference to the real module (for patching module-level names like `mqtt`)
-_real_ws_module = sys.modules['watermeter.watermeter_service']
-_real_mqtt_publisher_module = sys.modules['watermeter.mqtt_publisher']
-
-# Restore the mocks so other test files still work
-for _name, _mock in _ws_mock_backup.items():
-    sys.modules[_name] = _mock
-
+from watermeter.mqtt_publisher import MqttPublisher
+from watermeter.scheduling import SchedulingManager
+from watermeter.watermeter_service import WatermeterService
 
 # ===== Config Schema Tests =====
 
@@ -327,7 +303,7 @@ class TestMqttV2Api:
         mock_mqtt.CallbackAPIVersion = CallbackAPIVersion
         mock_instance = MagicMock()
         mock_mqtt.Client.return_value = mock_instance
-        with patch.object(_real_mqtt_publisher_module, "mqtt", mock_mqtt):
+        with patch.object(mqtt_publisher, "mqtt", mock_mqtt):
             MqttPublisher.start(publisher)
 
             mock_mqtt.Client.assert_called_once_with(
@@ -353,7 +329,7 @@ class TestMqttV2Api:
         mock_mqtt = MagicMock()
         mock_instance = MagicMock()
         mock_mqtt.Client.return_value = mock_instance
-        with patch.object(_real_mqtt_publisher_module, "mqtt", mock_mqtt):
+        with patch.object(mqtt_publisher, "mqtt", mock_mqtt):
             MqttPublisher.start(publisher)
 
             mock_instance.username_pw_set.assert_called_once_with("myuser", "mypass")
@@ -376,7 +352,7 @@ class TestMqttV2Api:
         mock_mqtt = MagicMock()
         mock_instance = MagicMock()
         mock_mqtt.Client.return_value = mock_instance
-        with patch.object(_real_mqtt_publisher_module, "mqtt", mock_mqtt), \
+        with patch.object(mqtt_publisher, "mqtt", mock_mqtt), \
              patch.dict("os.environ", {"MQTT_USERNAME": "env_user", "MQTT_PASSWORD": "env_pass"}):
             MqttPublisher.start(publisher)
 
@@ -398,7 +374,7 @@ class TestMqttV2Api:
         mock_mqtt = MagicMock()
         mock_instance = MagicMock()
         mock_mqtt.Client.return_value = mock_instance
-        with patch.object(_real_mqtt_publisher_module, "mqtt", mock_mqtt):
+        with patch.object(mqtt_publisher, "mqtt", mock_mqtt):
             MqttPublisher.start(publisher)
 
             mock_instance.username_pw_set.assert_not_called()

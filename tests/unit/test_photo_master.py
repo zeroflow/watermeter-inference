@@ -1,17 +1,6 @@
-import importlib
-import sys
 
 import numpy as np
 from PIL import Image
-
-# The unit conftest mocks cv2 as a MagicMock. photo_master needs real cv2,
-# which is available in the venv. Restore the real module before importing.
-if 'cv2' in sys.modules and not hasattr(sys.modules['cv2'], 'cvtColor'):
-    del sys.modules['cv2']
-    import cv2  # noqa: F401 — re-import the real cv2
-# Also reload photo_master in case it already imported the mocked cv2
-if 'watermeter.photo_master' in sys.modules:
-    importlib.reload(sys.modules['watermeter.photo_master'])
 
 
 def _make_fake_arrow():

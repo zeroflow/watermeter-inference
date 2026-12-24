@@ -1,47 +1,11 @@
 """
 Unit tests for TransformPipeline in synthetic_generator.
-
-These tests need the REAL cv2 (not the mocked one from conftest.py).
-We follow the same unmocking strategy as test_marker_alignment.py.
 """
 
-import sys
-from unittest.mock import MagicMock
-
 import numpy as np
-import pytest
 from PIL import Image, ImageDraw
 
-# ---------------------------------------------------------------------------
-# The unit conftest.py mocks cv2 in sys.modules BEFORE this file loads.
-# We must replace the mock with the real cv2 so TransformPipeline works.
-# ---------------------------------------------------------------------------
-
-_saved_cv2_mock = sys.modules.get('cv2')
-
-# Remove mock cv2 so we can import the real one
-if 'cv2' in sys.modules and isinstance(sys.modules['cv2'], MagicMock):
-    del sys.modules['cv2']
-
-# Import the real cv2 -- skip if not installed
-cv2 = pytest.importorskip('cv2')
-
-if not hasattr(cv2, 'warpAffine'):
-    pytest.skip("cv2 module is mocked, cannot run transform tests", allow_module_level=True)
-
-sys.modules['cv2'] = cv2
-
-# Remove any cached synthetic_generator that was imported with the mock cv2
-for _mod_name in list(sys.modules.keys()):
-    if 'synthetic_generator' in _mod_name:
-        del sys.modules[_mod_name]
-
-# Now import TransformPipeline -- it will see the real cv2
 from watermeter.synthetic_generator import TransformPipeline
-
-# Restore the conftest mock so other test files are not affected
-if _saved_cv2_mock is not None:
-    sys.modules['cv2'] = _saved_cv2_mock
 
 
 def _white_image(w=50, h=50):

@@ -1,18 +1,8 @@
 """Tests for WatermeterService.reload_config() method."""
-import sys
 from copy import deepcopy
 from unittest.mock import MagicMock
 
-# Load the real WatermeterService class (bypassing conftest mocks)
-_ws_mock_backup = {}
-for _name in ["watermeter_service", "watermeter.watermeter_service"]:
-    if _name in sys.modules:
-        _ws_mock_backup[_name] = sys.modules.pop(_name)
-
-from watermeter.watermeter_service import WatermeterService  # noqa: E402
-
-for _name, _mock in _ws_mock_backup.items():
-    sys.modules[_name] = _mock
+from watermeter.watermeter_service import WatermeterService
 
 
 def _make_config(**overrides):

@@ -2,40 +2,20 @@
 
 Tests the _check_sustained_consumption() method, MQTT payload leak_warning flag,
 current_state integration, and reset behavior.
-
-Note: watermeter.watermeter_service is mocked at module level in the unit test
-conftest (it imports cv2, paho, openvino which aren't available on host).
-We temporarily remove the mock to import the real WatermeterService class.
 """
 
 import json
-import sys
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
 
-# ---------------------------------------------------------------------------
-# Load the REAL WatermeterService class (bypassing the conftest mock).
-# The heavy deps (cv2, paho, openvino) are already mocked in conftest,
-# so the real module can be imported once we remove the module-level mock.
-# ---------------------------------------------------------------------------
-_ws_mock_backup = {}
-for _name in ["watermeter_service", "watermeter.watermeter_service"]:
-    if _name in sys.modules:
-        _ws_mock_backup[_name] = sys.modules.pop(_name)
-
-from watermeter.confirmation import ConfirmationManager  # noqa: E402
-from watermeter.leak_detector import LeakDetector  # noqa: E402
-from watermeter.meter_state import MeterState  # noqa: E402
-from watermeter.mqtt_publisher import MqttPublisher  # noqa: E402
-from watermeter.rate_tracker import RateTracker  # noqa: E402
-from watermeter.watermeter_service import WatermeterService  # noqa: E402
-
-# Restore the mocks so other test files still work
-for _name, _mock in _ws_mock_backup.items():
-    sys.modules[_name] = _mock
-
+from watermeter.confirmation import ConfirmationManager
+from watermeter.leak_detector import LeakDetector
+from watermeter.meter_state import MeterState
+from watermeter.mqtt_publisher import MqttPublisher
+from watermeter.rate_tracker import RateTracker
+from watermeter.watermeter_service import WatermeterService
 
 # ---------------------------------------------------------------------------
 # Fixtures

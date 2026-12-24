@@ -1,43 +1,9 @@
 """Tests for OpenCV-based arrow detection."""
 
-import importlib
-import sys
-
 import numpy as np
-import pytest
 
-
-@pytest.fixture(autouse=True, scope="module")
-def real_cv2():
-    """Replace the mocked cv2 with the real cv2 for opencv_arrows tests.
-
-    The unit conftest mocks cv2 to avoid import errors in other modules.
-    These tests require the actual cv2 (installed in .venv).
-    """
-    # Save the mock
-    mock_cv2 = sys.modules.get("cv2")
-
-    # Install the real cv2
-    if mock_cv2 is not None:
-        del sys.modules["cv2"]
-    import cv2 as real
-    sys.modules["cv2"] = real
-
-    # Reload the module under test so it uses the real cv2
-    if "watermeter.opencv_arrows" in sys.modules:
-        importlib.reload(sys.modules["watermeter.opencv_arrows"])
-
-    yield
-
-    # Restore the mock after module tests complete
-    if mock_cv2 is not None:
-        sys.modules["cv2"] = mock_cv2
-    elif "cv2" in sys.modules:
-        del sys.modules["cv2"]
-
-    # Reload again so other tests get the mock back
-    if "watermeter.opencv_arrows" in sys.modules:
-        importlib.reload(sys.modules["watermeter.opencv_arrows"])
+from watermeter.inference import _create_arrows_backend
+from watermeter.opencv_arrows import OpenCVArrowDetector
 
 
 class TestDetectRedMask:
@@ -312,70 +278,8 @@ class TestOpenCVArrowsConfig:
 # TestInferenceServiceOpenCVMode
 # ---------------------------------------------------------------------------
 
-def _load_inference_create_arrows_backend():
-    """Load _create_arrows_backend from inference.py in isolation.
-
-    Uses the same importlib trick as test_arrow_regression.py to bypass
-    the module-level OpenVINO side-effects.
-    """
-    import importlib.util
-    import io
-    from pathlib import Path
-    from unittest.mock import patch
-
-    import yaml
-
-    inference_path = (
-        Path(__file__).resolve().parents[2] / "watermeter" / "inference.py"
-    )
-    if not inference_path.exists():
-        return None
-
-    spec = importlib.util.spec_from_file_location(
-        "_inference_isolated_opencv",
-        str(inference_path),
-    )
-    mod = importlib.util.module_from_spec(spec)
-
-    minimal_config = yaml.dump({
-        "inference": {
-            "digits_model": "/fake/model.xml",
-            "digits_classes": ["0"],
-            "digits_resolution": 128,
-            "arrows_model": "/fake/model.xml",
-            "arrows_classes": ["0.0"],
-            "arrows_resolution": 128,
-            "device": "CPU",
-        }
-    })
-
-    import builtins
-    _real_open = builtins.open
-
-    def _patched_open(filepath, *args, **kwargs):
-        if isinstance(filepath, str) and filepath == "config.yaml":
-            return io.StringIO(minimal_config)
-        return _real_open(filepath, *args, **kwargs)
-
-    with patch("builtins.open", side_effect=_patched_open):
-        try:
-            spec.loader.exec_module(mod)
-        except Exception:
-            pass
-
-    return getattr(mod, "_create_arrows_backend", None)
-
-
-_create_arrows_backend = _load_inference_create_arrows_backend()
-
-
 class TestInferenceServiceOpenCVMode:
     """Test _create_arrows_backend factory function."""
-
-    @pytest.fixture(autouse=True)
-    def _check_available(self):
-        if _create_arrows_backend is None:
-            pytest.skip("_create_arrows_backend not available from inference.py")
 
     def test_opencv_mode_returns_detector(self):
         config = {
@@ -389,8 +293,7 @@ class TestInferenceServiceOpenCVMode:
             }
         }
         backend = _create_arrows_backend(config)
-        # The isolated module load creates a distinct class object, so check by name
-        assert type(backend).__name__ == "OpenCVArrowDetector"
+        assert isinstance(backend, OpenCVArrowDetector)
         assert backend.hue_ranges == [[0, 15], [165, 180]]
 
     def test_model_mode_returns_none(self):
@@ -406,7 +309,6 @@ class TestInferenceServiceOpenCVMode:
     def test_opencv_mode_uses_defaults(self):
         config = {"inference": {"arrows_mode": "opencv"}}
         backend = _create_arrows_backend(config)
-        # The isolated module load creates a distinct class object, so check by name
-        assert type(backend).__name__ == "OpenCVArrowDetector"
+        assert isinstance(backend, OpenCVArrowDetector)
         assert backend.saturation_min == 50
         assert backend.value_min == 50

@@ -1,48 +1,11 @@
 """
 Unit tests for SyntheticGenerator orchestrator.
-
-These tests need the REAL cv2 (not the mocked one from conftest.py).
-We follow the same unmocking strategy as test_synthetic_transforms.py.
 """
 
-import sys
-from unittest.mock import MagicMock
-
 import numpy as np
-import pytest
 from PIL import Image
 
-# ---------------------------------------------------------------------------
-# The unit conftest.py mocks cv2 in sys.modules BEFORE this file loads.
-# We must replace the mock with the real cv2 so TransformPipeline works.
-# ---------------------------------------------------------------------------
-
-_saved_cv2_mock = sys.modules.get('cv2')
-
-# Remove mock cv2 so we can import the real one
-if 'cv2' in sys.modules and isinstance(sys.modules['cv2'], MagicMock):
-    del sys.modules['cv2']
-
-# Import the real cv2 -- skip if not installed
-cv2 = pytest.importorskip('cv2')
-
-if not hasattr(cv2, 'warpAffine'):
-    pytest.skip("cv2 module is mocked, cannot run generator tests", allow_module_level=True)
-
-sys.modules['cv2'] = cv2
-
-# Remove any cached modules that were imported with the mock cv2
-for _mod_name in list(sys.modules.keys()):
-    if _mod_name in ('watermeter.synthetic_generator', 'watermeter.photo_master'):
-        del sys.modules[_mod_name]
-
-# Now import SyntheticGenerator and photo_master -- they will see the real cv2
-import watermeter.photo_master  # noqa: F401 -- pre-import so it caches real cv2
 from watermeter.synthetic_generator import SyntheticGenerator
-
-# Restore the conftest mock so other test files are not affected
-if _saved_cv2_mock is not None:
-    sys.modules['cv2'] = _saved_cv2_mock
 
 
 class TestSyntheticGenerator:

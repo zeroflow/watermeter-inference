@@ -1,11 +1,6 @@
 """Tests for the calibrated arrow detector and its InferenceService wiring."""
 
-import importlib
-import importlib.util
 import logging
-import sys
-from pathlib import Path
-from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -19,20 +14,10 @@ _MODULES = ("watermeter.opencv_arrows", "watermeter.arrow_calibration", "waterme
 
 @pytest.fixture(scope="module")
 def cv2():
-    """Swap the conftest cv2 mock for the real cv2 while this module runs."""
-    mock_cv2 = sys.modules.pop("cv2", None)
+    """The real cv2 (imported once by the conftest)."""
     import cv2 as real
 
-    sys.modules["cv2"] = real
-    for name in _MODULES:
-        if name in sys.modules:
-            importlib.reload(sys.modules[name])
-    yield real
-    if mock_cv2 is not None:
-        sys.modules["cv2"] = mock_cv2
-    for name in _MODULES:
-        if name in sys.modules:
-            importlib.reload(sys.modules[name])
+    return real
 
 
 @pytest.fixture(scope="module")
@@ -213,21 +198,11 @@ def test_traversal_calibration_file_falls_back(mods, tmp_path, monkeypatch):
     assert ca.CalibratedArrowDetector.from_config(cfg).calibrated_ids == []
 
 
-def _load_real_inference(cv2):
-    """Real watermeter.inference (conftest mocks it); OpenVINO faked."""
-    path = Path(__file__).resolve().parents[2] / "watermeter" / "inference.py"
-    spec = importlib.util.spec_from_file_location("_inference_calibrated", str(path))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    mod.ov = MagicMock()
-    mod.cv2 = cv2
-    return mod
-
-
 def test_inference_service_passes_image_id(mods, cv2, tmp_path, monkeypatch):
     ac, ca, _ = mods
     monkeypatch.setattr(ca, "CALIBRATION_DIR", tmp_path)
-    inference = _load_real_inference(cv2)
+    from watermeter import inference
+
     path = tmp_path / "cal.json"
     ac.save_calibration(path, {"analog_2": _dial(ac)}, {})
     cfg = {

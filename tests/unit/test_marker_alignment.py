@@ -1,125 +1,17 @@
 """
 Unit tests for marker-based image alignment in WatermeterService.
 
-These tests use REAL cv2 and numpy to verify actual image-processing logic.
-Heavy dependencies (paho.mqtt, httpx, openvino, etc.) are mocked at module level
-so that watermeter.watermeter_service can be imported without Docker.
-
-IMPORTANT: This file manages its own sys.modules state and does NOT rely on the
-unit test conftest.py (which mocks watermeter_service entirely and also mocks cv2).
-We must undo the conftest cv2 mock and force-load the real cv2 before importing
-watermeter_service.
+Real cv2 and numpy verify the actual image-processing logic.
 """
 
-import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
+import cv2
 import numpy as np
-import pytest
 
-# ---------------------------------------------------------------------------
-# The unit conftest.py mocks cv2 in sys.modules (with spec=ModuleType) BEFORE
-# this file loads.  pytest.importorskip('cv2') would return that mock because
-# it just does `import cv2` which finds the mock in sys.modules.
-#
-# Strategy:
-#   1. Save the conftest mock cv2 so we can restore it later
-#   2. Force-load the real cv2
-#   3. Import watermeter_service with the real cv2
-#   4. Restore the conftest mock cv2 so other test files are not affected
-# ---------------------------------------------------------------------------
-
-# Save conftest mocks that we will temporarily replace
-_saved_cv2_mock = sys.modules.get("cv2")
-_saved_ws_mocks = {}
-for _ws_name in ["watermeter_service", "watermeter.watermeter_service", "watermeter.image_pipeline"]:
-    if _ws_name in sys.modules:
-        _saved_ws_mocks[_ws_name] = sys.modules[_ws_name]
-
-# Remove mock cv2 so we can import the real one
-if "cv2" in sys.modules and isinstance(sys.modules["cv2"], MagicMock):
-    del sys.modules["cv2"]
-
-# Now import the real cv2 -- skip the whole file if it is not installed
-cv2 = pytest.importorskip("cv2")
-
-# Verify we got the real thing
-if not hasattr(cv2, "cvtColor"):
-    pytest.skip("cv2 module is mocked, cannot run alignment tests", allow_module_level=True)
-
-# Ensure the real cv2 is in sys.modules for watermeter_service to pick up
-sys.modules["cv2"] = cv2
-
-# ---------------------------------------------------------------------------
-# Mock heavy modules that watermeter_service imports at module level.
-# We must do this BEFORE importing the module under test.
-# ---------------------------------------------------------------------------
-
-_modules_to_mock = [
-    "paho",
-    "paho.mqtt",
-    "paho.mqtt.client",
-    "openvino",
-    "openvino.runtime",
-]
-# Note: httpx is NOT mocked -- it is available in the venv and mocking it
-# would break huggingface_hub (used by timm) in later test files.
-
-for _mod in _modules_to_mock:
-    if _mod not in sys.modules or isinstance(sys.modules[_mod], MagicMock):
-        mock_mod = MagicMock()
-        mock_mod.__name__ = _mod
-        sys.modules[_mod] = mock_mod
-
-# Mock watermeter.inference (has module-level init that loads OpenVINO models)
-for _inf_name in ["inference", "watermeter.inference"]:
-    if _inf_name not in sys.modules or isinstance(sys.modules[_inf_name], MagicMock):
-        _inf_mock = MagicMock()
-        _inf_mock.__name__ = _inf_name
-        _inf_mock.get_inference_service = MagicMock(return_value=MagicMock())
-        sys.modules[_inf_name] = _inf_mock
-
-# Note: watermeter.persistence is NOT mocked -- it imports cleanly on the host
-# and other test files (test_persistence.py) need the real module.
-
-# Remove the conftest "full mock" of watermeter_service and image_pipeline
-# so we can import the real ones with the real cv2.
-for _ws_name in ["watermeter_service", "watermeter.watermeter_service", "watermeter.image_pipeline"]:
-    if _ws_name in sys.modules:
-        del sys.modules[_ws_name]
-
-# Now import the real module -- it will see the real cv2 and numpy, mocked everything else
 import watermeter.image_pipeline as _ip_mod
-
-# Keep a reference to the real module for patch.object targets
-from watermeter.watermeter_service import WatermeterService  # noqa: E402
-
-assert hasattr(_ip_mod.cv2, "cvtColor"), "image_pipeline.cv2 is still a mock -- alignment tests cannot run"
-
-# ---------------------------------------------------------------------------
-# Restore conftest mocks so that other test files (test_api_routes, etc.)
-# are not affected by our sys.modules changes.
-#
-# IMPORTANT: When we imported the real watermeter_service, Python also set it
-# as an attribute on the `watermeter` package object.  Other modules that do
-# `from watermeter import watermeter_service` (e.g. routes/label.py) resolve
-# via the package attribute, not sys.modules.  We must restore the package
-# attribute too, otherwise the conftest mock won't be used.
-# ---------------------------------------------------------------------------
-if _saved_cv2_mock is not None:
-    sys.modules["cv2"] = _saved_cv2_mock
-
-import watermeter as _wm_pkg
-
-for _ws_name, _ws_mock in _saved_ws_mocks.items():
-    sys.modules[_ws_name] = _ws_mock
-    # Also restore the package attribute so `from watermeter import watermeter_service`
-    # picks up the mock, not the real module we imported.
-    _attr = _ws_name.split(".")[-1]  # 'watermeter_service'
-    if hasattr(_wm_pkg, _attr):
-        setattr(_wm_pkg, _attr, _ws_mock)
-
+from watermeter.watermeter_service import WatermeterService
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -130,10 +22,6 @@ def make_service():
     """
     Create a WatermeterService with only alignment-related state,
     bypassing __init__ (which requires config.yaml, MQTT, etc.).
-
-    Uses _ip_mod.ImagePipeline (the fresh module with real cv2), not
-    'from watermeter.image_pipeline import ...' which may resolve to a
-    stale module restored by the conftest mock cleanup.
     """
     svc = object.__new__(WatermeterService)
     svc._image_pipeline = _ip_mod.ImagePipeline(config={})

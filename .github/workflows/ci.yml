@@ -44,5 +44,6 @@ jobs:
           pip install "openvino>=2025.0.0,<2026.0.0"
           pip install pytest-cov
 
-      - name: Run unit tests
-        run: pytest tests/unit/ -x -q
+      # pytest-randomly shuffles the order; the seed is in the log header (repeat with --randomly-seed)
+      - name: Run unit and regression tests
+        run: pytest tests/unit tests/regression -q

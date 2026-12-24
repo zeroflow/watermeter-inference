@@ -149,7 +149,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `routes/training.py:298-401` (upload exists, no download)
   - **Effort**: M
 
-- **BL-36** `idea` — **CI: include regression tests**: CI only runs `tests/unit/`, skips `tests/regression/`
+- **BL-36** `done` — **CI: include regression tests**: CI only runs `tests/unit/`, skips `tests/regression/`
   - Regression tests validate important invariants (config comment preservation, NaN class labels)
   - **Ref**: `.gitea/workflows/ci.yml:43`
   - **Effort**: S

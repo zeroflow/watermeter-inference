@@ -1,7 +1,20 @@
 """Unit tests for MQTT reconnection logic."""
 
-import time
+import threading
 from unittest.mock import MagicMock, patch
+
+
+def _wait_for_reconnect_loop(publisher, timeout=5.0):
+    """Block until the reconnect thread is done.
+
+    Must not use time.sleep: patching watermeter.mqtt_publisher.time.sleep replaces it everywhere.
+    """
+    pause = threading.Event()
+    for _ in range(int(timeout / 0.01)):
+        if not publisher._reconnecting:
+            return
+        pause.wait(0.01)
+    raise AssertionError("reconnect loop did not finish")
 
 
 class TestMqttReconnect:
@@ -53,7 +66,7 @@ class TestMqttReconnect:
                 reason_code=reason_code,
                 properties=None,
             )
-            time.sleep(0.2)
+            _wait_for_reconnect_loop(publisher)
 
         publisher.mqtt_client.reconnect.assert_called()
 
@@ -72,7 +85,7 @@ class TestMqttReconnect:
             properties=None,
         )
 
-        time.sleep(0.1)
+        assert publisher._reconnecting is False
         publisher.mqtt_client.reconnect.assert_not_called()
 
     def test_reconnect_retries_on_failure(self):
@@ -92,9 +105,9 @@ class TestMqttReconnect:
                 reason_code=reason_code,
                 properties=None,
             )
-            time.sleep(0.3)
+            _wait_for_reconnect_loop(publisher)
 
-        assert publisher.mqtt_client.reconnect.call_count >= 2
+        assert publisher.mqtt_client.reconnect.call_count == 2
 
     def test_reconnect_uses_exponential_backoff(self):
         """Reconnect delays double on each failure up to max."""
@@ -124,13 +137,9 @@ class TestMqttReconnect:
                 reason_code=reason_code,
                 properties=None,
             )
-            time.sleep(0.3)
+            _wait_for_reconnect_loop(publisher)
 
-        assert len(sleep_calls) >= 4
-        assert sleep_calls[0] == 5
-        assert sleep_calls[1] == 10
-        assert sleep_calls[2] == 20
-        assert sleep_calls[3] == 40
+        assert sleep_calls == [5, 10, 20, 40, 80]
 
     def test_reconnect_caps_at_120_seconds(self):
         """Backoff is capped at 120 seconds."""
@@ -154,21 +163,16 @@ class TestMqttReconnect:
                 reason_code=reason_code,
                 properties=None,
             )
-            time.sleep(0.5)
+            _wait_for_reconnect_loop(publisher)
 
-        assert max(sleep_calls) <= 120
+        assert max(sleep_calls) == 120
 
     def test_no_concurrent_reconnect_loops(self):
         """Multiple disconnect events must not spawn multiple reconnect loops."""
         publisher = self._make_publisher()
 
-        call_count = {"value": 0}
-
-        def counting_reconnect():
-            call_count["value"] += 1
-            time.sleep(0.1)
-
-        publisher.mqtt_client.reconnect = MagicMock(side_effect=counting_reconnect)
+        release = threading.Event()  # keeps the first loop busy while the second disconnect arrives
+        publisher.mqtt_client.reconnect = MagicMock(side_effect=lambda: release.wait(5))
 
         reason_code = MagicMock()
         reason_code.__eq__ = lambda self, other: False
@@ -189,9 +193,10 @@ class TestMqttReconnect:
                 reason_code=reason_code,
                 properties=None,
             )
-            time.sleep(0.5)
+            release.set()
+            _wait_for_reconnect_loop(publisher)
 
-        assert publisher.mqtt_client.reconnect.call_count <= 2
+        assert publisher.mqtt_client.reconnect.call_count == 1
 
     def test_start_configures_reconnect_delay(self):
         """start() must call reconnect_delay_set on the paho client."""

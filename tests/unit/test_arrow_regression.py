@@ -12,92 +12,12 @@ Tests cover:
 See docs/tasks/2026_02_14_BL08_ArrowRegression.md, WP5 for full spec.
 """
 
-import importlib
-import importlib.util
-import io
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
-import yaml
 
-# ---------------------------------------------------------------------------
-# Load real inference.py symbols (bypassing the conftest mock).
-#
-# inference.py has module-level side effects: reads config.yaml and
-# initialises OpenVINO.  We suppress these by patching builtins.open
-# to serve a minimal config and letting the mocked openvino handle
-# the rest.  We load the module via importlib so it does not pollute
-# sys.modules or conflict with the conftest mock.
-# ---------------------------------------------------------------------------
-
-def _load_real_inference():
-    """Load the real watermeter.inference module and extract symbols.
-
-    Returns a dict mapping symbol names to objects, or None for any
-    symbol that could not be loaded.
-    """
-    result = {
-        'Regressor': None,
-        '_detect_training_mode': None,
-        'validate_model_config': None,
-    }
-
-    try:
-        inference_path = (
-            Path(__file__).resolve().parents[2] / 'watermeter' / 'inference.py'
-        )
-        if not inference_path.exists():
-            return result
-
-        spec = importlib.util.spec_from_file_location(
-            '_inference_isolated',
-            str(inference_path),
-        )
-        mod = importlib.util.module_from_spec(spec)
-
-        # Provide a minimal config so yaml.safe_load succeeds
-        minimal_config = yaml.dump({
-            'inference': {
-                'digits_model': '/fake/model.xml',
-                'digits_classes': ['0'],
-                'digits_resolution': 128,
-                'arrows_model': '/fake/model.xml',
-                'arrows_classes': ['0.0'],
-                'arrows_resolution': 128,
-                'device': 'CPU',
-            }
-        })
-
-        import builtins
-        _real_open = builtins.open
-
-        def _patched_open(filepath, *args, **kwargs):
-            if isinstance(filepath, str) and filepath == 'config.yaml':
-                return io.StringIO(minimal_config)
-            return _real_open(filepath, *args, **kwargs)
-
-        with patch('builtins.open', side_effect=_patched_open):
-            try:
-                spec.loader.exec_module(mod)
-            except Exception:
-                # Module-level InferenceService.initialize() fails (no real
-                # OpenVINO), but the class/function definitions above it
-                # are already parsed into `mod`.
-                pass
-
-        for name in result:
-            result[name] = getattr(mod, name, None)
-
-    except Exception:
-        pass
-
-    return result
-
-
-_INFERENCE = _load_real_inference()
-
+from watermeter import inference
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -263,10 +183,8 @@ class TestRegressor:
     """
 
     @pytest.fixture(autouse=True)
-    def _check_available(self):
-        if _INFERENCE['Regressor'] is None:
-            pytest.skip("Regressor not available from inference.py")
-        self.Regressor = _INFERENCE['Regressor']
+    def _bind(self):
+        self.Regressor = inference.Regressor
 
     def _make_regressor(self, raw_output):
         """Create a Regressor instance bypassing __init__, with mocked compiled model."""
@@ -321,10 +239,8 @@ class TestDetectTrainingMode:
     """Tests for _detect_training_mode() in inference.py."""
 
     @pytest.fixture(autouse=True)
-    def _check_available(self):
-        if _INFERENCE['_detect_training_mode'] is None:
-            pytest.skip("_detect_training_mode not available from inference.py")
-        self._detect_training_mode = _INFERENCE['_detect_training_mode']
+    def _bind(self):
+        self._detect_training_mode = inference._detect_training_mode
 
     def test_from_metadata_continuous(self, tmp_path):
         """Detects continuous from metadata.json."""
@@ -407,10 +323,8 @@ class TestValidateModelConfigContinuous:
     """Tests for validate_model_config with continuous arrow filename pattern."""
 
     @pytest.fixture(autouse=True)
-    def _check_available(self):
-        if _INFERENCE['validate_model_config'] is None:
-            pytest.skip("validate_model_config not available from inference.py")
-        self.validate_model_config = _INFERENCE['validate_model_config']
+    def _bind(self):
+        self.validate_model_config = inference.validate_model_config
 
     def test_continuous_pattern_valid(self):
         """Continuous filename with matching resolution passes validation."""

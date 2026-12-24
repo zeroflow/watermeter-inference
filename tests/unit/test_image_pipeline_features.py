@@ -1,34 +1,15 @@
 """
 Unit tests for ImagePipeline's feature-alignment integration (alignment.method).
-
-Uses REAL cv2; see test_feature_alignment.py for the sys.modules swap rationale.
 """
 
-import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
+import cv2
 import numpy as np
 import pytest
 
-_saved = {name: sys.modules.get(name) for name in ("cv2", "watermeter.image_pipeline", "watermeter.feature_alignment")}
-if isinstance(_saved["cv2"], MagicMock):
-    del sys.modules["cv2"]
-
-cv2 = pytest.importorskip("cv2")
-if not hasattr(cv2, "AKAZE_create"):
-    pytest.skip("real cv2 not available", allow_module_level=True)
-
-sys.modules["cv2"] = cv2
-sys.modules.pop("watermeter.feature_alignment", None)
-sys.modules.pop("watermeter.image_pipeline", None)
-import watermeter.image_pipeline as ip  # noqa: E402
-
-for _name, _mod in _saved.items():
-    if _mod is not None:
-        sys.modules[_name] = _mod
-    else:
-        sys.modules.pop(_name, None)
+import watermeter.image_pipeline as ip
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "meter_snapshot.jpg"
 

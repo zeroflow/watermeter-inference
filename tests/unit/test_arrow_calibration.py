@@ -1,8 +1,5 @@
 """Tests for arrow dial calibration geometry (ticks, pivot, parallax, offsets, measurement)."""
 
-import importlib
-import sys
-
 import numpy as np
 import pytest
 
@@ -19,20 +16,10 @@ ARROW_IDS = ["analog_1", "analog_2", "analog_3", "analog_4"]
 
 @pytest.fixture(scope="module")
 def cv2():
-    """Swap the conftest cv2 mock for the real cv2 while this module runs."""
-    mock_cv2 = sys.modules.pop("cv2", None)
+    """The real cv2 (imported once by the conftest)."""
     import cv2 as real
 
-    sys.modules["cv2"] = real
-    for name in ("watermeter.opencv_arrows", "watermeter.arrow_calibration"):
-        if name in sys.modules:
-            importlib.reload(sys.modules[name])
-    yield real
-    if mock_cv2 is not None:
-        sys.modules["cv2"] = mock_cv2
-    for name in ("watermeter.opencv_arrows", "watermeter.arrow_calibration"):
-        if name in sys.modules:
-            importlib.reload(sys.modules[name])
+    return real
 
 
 @pytest.fixture(scope="module")
