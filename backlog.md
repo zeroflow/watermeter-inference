@@ -45,9 +45,10 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
 ## P2 — Important
 
-- **BL-28** `idea` — **Persist rate history across restarts**: `rate_history` is in-memory only, lost on container restart
+- **BL-28** `done` — **Persist rate history across restarts**: `rate_history` is in-memory only, lost on container restart
   - First readings after restart can't validate by rate, leak detection blind until N readings accumulate, correction engine's expected-range signal unavailable
   - Extend `StateStore` (persistence.py) to include rate_history
+  - Done in `stabilize-service-runtime`: `rate_history` in `state.json`, entries that do not fit the stored value are ignored on load
   - **Ref**: `persistence.py:26-28`, `watermeter_service.py:289`
   - **Effort**: S
 
@@ -307,5 +308,6 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 - **BL-90** `done` — **The config editor could save a file the service cannot load**: the text is now read back the way the service does before it is written, and refused if that fails.
 - **BL-91** `idea` — **An aliased secret in the `homeassistant` section reaches the broker**: MQTT discovery publishes some values of that section as they are. Only a hand-edited `config.yaml` can contain such an alias; the web UI refuses to show or save it.
 - **BL-92** `idea` — **A cancelled training can end as "failed"**: a job cancelled while it runs does not always get the status "cancelled".
-- **BL-93** `idea` — **Changes of the trigger settings apply late**: a new `trigger.cyclic_interval` applies only after the current wait, and switching `trigger.mode` from `mqtt` to `cyclic` starts no cyclic readings until the container restarts, although saving says "applied". Restart the cyclic loop on reload. Fits `stabilize-service-runtime`.
+- **BL-93** `done` — **Changes of the trigger settings apply late**: a new `trigger.cyclic_interval` applies only after the current wait, and switching `trigger.mode` from `mqtt` to `cyclic` starts no cyclic readings until the container restarts, although saving says "applied". Restart the cyclic loop on reload. Fits `stabilize-service-runtime`.
+  - Done there: the loop is started, stopped or restarted on reload, and the subscription to the trigger topic follows the mode
   - **Ref**: `scheduling.py`, `reload_config` in `watermeter_service.py`, `app.py` (the only caller of `start_cyclic_loop`)

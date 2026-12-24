@@ -104,12 +104,12 @@ async def trigger_reading():
     "/api/reset",
     tags=["Status & Reading"],
     summary="Reset previous value",
-    description="Reset the stored previous meter value used for change detection",
+    description="Reset the stored previous meter value used for change detection. Answers after a running reading",
 )
 async def reset_previous_value():
     """Reset the previous value."""
     service = watermeter_service.get_service()
-    service.reset_previous_value()
+    await service.reset_previous_value()
     return JSONResponse({"message": "Previous value reset successfully"})
 
 
@@ -117,7 +117,8 @@ async def reset_previous_value():
     "/api/set-value",
     tags=["Status & Reading"],
     summary="Set meter value manually",
-    description="Manually set the meter value (e.g., after physical meter replacement or correction)",
+    description="Manually set the meter value (e.g., after physical meter replacement or correction). "
+    "Answers after a running reading",
 )
 async def set_value(request: SetValueRequest):
     """Manually set the meter value (BL-15)."""
@@ -129,13 +130,6 @@ async def set_value(request: SetValueRequest):
         return JSONResponse({"success": False, "message": "Value must be less than 1,000,000"}, status_code=400)
 
     service = watermeter_service.get_service()
-
-    if service.current_state.get("processing"):
-        return JSONResponse(
-            {"success": False, "message": "Cannot set value while a reading is in progress. Please try again."},
-            status_code=409,
-        )
-
     mqtt_published = await service.set_manual_value(request.value)
     return JSONResponse(
         {

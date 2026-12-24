@@ -211,15 +211,17 @@ class ConfirmationManager:
         state.previous_value = pending["previous_value_before"]
         state.last_update_time = pending["last_update_time_before"]
 
+        # Remove the last entry from rate_history (it was added optimistically)
+        self._rate_tracker.pop_last()
+
         # Persist the reverted state
         if self._state_store:
             if state.previous_value is not None and state.last_update_time is not None:
-                self._state_store.save(state.previous_value, state.last_update_time)
+                self._state_store.save(
+                    state.previous_value, state.last_update_time, rate_history=self._rate_tracker.history
+                )
             else:
                 self._state_store.clear()
-
-        # Remove the last entry from rate_history (it was added optimistically)
-        self._rate_tracker.pop_last()
 
         self._pending_confirmation = None
         self._confirmation_timer = None
@@ -304,18 +306,18 @@ class ConfirmationManager:
             # Revert to pre-reading state
             state.previous_value = pending["previous_value_before"]
             state.last_update_time = pending["last_update_time_before"]
+            # Remove the optimistic rate_history entry
+            self._rate_tracker.pop_last()
             if self._state_store:
                 if (
                     state.previous_value is not None
                     and state.last_update_time is not None
                 ):
                     self._state_store.save(
-                        state.previous_value, state.last_update_time
+                        state.previous_value, state.last_update_time, rate_history=self._rate_tracker.history
                     )
                 else:
                     self._state_store.clear()
-            # Remove the optimistic rate_history entry
-            self._rate_tracker.pop_last()
             state.current_state["status"] = "rejected"
             state.current_state["warnings"] = ["Reading rejected by user"]
 
@@ -350,13 +352,15 @@ class ConfirmationManager:
             state.previous_value = corrected_value
             state.last_update_time = datetime.now()
             state.published_high_water = corrected_value
-            if self._state_store:
-                self._state_store.save(
-                    state.previous_value, state.last_update_time, published_value=corrected_value
-                )
-
             # Fix up rate_history: replace the last (optimistic) entry
             self._rate_tracker.replace_last(corrected_value, state.last_update_time)
+            if self._state_store:
+                self._state_store.save(
+                    state.previous_value,
+                    state.last_update_time,
+                    published_value=corrected_value,
+                    rate_history=self._rate_tracker.history,
+                )
 
             state.current_state["total_value"] = corrected_value
             state.current_state["last_update"] = state.last_update_time.isoformat()

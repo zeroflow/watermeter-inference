@@ -74,7 +74,8 @@ Changes saved through the UI apply immediately without a container restart (hot 
 
 Key configuration sections:
 
-- **Images** (`images`): image source URL (`src`), capture timeout, fetch delay
+- **Images** (`images`): image source URL (`src`), fetch delay, `timeout` (seconds without any data, default 30) and `max_fetch_seconds` (a reading whose images are not complete after this time fails, default 120)
+- **Trigger** (`trigger`): `mode` `mqtt`, `cyclic` or `both`, and `cyclic_interval`. A change starts a new wait at once and never cancels a running reading. MQTT triggers that arrive during a reading are merged into one further reading
 - **ROI** (`detection`): digit and arrow regions, alignment markers, rotation — configure via `/roi-config`
 - **MQTT** (`mqtt`, `homeassistant`): broker host, port, credentials, HA discovery prefix
 - **Plausibility** (`plausibility`): reverse-reading guard, rate limits, consistency checks, leak detection thresholds
@@ -229,7 +230,8 @@ GET  /api/calibration/status              Calibration tab: collection, job and p
 POST /api/calibration/collect/start       Start collecting calibration frames {type: hours|frames, value}
 POST /api/calibration/run                 Calibrate from the collected frames
 POST /api/config/arrows-mode              Switch the arrow reading mode {mode}
-POST /api/set-value                       Manually override the meter value
+POST /api/set-value                       Manually override the meter value (applied after a running reading)
+POST /api/reset                           Forget the previous value (applied after a running reading)
 POST /api/training/start                  Enqueue a training job
 POST /api/models/{type}/{id}/activate     Set a model as active
 GET  /api/training/status                 Current training and benchmark status

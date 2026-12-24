@@ -1,6 +1,9 @@
 """Unit tests for persistence.py - StateStore."""
 
-from datetime import datetime
+import json
+from datetime import datetime, timedelta
+
+import pytest
 
 from watermeter.persistence import StateStore
 
@@ -107,3 +110,96 @@ class TestPublishedHighWater:
         path = tmp_path / "state.json"
         path.write_text('{"previous_value": 1.0, "last_update_time": null}')
         assert StateStore(str(path)).load_published_value() is None
+
+
+NOW = datetime(2026, 11, 1, 12, 0)
+HISTORY = [(1.0, datetime(2026, 11, 1, 11, 0)), (1.2, datetime(2026, 11, 1, 11, 30)), (1.5, NOW)]
+
+
+def stored_history(tmp_path, entries, previous_value=1.5, max_size=10):
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps({"previous_value": previous_value, "last_update_time": None, "rate_history": entries}))
+    return StateStore(str(path)).load_rate_history(previous_value, max_size)
+
+
+class TestRateHistory:
+    def test_round_trip_and_none_keeps_it(self, tmp_path):
+        store = StateStore(str(tmp_path / "state.json"))
+        store.save(1.5, NOW, rate_history=HISTORY)
+        store.save(1.5, NOW, published_value=1.5)
+        store = StateStore(str(tmp_path / "state.json"))
+        assert store.load_rate_history(1.5, 10) == HISTORY
+        assert store.load_rate_history(1.5, 2) == HISTORY[-2:]
+        store.clear()
+        assert store.load_rate_history(1.5, 10) == []
+
+    def test_older_versions_find_their_keys_unchanged(self, tmp_path):
+        store = StateStore(str(tmp_path / "state.json"))
+        store.save(1.5, NOW, published_value=2.0, rate_history=HISTORY)
+        state = json.loads((tmp_path / "state.json").read_text())
+        assert state.pop("rate_history")
+        assert state == {"previous_value": 1.5, "last_update_time": NOW.isoformat(), "published_value": 2.0}
+
+    def test_state_of_an_older_version(self, tmp_path):
+        path = tmp_path / "state.json"
+        path.write_text('{"previous_value": 1.5, "last_update_time": "2026-11-01T12:00:00", "published_value": 1.5}')
+        store = StateStore(str(path))
+        assert store.load_rate_history(1.5, 10) == []
+        assert store.load() == (1.5, NOW)
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            None,
+            5,
+            "ab",
+            [],
+            {},
+            {"a": 1, "b": 2},
+            [1.1],
+            [1.1, "2026-11-01T11:10:00", 3],
+            [None, "2026-11-01T11:10:00"],
+            ["1.1", "2026-11-01T11:10:00"],
+            [True, "2026-11-01T11:10:00"],
+            [[1.1], "2026-11-01T11:10:00"],
+            [float("nan"), "2026-11-01T11:10:00"],
+            [float("inf"), "2026-11-01T11:10:00"],
+            [10**400, "2026-11-01T11:10:00"],
+            [-1.0, "2026-11-01T11:10:00"],
+            [1.6, "2026-11-01T11:10:00"],
+            [1.1, None],
+            [1.1, 1793531400],
+            [1.1, "yesterday"],
+            [1.1, "2026-11-01T11:10:00+00:00"],
+            [1.1, "2999-01-01T00:00:00"],
+        ],
+    )
+    def test_damaged_entry_is_dropped_and_the_others_stay(self, tmp_path, bad):
+        good = [[value, time.isoformat()] for value, time in HISTORY]
+        assert stored_history(tmp_path, [good[0], bad, *good[1:]]) == HISTORY
+        assert stored_history(tmp_path, [*good, bad]) == HISTORY
+
+    @pytest.mark.parametrize("entries", [None, 5, "text", {"a": 1}, [[]] * 200_000])
+    def test_unusable_list(self, tmp_path, entries):
+        assert stored_history(tmp_path, entries) == []
+
+    def test_huge_list_keeps_the_newest(self, tmp_path):
+        entries = [[1.0, (NOW - timedelta(seconds=n)).isoformat()] for n in range(100_000, 0, -1)]
+        history = stored_history(tmp_path, entries, max_size=5)
+        assert len(history) == 5 and history[-1][1] == NOW - timedelta(seconds=1)
+
+    def test_times_out_of_order_never_give_a_wrong_rate(self, tmp_path):
+        entries = [[value, time.isoformat()] for value, time in reversed(HISTORY)]
+        assert stored_history(tmp_path, entries) == [HISTORY[0]]
+
+    @pytest.mark.parametrize("previous", [None, "1.5", float("nan"), float("inf")])
+    def test_without_a_usable_previous_value(self, tmp_path, previous):
+        assert stored_history(tmp_path, [[1.0, NOW.isoformat()]], previous_value=previous) == []
+
+    @pytest.mark.parametrize("content", ["", "[1, 2]", "not json", '"text"'])
+    def test_damaged_file(self, tmp_path, content):
+        (tmp_path / "state.json").write_text(content)
+        store = StateStore(str(tmp_path / "state.json"))
+        assert store.load_rate_history(1.5, 10) == []
+        store.save(1.5, NOW, rate_history=HISTORY)
+        assert store.load_rate_history(1.5, 10) == HISTORY

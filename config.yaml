@@ -4,6 +4,7 @@
 images:
   process_separate: false  # true: fetch individual images, false: extract ROIs from whole image
   src: "http://192.168.x.x/img_tmp/alg.jpg"  # Replace with your device IP
+  max_fetch_seconds: 120  # give up a reading when its images are not complete after this time
   digits:
     - "main_dig1"  # x100
     - "main_dig2"  # x10
