@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-87
+Next ID: BL-88
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -299,5 +299,6 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
 - **BL-85** `idea` — **Training notes are lost for successful models**: `config["notes"]` is written only to the metadata of failed trainings, so a note entered for a training never shows up on the finished model
 - **BL-86** `idea` — **Config page does not fit a phone**: at 360 px the "Set Value" button sticks out of its card and the description is squeezed into a narrow column.
+- **BL-87** `idea` — **Rare crash on stop**: on 2026-12-24 the process ended with a segfault (exit 139) right after SIGTERM, without the shutdown log lines; the other 8 recorded stops were clean and 6 test stops did not reproduce it. No data was lost, and the MQTT Will marks the entities unavailable. Look at it with `stabilize-service-runtime`.
   - **Ref**: `training_manager.py` (`_persist_failure_metadata` vs. the success metadata)
   - **Effort**: S

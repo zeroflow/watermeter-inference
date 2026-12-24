@@ -13,4 +13,4 @@ Run on 2026-12-24 against throwaway containers. Repeat with `scripts/health_chec
 | 4.x | Stop and start, single failure, background tab, expired session, restart, update, 360 px and desktop in both themes | Passed in Chrome, 5 of 5 runs |
 | 5.1 | October outage: 10 rejections, then a killed service | Passed: problem with reason, then offline and unavailable |
 | 5.2 | 1413 unit and regression tests, 33 integration tests, `ruff`, login browser checks, `debug_clean.sh`, `oneshot_test.sh` | Passed |
-| 5.3 | Instance that feeds Home Assistant | **Open: maintainer** |
+| 5.3 | Instance that feeds Home Assistant | Updated on 2026-12-24 with the maintainer's approval, about 6 seconds without a service; readings accepted, `online` and a healthy result on the broker. **Open: maintainer** confirms history and new entities |
