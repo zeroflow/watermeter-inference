@@ -161,6 +161,12 @@ SHARED = {
     "value alias": "mqtt:\n  broker: b\n  port: 1\n  password: &p {pw}\ndetection:\n  x: *p\n",
     "nested": "a: &a\n  mqtt: &m\n    password: {pw}\n    broker: b\n    port: 1\nmqtt: *m\n",
 }
+for _name, _use in {"root alias": "*r", "root merge": "{<<: *r}", "root in a list": "[1, [*r]]"}.items():
+    SHARED[_name] = (
+        "&r\nmqtt:\n  broker: b\n  port: 1\n  password: {pw}\ndetection: "
+        + _use.replace("{", "{{").replace("}", "}}")
+        + "\n"
+    )
 STORED = {"mqtt": {"broker": "b", "port": 1, "password": "hidden"}}
 
 
@@ -178,6 +184,87 @@ class TestSharedSecrets:
     def test_redact_hides_every_place(self, name):
         """A file edited by hand can have such an alias already."""
         assert "hidden" not in config_utils.dump_config_string(redact(load(SHARED[name].format(pw="hidden"))))
+
+    # PyYAML and ruamel give each of these its own type
+    TYPED = ["12345", "1", "true", "1.50", "0x1F", "2024-01-02", "2024-01-02 10:11:12", "!!binary aGlkZGVu"]
+
+    @pytest.mark.parametrize("name", ["value alias", "merge source", "merge key", "root alias"])
+    @pytest.mark.parametrize("password", TYPED)
+    def test_shared_password_that_is_not_text(self, name, password):
+        """Numbers, booleans, dates and binary values are hidden everywhere and refused when saved."""
+        text = SHARED[name].replace("port: 1", "port: 7").replace("rotation: 1", "rotation: 7").format(pw=password)
+        shown = config_utils.dump_config_string(redact(load(text)))
+        assert password.split()[-1] not in shown
+        with pytest.raises(SecretError, match="mqtt.password is a secret, but a YAML alias"):
+            restore(load(text), STORED)
+
+    @pytest.mark.parametrize("password", TYPED)
+    def test_password_that_is_not_text_round_trips(self, password):
+        """Without an alias, equal values elsewhere stay visible and saving works."""
+        text = f"mqtt:\n  broker: b\n  port: 7\n  password: {password}\nother:\n  - 1\n  - true\n"
+        stored = load(text)
+        shown = config_utils.dump_config_string(redact(stored))
+        assert f"password: {P}\nother:\n  - 1\n  - true\n" in shown
+        restored = restore(load(shown), stored)
+        assert config_utils.dump_config_string(restored) == config_utils.dump_config_string(load(text))
+
+    def test_merged_copy_of_a_shared_value(self, test_client, config_file):
+        """The MQTT form reads the mapping itself, which holds its own copy of merged values."""
+        config_file.write_text("base: &b\n  note: &p hidden\nmqtt:\n  <<: *b\n  broker: b\n  password: *p\n")
+        for url in ("/api/config", "/api/mqtt/config"):
+            response = test_client.get(url)
+            assert response.status_code == 200
+            assert "hidden" not in response.text
+
+    def test_secret_as_a_key(self):
+        """A key cannot be replaced safely, so nothing is shown."""
+        with pytest.raises(SecretError, match="used as a key"):
+            redact(load("mqtt:\n  broker: b\n  password: &p hidden\nother:\n  *p : 1\n"))
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "&r\nmqtt:\n  broker: b\n  password: hidden\n  loop: *r\n",
+            "&r\nmqtt:\n  broker: b\n  password: hidden\n  loop:\n    <<: *r\n",
+            "mqtt: &m\n  broker: b\n  password: hidden\n  loop: [*m]\n",
+            "mqtt: &m\n  <<: {<<: *m}\n  broker: b\n  password: hidden\n",
+            "a: &a [*a]\nmqtt:\n  broker: b\n  password: hidden\n",
+        ],
+    )
+    def test_recursive_configs_terminate(self, test_client, config_file, text):
+        """Every route answers, with or without an error, and never with the secret."""
+        config_file.write_text(text)
+        for response in (
+            test_client.get("/api/config"),
+            test_client.get("/api/mqtt/config"),
+            test_client.post("/api/mqtt/config", json={"mqtt": {"username": "x"}}),
+            test_client.post("/api/config/save", json={"content": text + "images: {}\ninference: {}\n"}),
+        ):
+            assert response.status_code in (200, 400, 500)
+            assert "hidden" not in response.text
+
+    def test_recursive_merge_lookup_terminates(self):
+        """Merge keys can point back at the mapping that contains them."""
+        root = yaml.compose("mqtt: &m\n  <<: {<<: *m}\n")
+        assert config_utils._yaml_child(config_utils._yaml_child(root, "mqtt"), "password") is None
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "a: &p 1\nb: &p 2\nmqtt:\n  broker: b\n  password: &p hidden\nx: *p\n",
+            "mqtt:\n  broker: b\n  password: !!int hidden\n",
+        ],
+    )
+    def test_parser_messages_do_not_quote_the_secret(self, test_client, config_file, caplog, text):
+        """Repeated anchors and wrong tags: the messages of both parsers quote the config."""
+        config_file.write_text(text)
+        for response in (
+            test_client.get("/api/config"),
+            test_client.get("/api/mqtt/config"),
+            test_client.post("/api/mqtt/config", json={"mqtt": {"username": "x"}}),
+        ):
+            assert "hidden" not in response.text
+        assert "hidden" not in caplog.text
 
     def test_shared_camera_url_is_refused(self):
         """Only with credentials in it."""
