@@ -261,9 +261,14 @@ class TestMqttTestConnection:
         data = response.json()
         assert data["success"] is False
 
-    def test_resolves_env_vars_in_credentials(self, test_client, monkeypatch):
-        """POST /api/mqtt/test resolves ${ENV_VAR} in username/password."""
+    def test_resolves_env_vars_in_credentials(self, test_client, tmp_path, monkeypatch):
+        """POST /api/mqtt/test resolves the saved ${ENV_VAR} references in username/password."""
         import watermeter.routes.mqtt as mqtt_module
+
+        (tmp_path / "config.yaml").write_text(
+            "mqtt:\n  broker: localhost\n  port: 1883\n"
+            "  username: ${TEST_MQTT_USER}\n  password: ${TEST_MQTT_PASS}\n"
+        )
 
         monkeypatch.setenv("TEST_MQTT_USER", "resolved_user")
         monkeypatch.setenv("TEST_MQTT_PASS", "resolved_pass")
@@ -291,9 +296,13 @@ class TestMqttTestConnection:
             "resolved_user", "resolved_pass"
         )
 
-    def test_warns_about_unresolved_env_vars(self, test_client, monkeypatch):
+    def test_warns_about_unresolved_env_vars(self, test_client, tmp_path, monkeypatch):
         """POST /api/mqtt/test warns when env vars cannot be resolved."""
         import watermeter.routes.mqtt as mqtt_module
+
+        (tmp_path / "config.yaml").write_text(
+            "mqtt:\n  broker: localhost\n  port: 1883\n  username: ${UNSET_MQTT_VAR}\n"
+        )
 
         # Ensure env var is NOT set
         monkeypatch.delenv("UNSET_MQTT_VAR", raising=False)

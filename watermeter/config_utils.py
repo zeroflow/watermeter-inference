@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, Optional, Union
 from urllib.parse import unquote_plus, urlsplit
 
+import yaml
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.error import YAMLError
@@ -182,8 +183,14 @@ SECRET_PLACEHOLDER = "__stored_secret__"
 SECRET_PATHS = {("mqtt", "password"): "value", ("images", "src"): "url"}
 
 _ENV_REFERENCE = re.compile(r"\$\{\w+\}")
-_CREDENTIAL_NAMES = ("pass", "pwd", "token", "key", "auth", "secret", "loginpas")
-_URL_PARTS = re.compile(r"(?P<scheme>(?:[^:/?#]+:)?//)(?P<authority>[^/?#]*)(?P<path>[^?]*)(?P<query>.*)", re.DOTALL)
+# URL parameters that are shown. Every other value is hidden: cameras use too many names for credentials to list them.
+_HARMLESS_NAMES = frozenset(
+    "size width height w h channel ch camera cam resolution res quality compression fps format fmt type stream "
+    "rotate rotation mirror flip brightness contrast cmd action timestamp".split()
+)
+_HARMLESS_VALUE = re.compile(r"[\w.,-]*", re.ASCII)
+_URL_PARTS = re.compile(r"(?P<scheme>(?:[^:/?#]+:)?//)(?P<authority>[^/?#]*)(?P<rest>.*)", re.DOTALL)
+_URL_SEPARATORS = re.compile(r"([/;?&#])")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
@@ -200,11 +207,6 @@ def _is_hidden(value: Any) -> bool:
     return value is not None and value != "" and not is_env_reference(value)
 
 
-def _is_credential_name(name: str) -> bool:
-    name = unquote_plus(name).lower()
-    return any(part in name for part in _CREDENTIAL_NAMES)
-
-
 def _is_well_formed(url: str) -> bool:
     """False if credentials could sit outside the user info, for example after an unescaped '/' in a password."""
     try:
@@ -212,40 +214,55 @@ def _is_well_formed(url: str) -> bool:
         parts.port  # raises for a port that is not a number
     except ValueError:
         return False
-    return "@" in parts.netloc or "@" not in parts.path + parts.fragment
+    return "@" not in parts.path + parts.query + parts.fragment
 
 
 def _split_url(url: str) -> tuple[str, list[str], str, list[str]]:
-    """Split into scheme, user info parts, host with path, and query pairs. _join_url is the exact inverse."""
+    """Split into scheme, user info parts, host, and the rest as text pieces with the separators between them."""
     match = _URL_PARTS.fullmatch(url)
-    if match:
-        scheme, authority, path, query = match.group("scheme", "authority", "path", "query")
-    else:
-        scheme, authority = "", ""
-        path, mark, rest = url.partition("?")
-        query = mark + rest
+    scheme, authority, rest = match.group("scheme", "authority", "rest") if match else ("", "", url)
     userinfo, at, host = authority.rpartition("@")
-    return scheme, userinfo.split(":", 1) if at else [], host + path, query[1:].split("&") if query else []
+    return scheme, userinfo.split(":", 1) if at else [], host, _URL_SEPARATORS.split(rest)
 
 
-def _join_url(scheme: str, userinfo: list[str], rest: str, pairs: list[str]) -> str:
-    return scheme + (":".join(userinfo) + "@" if userinfo else "") + rest + ("?" + "&".join(pairs) if pairs else "")
+def _join_url(scheme: str, userinfo: list[str], host: str, pieces: list[str]) -> str:
+    return scheme + (":".join(userinfo) + "@" if userinfo else "") + host + "".join(pieces)
+
+
+def _hidden_parameters(pieces: list[str]) -> Iterator[tuple[int, tuple[bool, str], str]]:
+    """Yield (index, (behind the path, name), value) of every piece of a URL whose value must not be shown.
+
+    A piece without a name (``?TOKEN``) has the name "" and is hidden as a whole. Plain path segments are shown,
+    name=value text in the path is treated like a query parameter.
+    """
+    in_query = False
+    for i, piece in enumerate(pieces):
+        if i % 2:  # a separator
+            in_query = in_query or piece in "?#"
+            continue
+        if not piece or is_env_reference(piece) or not (in_query or "=" in piece or "%3d" in piece.lower()):
+            continue
+        name, _, value = piece.partition("=")
+        if not value.strip("="):  # no value: the text itself can be the secret, base64 ends with "="
+            yield i, (in_query, ""), piece
+        elif is_env_reference(value):
+            continue
+        elif unquote_plus(name).lower() not in _HARMLESS_NAMES or not _HARMLESS_VALUE.fullmatch(value):
+            yield i, (in_query, name), value
 
 
 def mask_url(url: Any, mask: str = "***") -> str:
-    """Return the URL with user info and credential-like query values replaced, for logs and messages.
+    """Return the URL with user info and all parameters not known to be harmless replaced, for logs and messages.
 
     A URL that cannot be parsed reliably is masked as a whole.
     """
     url = "" if url is None else str(url)
     if not _is_well_formed(url):
         return mask
-    scheme, userinfo, rest, pairs = _split_url(url)
-    masked = []
-    for pair in pairs:
-        name, _, value = pair.partition("=")
-        masked.append(f"{name}={mask}" if _is_credential_name(name) and _is_hidden(value) else pair)
-    return _join_url(scheme, [mask if _is_hidden(part) else part for part in userinfo], rest, masked)
+    scheme, userinfo, host, pieces = _split_url(url)
+    for i, (_, name), _value in list(_hidden_parameters(pieces)):
+        pieces[i] = f"{name}={mask}" if name else mask
+    return _join_url(scheme, [mask if _is_hidden(part) else part for part in userinfo], host, pieces)
 
 
 def redact_url(url: Any) -> str:
@@ -283,22 +300,25 @@ def restore_url(submitted: str, stored: Any) -> str:
             "Enter the credentials again to use another camera address."
         )
 
-    scheme, userinfo, rest, pairs = _split_url(submitted)
-    _, stored_userinfo, _, stored_pairs = _split_url(str(stored))
+    scheme, userinfo, host, pieces = _split_url(submitted)
+    _, stored_userinfo, _, stored_pieces = _split_url(str(stored))
     for i, part in enumerate(userinfo):
         if part == SECRET_PLACEHOLDER and i < len(stored_userinfo):
             userinfo[i] = stored_userinfo[i]
     # A name can occur more than once: placeholders take the hidden values of that name in order.
-    available: Dict[str, list[str]] = {}
-    for pair in stored_pairs:
-        name, _, value = pair.partition("=")
-        if _is_credential_name(name) and _is_hidden(value):
-            available.setdefault(name, []).append(value)
-    for i, pair in enumerate(pairs):
-        name, _, value = pair.partition("=")
-        if value == SECRET_PLACEHOLDER and available.get(name):
-            pairs[i] = f"{name}={available[name].pop(0)}"
-    restored = _join_url(scheme, userinfo, rest, pairs)
+    available: Dict[tuple[bool, str], list[str]] = {}
+    for _, key, value in _hidden_parameters(stored_pieces):
+        available.setdefault(key, []).append(value)
+    in_query = False
+    for i, piece in enumerate(pieces):
+        if i % 2:
+            in_query = in_query or piece in "?#"
+            continue
+        name = "" if piece == SECRET_PLACEHOLDER else piece.partition("=")[0]
+        if piece in (SECRET_PLACEHOLDER, f"{name}={SECRET_PLACEHOLDER}") and available.get((in_query, name)):
+            value = available[(in_query, name)].pop(0)
+            pieces[i] = f"{name}={value}" if name else value
+    restored = _join_url(scheme, userinfo, host, pieces)
     if SECRET_PLACEHOLDER in restored:
         raise missing
     return restored
@@ -320,30 +340,105 @@ def _section(config: Any, name: str) -> Dict[str, Any]:
     return section if isinstance(section, dict) else {}
 
 
+def _copy(config: Any) -> Any:
+    # deepcopy would write merged keys (<<: *name) out, including a secret that is hidden at its source
+    return load_config_string(dump_config_string(config)) if isinstance(config, CommentedMap) else copy.deepcopy(config)
+
+
+def _nodes(root: Any) -> Iterator[Any]:
+    """Every mapping and list below ``root`` once, also if aliases share them."""
+    seen, todo = set(), [root]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, (dict, list, tuple)) and id(node) not in seen:
+            seen.add(id(node))
+            yield node
+            todo.extend(node.values() if isinstance(node, dict) else node)
+
+
 def redact(config: Any) -> Any:
     """Return a copy of the config with every stored secret replaced by the placeholder (comments kept)."""
-    config = copy.deepcopy(config)
+    config = _copy(config)
     for (section_name, key), kind in SECRET_PATHS.items():
         section = _section(config, section_name)
         value = section.get(key)
         if not _is_hidden(value):
             continue
         hidden = SECRET_PLACEHOLDER if kind == "value" else redact_url(value)
-        if hidden != value:
-            quoted = isinstance(value, (DoubleQuotedScalarString, SingleQuotedScalarString))
-            section[key] = type(value)(hidden) if quoted else hidden
+        if hidden == value:
+            continue
+        if isinstance(value, (DoubleQuotedScalarString, SingleQuotedScalarString)):
+            hidden = type(value)(hidden)
+        section[key] = hidden
+        if not isinstance(value, str):
+            continue
+        # An alias or a merge source elsewhere holds the same object
+        for node in _nodes(config):
+            if isinstance(node, CommentedMap):
+                items = list(node.non_merged_items())
+            else:
+                items = list(node.items() if isinstance(node, dict) else enumerate(node))
+            for name, item in items:
+                if item is value and not isinstance(node, tuple):
+                    node[name] = hidden
     return config
 
 
-def _strings(node: Any) -> Iterator[str]:
-    if isinstance(node, str):
-        yield node
-    elif isinstance(node, dict):
-        for value in node.values():
-            yield from _strings(value)
-    elif isinstance(node, (list, tuple)):
-        for value in node:
-            yield from _strings(value)
+def _strings(root: Any) -> Iterator[str]:
+    for node in _nodes(root):
+        yield from (v for v in (node.values() if isinstance(node, dict) else node) if isinstance(v, str))
+
+
+def _yaml_child(node: Any, key: str) -> Any:
+    """Value node of a key in a composed mapping, also if a merge key (<<) provides it. None if there is none."""
+    if not isinstance(node, yaml.MappingNode):
+        return None
+    for name, value in node.value:
+        if name.value == key:
+            return value
+    for name, value in node.value:
+        if name.value == "<<":
+            for source in value.value if isinstance(value, yaml.SequenceNode) else [value]:
+                found = _yaml_child(source, key)
+                if found is not None:
+                    return found
+    return None
+
+
+def _refuse_shared_secrets(config: Any) -> None:
+    """Raise if an alias or merge key makes a secret readable at a second place, where nothing would hide it."""
+    present = [
+        path
+        for path, kind in SECRET_PATHS.items()
+        for value in [_section(config, path[0]).get(path[1])]
+        if _is_hidden(value) and (kind == "value" or redact_url(value) != value)
+    ]
+    if not present:
+        return
+    # The composed document has one node per anchor, so sharing shows as a node with several parents
+    root = yaml.compose(dump_config_string(config))
+    parents: Dict[int, list[Any]] = {id(root): []}
+    todo = [root]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, yaml.MappingNode):
+            children = [child for pair in node.value for child in pair]
+        else:
+            children = node.value if isinstance(node, yaml.SequenceNode) else []
+        for child in children:
+            if id(child) not in parents:
+                parents[id(child)] = []
+                todo.append(child)
+            parents[id(child)].append(node)
+    for section, key in present:
+        node = _yaml_child(_yaml_child(root, section), key)
+        while node is not None and node is not root:
+            if len(parents[id(node)]) > 1:
+                raise SecretError(
+                    f"{section}.{key} is a secret, but a YAML alias (*name) or merge key (<<) also uses it in "
+                    f"another place, where it would be readable. Write the {section} section without sharing it."
+                )
+            node = parents[id(node)][0]
 
 
 def _put_back(section: Dict[str, Any], stored_section: Dict[str, Any], key: str, value: Any) -> None:
@@ -359,8 +454,11 @@ def restore(submitted: Any, stored: Any) -> Any:
     """Put the stored secrets back where a submitted config has the placeholder. Changes and returns ``submitted``.
 
     Raises:
-        SecretError: a placeholder has no stored counterpart, or the secret was saved for another server.
+        SecretError: a placeholder has no stored counterpart, the secret was saved for another server, or it is
+            shared with another part of the config.
     """
+    _refuse_shared_secrets(submitted)
+
     mqtt = _section(submitted, "mqtt")
     if mqtt.get("password") == SECRET_PLACEHOLDER:
         stored_mqtt = _section(stored, "mqtt")

@@ -1,7 +1,6 @@
 """MQTT configuration routes: get/save MQTT config and test broker connection."""
 
 import asyncio
-import copy
 import logging
 import re
 from pathlib import Path
@@ -35,6 +34,11 @@ def _stored_mqtt() -> dict:
     if not config_path.exists():
         return {}
     return (config_utils.load_config(config_path) or {}).get("mqtt") or {}
+
+
+def _env_names(*values) -> set[str]:
+    """Names of all ${VAR} references in the given values."""
+    return {name for value in values if isinstance(value, str) for name in re.findall(r"\$\{(\w+)\}", value)}
 
 
 def _has_unresolved_tokens(value: str) -> bool:
@@ -105,7 +109,7 @@ async def save_mqtt_config(request: Request):
 
         # Load existing config with ruamel (preserves comments)
         stored = config_utils.load_config(config_path)
-        config = copy.deepcopy(stored)
+        config = config_utils.load_config(config_path)
 
         # Merge submitted sections
         for section in ("mqtt", "trigger", "homeassistant"):
@@ -127,7 +131,7 @@ async def save_mqtt_config(request: Request):
                 config["mqtt"]["password"] = password
             else:
                 # Go through restore(), so a kept password is not sent to another broker
-                config["mqtt"] = config_utils.redact({"mqtt": config["mqtt"]})["mqtt"]
+                config = config_utils.redact(config)
 
         try:
             config = config_utils.restore(config, stored)
@@ -185,23 +189,20 @@ async def test_mqtt_connection(request: Request):
         raw_username = data.get("username", "")
         raw_password = data.get("password")
 
-        # The stored password goes to its own broker only. A stored ${VAR} is visible in the form and comes back
-        # unchanged, so it counts as "not entered" too.
+        # The stored password goes to its own broker only
         stored = _stored_mqtt()
         stored_password = stored.get("password")
-        is_reference = config_utils.is_env_reference(stored_password)
-        if stored_password not in (None, "") and (
-            raw_password in (None, config_utils.SECRET_PLACEHOLDER)
-            or (is_reference and raw_password == stored_password)
-        ):
-            if config_utils.broker_address({"broker": broker, "port": port}) != config_utils.broker_address(stored):
+        saved_broker = config_utils.broker_address({"broker": broker, "port": port}) == config_utils.broker_address(
+            stored
+        )
+        if stored_password not in (None, "") and raw_password in (None, config_utils.SECRET_PLACEHOLDER):
+            if not saved_broker:
                 return JSONResponse(
                     {
                         "success": False,
                         "message": (
                             "The stored password is only used for the saved broker. "
-                            "Enter the password to test another address"
-                            + (", or save the address first." if is_reference else ".")
+                            "Enter the password to test another address."
                         ),
                         "password_required": True,
                     },
@@ -214,6 +215,20 @@ async def test_mqtt_connection(request: Request):
                 status_code=400,
             )
 
+        # The value of a ${VAR} is a secret too: only what is saved for this broker is resolved
+        used = _env_names(raw_username, raw_password)
+        if used and not (saved_broker and used <= _env_names(*stored.values())):
+            return JSONResponse(
+                {
+                    "success": False,
+                    "message": (
+                        "The test uses ${VAR} references only as they are saved, and only with the saved broker. "
+                        "Save the settings first and test then, or enter the value itself."
+                    ),
+                },
+                status_code=400,
+            )
+
         # Resolve ${ENV_VAR} tokens in credentials
         username = config_utils.resolve_env_vars(raw_username) if raw_username else ""
         password = config_utils.resolve_env_vars(raw_password) if raw_password else ""
@@ -221,7 +236,7 @@ async def test_mqtt_connection(request: Request):
         # Warn about unresolved env vars
         warnings = []
         if raw_username and _has_unresolved_tokens(username):
-            warnings.append(f"Unresolved env var in username: {username}")
+            warnings.append(f"Unresolved env var in username: {raw_username}")
         if raw_password and _has_unresolved_tokens(password):
             warnings.append("Unresolved env var in password")
 

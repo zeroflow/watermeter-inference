@@ -152,6 +152,59 @@ class TestRedactAndRestore:
         assert restore(redact(config), config) == config
 
 
+SHARED = {
+    "alias": "mqtt: &m\n  broker: b\n  port: 1\n  password: {pw}\ndetection: *m\n",
+    "alias in a list": "mqtt: &m\n  broker: b\n  port: 1\n  password: {pw}\ndetection:\n  markers:\n    - *m\n",
+    "merge key": "mqtt: &m\n  broker: b\n  port: 1\n  password: {pw}\ndetection:\n  <<: *m\n  rotation: 1\n",
+    "merge list": "mqtt: &m\n  broker: b\n  port: 1\n  password: {pw}\ndetection:\n  <<: [*m]\n",
+    "merge source": "detection: &m\n  password: {pw}\nmqtt:\n  <<: *m\n  broker: b\n  port: 1\n",
+    "value alias": "mqtt:\n  broker: b\n  port: 1\n  password: &p {pw}\ndetection:\n  x: *p\n",
+    "nested": "a: &a\n  mqtt: &m\n    password: {pw}\n    broker: b\n    port: 1\nmqtt: *m\n",
+}
+STORED = {"mqtt": {"broker": "b", "port": 1, "password": "hidden"}}
+
+
+class TestSharedSecrets:
+    """YAML aliases and merge keys can make one value readable at several places."""
+
+    @pytest.mark.parametrize("name", SHARED)
+    @pytest.mark.parametrize("password", [P, "typed"])
+    def test_shared_password_is_refused(self, name, password):
+        """Also for a new password, which would be stored and then shown by other endpoints."""
+        with pytest.raises(SecretError, match="mqtt.password is a secret, but a YAML alias"):
+            restore(load(SHARED[name].format(pw=password)), STORED)
+
+    @pytest.mark.parametrize("name", SHARED)
+    def test_redact_hides_every_place(self, name):
+        """A file edited by hand can have such an alias already."""
+        assert "hidden" not in config_utils.dump_config_string(redact(load(SHARED[name].format(pw="hidden"))))
+
+    def test_shared_camera_url_is_refused(self):
+        """Only with credentials in it."""
+        text = "images: &i\n  src: {src}\ndetection: *i\n"
+        with pytest.raises(SecretError, match="images.src is a secret"):
+            restore(load(text.format(src="http://u:p@cam/i")), {})
+        restore(load(text.format(src="http://cam/i")), {})
+
+    def test_harmless_aliases_survive(self):
+        """Aliases that do not reach a secret are kept, also inside and into the mqtt section."""
+        text = (
+            "base: &b\n  broker: b\n  port: 1\nmqtt:\n  <<: *b\n  password: {pw}\n"
+            "rois: &r\n  - 1\ndetection:\n  a: *r\n  b: *r\n"
+        )
+        stored = load(text.format(pw="hidden"))
+        shown = config_utils.dump_config_string(redact(stored))
+        assert shown == text.format(pw=P)
+        assert config_utils.dump_config_string(restore(load(shown), stored)) == text.format(pw="hidden")
+
+    def test_editor_save_is_refused(self, test_client, config_file):
+        """The reported case: detection is returned by /api/roi/config."""
+        content = test_client.get("/api/config").json()["content"].replace("mqtt:\n", "mqtt: &m\n")
+        response = test_client.post("/api/config/save", json={"content": content + "detection: *m\n"})
+        assert response.status_code == 400
+        assert config_file.read_text() == CONFIG
+
+
 class TestCameraUrl:
     @pytest.mark.parametrize(
         "url, expected",
@@ -161,24 +214,42 @@ class TestCameraUrl:
             ("http://u@cam/img.jpg", "http://***@cam/img.jpg"),
             ("//u:p@cam/img.jpg", "//***:***@cam/img.jpg"),
             ("http://u:p@x@cam/i", "http://***:***@cam/i"),
-            ("http://cam/i?user=a&pwd=x&n=1", "http://cam/i?user=a&pwd=***&n=1"),
+            ("http://cam/i?user=a&pwd=x&width=640", "http://cam/i?user=***&pwd=***&width=640"),
             ("http://cam/i?Password=x", "http://cam/i?Password=***"),
             ("http://cam/i?access_token=x&api_key=y&auth=z", "http://cam/i?access_token=***&api_key=***&auth=***"),
             ("http://cam/i?%70wd=x", "http://cam/i?%70wd=***"),
-            ("http://cam/i?pwd=a#b", "http://cam/i?pwd=***"),
-            ("http://cam/i?pwd=", "http://cam/i?pwd="),
+            ("http://cam/i?pwd=a#b", "http://cam/i?pwd=***#***"),
+            ("http://cam/i?pwd=a/b;c", "http://cam/i?pwd=***/***;***"),
+            # every name that is not known to be harmless, and text without a name
+            ("http://cam/i?pw=x&psw=x&sid=x&session=x&sig=x&cred=x&foo=x", None),
+            ("http://cam/i?x", "http://cam/i?***"),
+            ("http://cam/i?eHh4==", "http://cam/i?***"),
+            ("http://cam/i?size=big&channel=1&quality=80", "http://cam/i?size=big&channel=1&quality=80"),
+            ("http://cam/i?size=x:y", "http://cam/i?size=***"),
+            ("http://cam/i?size=1;pwd=x", "http://cam/i?size=1;pwd=***"),
+            # name=value in the path
+            ("http://cam/pw=x/i.jpg;sid=x?size=1", "http://cam/pw=***/i.jpg;sid=***?size=1"),
+            ("http://cam/size=1&pwd=x/i.jpg", "http://cam/size=1&pwd=***/i.jpg"),
+            ("http://cam/pw%3Dx/i.jpg", "http://cam/***/i.jpg"),
+            ("http://cam/i#sid=x", "http://cam/i#sid=***"),
             # an unescaped character in the password moves the rest out of the user info
             ("http://u:pa/ss@cam/i", "***"),
             ("http://u:12/ss@cam/i", "***"),
             ("http://u:12#ss@cam/i", "***"),
             ("u:p@cam/i", "***"),
+            ("http://u:12?ss@cam/i", "***"),
+            ("http://a@b:12?ss@cam/i", "***"),
+            ("http://cam/i?mail=a@b", "***"),
             ("", ""),
             (None, ""),
         ],
     )
     def test_mask(self, url, expected):
-        """Credentials disappear, everything else stays readable."""
+        """Credentials disappear, what is known to be harmless stays readable, and restoring is exact."""
+        if expected is None:
+            expected = url.replace("=x", "=***")
         assert mask_url(url) == expected
+        assert restore_url(redact_url(url), url) == (url or "")
 
     def test_restore_unchanged_and_edited(self):
         """The mask is resolved per part, also when other parts of the URL change."""
@@ -191,8 +262,14 @@ class TestCameraUrl:
 
     def test_restore_repeated_names_in_order(self):
         """Two parameters of the same name keep their own values."""
-        stored = "http://cam/i?key=a&key=b"
-        assert restore_url(f"http://cam/x?key={P}&key={P}", stored) == "http://cam/x?key=a&key=b"
+        stored = "http://cam/i?key=a&key=b&c&d"
+        submitted = f"http://cam/x?key={P}&key={P}&{P}&{P}"
+        assert restore_url(submitted, stored) == "http://cam/x?key=a&key=b&c&d"
+
+    def test_query_secret_does_not_move_into_the_path(self):
+        """A plain path segment is shown, so a nameless parameter must not be restored there."""
+        with pytest.raises(SecretError):
+            restore_url(f"http://cam/{P}", "http://cam/i?hidden")
 
     @pytest.mark.parametrize("old, new", [("http:", "https:"), ("cam.example", "evil.example"), (":8080", ":80")])
     def test_other_server_needs_the_credentials_again(self, old, new):
@@ -325,14 +402,51 @@ class TestBrokerTest:
 
     def test_stored_reference_counts_as_not_entered(self, test_client, config_file, broker, monkeypatch):
         """The form sends a visible ${VAR} back unchanged; its value stays with the saved broker."""
+        monkeypatch.setenv("TEST_OTHER", "other-value")
         monkeypatch.setenv("TEST_BROKER_PW", "resolved")
         config_file.write_text(CONFIG.replace(f"'{PASSWORD}'", "${TEST_BROKER_PW}"))
         body = {"broker": "broker.example", "port": 1883, "username": "meter", "password": "${TEST_BROKER_PW}"}
         assert test_client.post("/api/mqtt/test", json=body).json()["success"] is True
         broker.username_pw_set.assert_called_once_with("meter", "resolved")
         broker.reset_mock()
-        assert test_client.post("/api/mqtt/test", json={**body, "broker": "evil.example"}).status_code == 400
+        refused = [
+            {"broker": "evil.example"},
+            {"port": 1884},
+            {"broker": "evil.example", "password": "x${TEST_BROKER_PW}"},
+            {"broker": "evil.example", "password": "p", "username": "${TEST_BROKER_PW}"},
+            {"password": "${TEST_OTHER}"},
+            {"password": "p", "username": "${TEST_OTHER}"},
+            {"username": "${TEST_BROKER_PW}${TEST_OTHER}"},
+        ]
+        for change in refused:
+            response = test_client.post("/api/mqtt/test", json={**body, **change})
+            assert response.status_code == 400, change
+            assert "Save the settings first" in response.json()["message"]
         broker.connect.assert_not_called()
+
+    def test_first_setup_with_a_reference(self, test_client, mock_service, tmp_path, broker, monkeypatch):
+        """Nothing is saved yet: the answer says to save first, and then the same test works."""
+        monkeypatch.setenv("TEST_BROKER_PW", "resolved")
+        mock_service.reload_config.return_value = {}
+        (tmp_path / "config.yaml").write_text("mqtt:\n  broker: 192.168.x.x\n  port: 1883\n")
+        body = {"broker": "broker.example", "port": 1883, "username": "meter", "password": "${TEST_BROKER_PW}"}
+        response = test_client.post("/api/mqtt/test", json=body)
+        assert response.status_code == 400
+        assert "Save the settings first and test then" in response.json()["message"]
+        broker.connect.assert_not_called()
+        assert test_client.post("/api/mqtt/test", json={**body, "password": "typed"}).json()["success"] is True
+        assert test_client.post("/api/mqtt/config", json={"mqtt": body}).status_code == 200
+        assert test_client.post("/api/mqtt/test", json=body).json()["success"] is True
+        broker.username_pw_set.assert_called_with("meter", "resolved")
+
+    def test_warning_does_not_show_resolved_values(self, test_client, config_file, broker, monkeypatch):
+        """A set variable next to an unset one stays hidden."""
+        monkeypatch.setenv("TEST_BROKER_USER", "resolved")
+        monkeypatch.delenv("TEST_UNSET", raising=False)
+        config_file.write_text(CONFIG.replace("username: meter", "username: ${TEST_BROKER_USER}${TEST_UNSET}"))
+        body = {"broker": "broker.example", "port": 1883, "username": "${TEST_BROKER_USER}${TEST_UNSET}"}
+        response = test_client.post("/api/mqtt/test", json=body)
+        assert response.json()["warnings"] == ["Unresolved env var in username: ${TEST_BROKER_USER}${TEST_UNSET}"]
 
     def test_empty_password_means_none(self, test_client, config_file, broker):
         """After Clear the form tests without a password."""
