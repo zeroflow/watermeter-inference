@@ -194,6 +194,13 @@ class TestSharedSecrets:
         with pytest.raises(SecretError, match="mqtt.password is a secret, but a YAML alias"):
             restore(load(SHARED[name].format(pw=password)), STORED)
 
+    def test_a_failed_load_does_not_affect_the_next_one(self):
+        """ruamel keeps state after an error; with a shared instance the next root alias was read as a copy."""
+        with pytest.raises(ValueError):
+            load("a: !!int text\n")
+        with pytest.raises(SecretError):
+            redact(load(SHARED["root alias"].format(pw="hidden")))
+
     @pytest.mark.parametrize("name", SHARED)
     def test_shared_password_is_not_displayed(self, name):
         """A file edited by hand can have such an alias already."""

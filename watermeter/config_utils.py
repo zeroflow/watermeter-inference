@@ -23,16 +23,17 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString, SingleQuotedScala
 
 logger = logging.getLogger(__name__)
 
-# Global YAML instance configured for comment preservation
-_yaml = YAML()
-_yaml.preserve_quotes = True
-_yaml.indent(mapping=2, sequence=4, offset=2)
-_yaml.width = 120  # Line width before wrapping
-
 
 def get_yaml() -> YAML:
-    """Get the configured YAML instance."""
-    return _yaml
+    """New YAML instance configured for comment preservation.
+
+    Never share one: after a failed load or dump it keeps state that makes it misread the next document.
+    """
+    instance = YAML()
+    instance.preserve_quotes = True
+    instance.indent(mapping=2, sequence=4, offset=2)
+    instance.width = 120  # Line width before wrapping
+    return instance
 
 
 def load_config(path: Union[str, Path]) -> CommentedMap:
@@ -52,7 +53,7 @@ def load_config(path: Union[str, Path]) -> CommentedMap:
     path = Path(path)
     with open(path, "r", encoding="utf-8") as f:
         try:
-            config = _yaml.load(f)
+            config = get_yaml().load(f)
         except YAMLError as exc:
             mark = getattr(exc, "problem_mark", None)
             where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
@@ -98,7 +99,7 @@ def save_config(config: CommentedMap, path: Union[str, Path]) -> None:
     """
     path = Path(path)
     with open(path, "w", encoding="utf-8") as f:
-        _yaml.dump(config, f)
+        get_yaml().dump(config, f)
     logger.info(f"Config saved to {path}")
 
 
@@ -112,7 +113,7 @@ def load_config_string(yaml_string: str) -> CommentedMap:
     Returns:
         CommentedMap with the config data
     """
-    return _yaml.load(StringIO(yaml_string))
+    return get_yaml().load(StringIO(yaml_string))
 
 
 def dump_config_string(config: CommentedMap) -> str:
@@ -126,7 +127,7 @@ def dump_config_string(config: CommentedMap) -> str:
         YAML string with comments preserved
     """
     stream = StringIO()
-    _yaml.dump(config, stream)
+    get_yaml().dump(config, stream)
     return stream.getvalue()
 
 
