@@ -182,7 +182,8 @@ Optional environment variables (set in `.env` or `docker-compose.yml`):
   https://huggingface.co/settings/tokens and set it in `.env`.
 - `WATERMETER_ADMIN_PASSWORD` - Pre-seeds the admin password on startup (for example
   `change-me-to-a-long-password`, at least 8 characters). Used only while no password
-  exists yet; ignored once `/data/auth.json` exists.
+  exists yet; ignored once `/data/auth.json` exists. If it cannot be used, the web UI
+  answers 503 and the setup page stays closed; the container log names the reason.
 - `WATERMETER_ADMIN_PASSWORD_FILE` - Path to a file (for example a Docker secret at
   `/run/secrets/watermeter_admin_password`) holding the seed password. Same seed-only rule.
 - `WATERMETER_SETUP_TOKEN_REQUIRED` - Set to `1` to require a setup token on the setup
@@ -193,7 +194,8 @@ Optional environment variables (set in `.env` or `docker-compose.yml`):
   `https://meter.example.lan`).
 - `FORWARDED_ALLOW_IPS` - Address of a trusted reverse proxy (for example `192.168.x.x`).
   The app then trusts its `X-Forwarded-Proto` header, so the session cookie gets the
-  Secure flag over HTTPS. Not needed for plain HTTP on a LAN.
+  Secure flag over HTTPS. Name only the proxy, never `*`: the login throttle uses the
+  client address it reports. Not needed for plain HTTP on a LAN.
 
 See the README section "Authentication" for how these fit together.
 
@@ -246,6 +248,8 @@ docker compose restart
 **HTTP 503 from every page (except `/health`):**
 - `/data/auth.json` is damaged or unreadable. Fix its permissions, restore it from a
   backup, or delete it so the setup page returns. The container log names the problem.
+- Or a password seed (`WATERMETER_ADMIN_PASSWORD` or `WATERMETER_ADMIN_PASSWORD_FILE`)
+  could not be used. Fix it and restart, or run the recovery command above.
 
 **The setup page appears after every restart:**
 - `/data` is not on a persistent volume, so `auth.json` is lost when the container is

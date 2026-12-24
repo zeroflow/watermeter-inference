@@ -4,6 +4,7 @@ Leaf module: standard library only, so the ``set-password`` CLI can import it wi
 """
 
 import base64
+import errno
 import getpass
 import hashlib
 import hmac
@@ -79,6 +80,10 @@ class AuthState(str, Enum):
 
 class AuthStoreError(Exception):
     """The credential store cannot do what was asked (for example replacing a password that was never set)."""
+
+
+class AuthConflictError(AuthStoreError):
+    """The stored record is no longer the one the caller verified."""
 
 
 @dataclass(frozen=True)
@@ -167,6 +172,9 @@ def _utc_now_iso() -> str:
 
 _SECRET_RE = re.compile(r"[0-9a-f]{64}")
 _INSTANCE_ID_RE = re.compile(r"[0-9a-f]{8}")
+# link(2) refused by the filesystem itself (SMB/CIFS, FAT, some FUSE mounts), as opposed to a full or read-only disk
+_NO_HARD_LINK_ERRNOS = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EMLINK, errno.EXDEV})
+
 # Serializes "is it unconfigured? then create it" and password replacement across threads (AUTH-02).
 _WRITE_LOCK = threading.Lock()
 
@@ -222,6 +230,7 @@ class AuthStore:
         self._cache_key: tuple | None = None
         self._cache_value: tuple[AuthState, AuthRecord | None] = (AuthState.UNAVAILABLE, None)
         self._logged: tuple | None = None
+        self._setup_blocked = False
 
     def path(self) -> Path:
         """File this store reads and writes."""
@@ -278,6 +287,14 @@ class AuthStore:
         with self._lock:
             self._cache_key = None
 
+    def block_setup(self) -> None:
+        """Report UNAVAILABLE instead of UNCONFIGURED until this process ends (a password seed failed).
+
+        Only the missing-file case changes: as soon as auth.json exists, for example written by the set-password
+        CLI, the file decides again.
+        """
+        self._setup_blocked = True
+
     def state(self) -> AuthState:
         """UNCONFIGURED when no file exists, CONFIGURED for a valid one, UNAVAILABLE for anything else.
 
@@ -285,7 +302,10 @@ class AuthStore:
         and no-clobber creation needs the path to be absent, so treating it as unconfigured would open a setup page
         that cannot complete.
         """
-        return self._load()[0]
+        state = self._load()[0]
+        if state is AuthState.UNCONFIGURED and self._setup_blocked:
+            return AuthState.UNAVAILABLE
+        return state
 
     def record(self) -> AuthRecord | None:
         """The stored record, or None unless the state is CONFIGURED."""
@@ -310,6 +330,30 @@ class AuthStore:
             raise
         return tmp
 
+    def _create_exclusive(self, data: dict) -> bool:
+        """No-clobber creation without a hard link. False if the file exists already.
+
+        Not atomic for readers: one that looks while the file is being written sees invalid JSON, which counts as
+        UNAVAILABLE and so fails closed.
+        """
+        path = self.path()
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            return False
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(data, handle)
+                handle.flush()
+                os.fsync(handle.fileno())
+            if os.geteuid() == 0:
+                parent = os.stat(path.parent)
+                os.chown(path, parent.st_uid, parent.st_gid)
+        except BaseException:
+            os.unlink(path)  # ours: O_EXCL created it
+            raise
+        return True
+
     def create(self, password_hash: str) -> bool:
         """Create auth.json with a fresh secret and instance ID. False if a file exists in any state (AUTH-02)."""
         path = self.path()
@@ -329,13 +373,23 @@ class AuthStore:
                 os.link(tmp, path)  # atomic and no-clobber: raises FileExistsError if another process won
             except FileExistsError:
                 return False
+            except OSError as exc:
+                if exc.errno not in _NO_HARD_LINK_ERRNOS:
+                    raise
+                return self._create_exclusive(record.to_dict())
             finally:
                 os.unlink(tmp)
                 self._invalidate()
             return True
 
-    def replace_password(self, password_hash: str) -> AuthRecord:
-        """Swap the password hash, keep secret and instance ID, and bump the epoch to end every other session."""
+    def replace_password(self, password_hash: str, expected: AuthRecord | None = None) -> AuthRecord:
+        """Swap the password hash, keep secret and instance ID, and bump the epoch to end every other session.
+
+        Args:
+            password_hash: Hash of the new password.
+            expected: Record the caller verified the current password against. AuthConflictError when the stored
+                record is a different one, so a change in flight never overwrites a reset made on the host.
+        """
         with _WRITE_LOCK:
             current = self.record()
             if current is None:
@@ -349,6 +403,9 @@ class AuthStore:
             )
             tmp = self._write_temp(updated.to_dict())
             try:
+                # Checked last because the set-password CLI is another process and does not take _WRITE_LOCK.
+                if expected is not None and self.record() != expected:
+                    raise AuthConflictError("the admin password was changed meanwhile")
                 os.replace(tmp, self.path())
             except BaseException:
                 os.unlink(tmp)
@@ -537,46 +594,72 @@ def check_setup_token(candidate: str | None) -> bool:
 # -- Environment seed (AUTH-09) --------------------------------------------------------------------------------------
 
 
-def _read_seed_from_env() -> str | None:
-    """Seed password from the _FILE variable (preferred) or the plain variable. None when absent or unreadable."""
-    file_path = os.environ.get(ADMIN_PASSWORD_FILE_ENV)
-    if file_path:
+class SeedResult(Enum):
+    """What bootstrap_from_env did with the password seed."""
+
+    APPLIED = "applied"
+    NOT_SUPPLIED = "not supplied"
+    IGNORED = "ignored"
+    FAILED = "failed"
+
+
+def seed_source() -> str | None:
+    """Name of the variable that supplies the password seed (the _FILE variable wins), or None. Never the value."""
+    for name in (ADMIN_PASSWORD_FILE_ENV, ADMIN_PASSWORD_ENV):
+        if os.environ.get(name):
+            return name
+    return None
+
+
+def _apply_seed(store: AuthStore, source: str) -> str | None:
+    """Create auth.json from the seed. Returns why it failed, or None. Never includes the seed value."""
+    seed = os.environ[source]
+    if source == ADMIN_PASSWORD_FILE_ENV:
         try:
-            raw = Path(file_path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            logger.error(f"Cannot read the password file named by {ADMIN_PASSWORD_FILE_ENV}: {exc}")
-            return None
-        if raw.endswith("\r\n"):
-            return raw[:-2]
-        return raw[:-1] if raw.endswith("\n") else raw
-    return os.environ.get(ADMIN_PASSWORD_ENV) or None
-
-
-def bootstrap_from_env(store: AuthStore | None = None) -> bool:
-    """Create auth.json from the environment while no password exists. True only when a file was written.
-
-    The value is a seed, never an override: once a password exists the variables are ignored. The seed itself is never
-    logged.
-    """
-    seed = _read_seed_from_env()
-    if seed is None:
-        return False
-    store = get_store() if store is None else store
-    state = store.state()
-    if state is AuthState.CONFIGURED:
-        logger.info("Admin password seed from the environment ignored: a password already exists")
-        return False
-    if state is AuthState.UNAVAILABLE:
-        return False  # the store already logged why
+            seed = _strip_one_newline(Path(seed).read_bytes().decode("utf-8"))
+        except OSError as exc:
+            return f"cannot read the password file: {exc}"
+        except UnicodeDecodeError:
+            return "the password file is not UTF-8 text"
     problem = validate_new_password(seed, seed)
     if problem is not None:
-        logger.error(f"Admin password seed from the environment rejected: {problem}")
-        return False
-    if not store.create(hash_password(seed)):
-        logger.info("Admin password seed from the environment not applied: auth.json appeared meanwhile")
-        return False
+        return problem
+    try:
+        store.create(hash_password(seed))
+    except OSError as exc:
+        return f"cannot write {store.path()}: {exc}"
+    # A lost race is fine as long as a usable password exists now.
+    return None if store.state() is AuthState.CONFIGURED else f"{store.path()} is not usable"
+
+
+def bootstrap_from_env(store: AuthStore | None = None) -> SeedResult:
+    """Create auth.json from the environment while no password exists.
+
+    The value is a seed, never an override: once a password exists the variables are ignored. A seed that was
+    supplied but cannot be applied blocks the setup page, because the operator asked for an instance that nobody else
+    can claim. The seed itself is never logged.
+    """
+    source = seed_source()
+    if source is None:
+        return SeedResult.NOT_SUPPLIED
+    store = get_store() if store is None else store
+    if store.state() is AuthState.CONFIGURED:
+        logger.info("Admin password seed from the environment ignored: a password already exists")
+        return SeedResult.IGNORED
+    if store.state() is AuthState.UNAVAILABLE:
+        problem: str | None = f"{store.path()} is not usable"
+    else:
+        problem = _apply_seed(store, source)
+    if problem is not None:
+        store.block_setup()
+        logger.error(
+            f"Admin password seed from {source} not applied: {problem}. The web UI answers 503 and the setup page "
+            "stays closed; readings and MQTT continue. Fix the seed and restart, or run "
+            "'docker exec -it -u watermeter <container> python3 -m watermeter set-password' (no restart needed)."
+        )
+        return SeedResult.FAILED
     logger.info("Admin password seeded from the environment")
-    return True
+    return SeedResult.APPLIED
 
 
 # -- Recovery CLI (AUTH-10) ------------------------------------------------------------------------------------------

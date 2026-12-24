@@ -15,12 +15,20 @@ for arg in "$@"; do
     esac
 done
 
-# Load environment variables (.env contains HF_TOKEN etc.)
+# Read the variables this script uses from .env. A value from the shell wins, as with docker compose.
+ENV_NAMES=(HF_TOKEN WATERMETER_ADMIN_PASSWORD WATERMETER_SETUP_TOKEN_REQUIRED)
 if [ -f .env ]; then
-    set -a
-    source .env
-    set +a
+    source scripts/dotenv.sh
+    dotenv_export .env HF_HOME "${ENV_NAMES[@]}"
 fi
+# Pass them by name only: docker takes the value from the environment, so it never shows up in the process list.
+ENV_FLAGS=()
+for name in "${ENV_NAMES[@]}"; do
+    if [ -n "${!name:-}" ]; then
+        export "${name?}"
+        ENV_FLAGS+=(-e "$name")
+    fi
+done
 
 echo "Building watermeter-dashboard image..."
 docker build . -t watermeter-dashboard
@@ -70,9 +78,7 @@ if [[ $DETACH -eq 1 ]]; then
     -v ./arrows/:/training/arrows \
     -v ./digits/:/training/digits \
     -v ${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface \
-    ${HF_TOKEN:+-e HF_TOKEN="$HF_TOKEN"} \
-    ${WATERMETER_ADMIN_PASSWORD:+-e WATERMETER_ADMIN_PASSWORD="$WATERMETER_ADMIN_PASSWORD"} \
-    ${WATERMETER_SETUP_TOKEN_REQUIRED:+-e WATERMETER_SETUP_TOKEN_REQUIRED="$WATERMETER_SETUP_TOKEN_REQUIRED"} \
+    "${ENV_FLAGS[@]}" \
     watermeter-dashboard
 
   echo "Waiting for container to become ready..."
@@ -106,8 +112,6 @@ else
     -v ./arrows/:/training/arrows \
     -v ./digits/:/training/digits \
     -v ${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface \
-    ${HF_TOKEN:+-e HF_TOKEN="$HF_TOKEN"} \
-    ${WATERMETER_ADMIN_PASSWORD:+-e WATERMETER_ADMIN_PASSWORD="$WATERMETER_ADMIN_PASSWORD"} \
-    ${WATERMETER_SETUP_TOKEN_REQUIRED:+-e WATERMETER_SETUP_TOKEN_REQUIRED="$WATERMETER_SETUP_TOKEN_REQUIRED"} \
+    "${ENV_FLAGS[@]}" \
     watermeter-dashboard
 fi

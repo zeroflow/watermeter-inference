@@ -1,6 +1,7 @@
 """Tests for the setup, login, logout, account and password-change routes on a harness app with the real templates."""
 
 import logging
+import os
 import re
 from pathlib import Path
 
@@ -619,3 +620,108 @@ def test_password_change_success_logs_the_event(logged_in, caplog):
     assert "Admin password changed from testclient" in caplog.text
     assert NEW_PASSWORD not in caplog.text
     assert PASSWORD not in caplog.text
+
+
+# -- storage problems, form limits, throttle identity ----------------------------------------------------------------
+
+
+def test_setup_reports_why_the_password_could_not_be_saved(client, auth_path, monkeypatch, caplog):
+    """A read-only data directory gives a readable reason on the setup page, not a bare 500."""
+
+    def refuse(_password_hash):
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(auth.get_store(), "create", refuse)
+    r = post_form(client, "/setup", {"password": PASSWORD, "confirm": PASSWORD})
+    assert r.status_code == 500
+    assert "could not be saved" in r.text and "Read-only file system" in r.text
+    assert "set-cookie" not in r.headers
+    assert PASSWORD not in caplog.text and PASSWORD not in r.text
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_setup_on_a_really_unwritable_directory(client, auth_path):
+    """Same check with real permissions instead of a stub."""
+    auth_path.parent.mkdir(parents=True)
+    auth_path.parent.chmod(0o500)
+    try:
+        r = post_form(client, "/setup", {"password": PASSWORD, "confirm": PASSWORD})
+    finally:
+        auth_path.parent.chmod(0o700)
+    assert r.status_code == 500 and "Permission denied" in r.text
+
+
+@pytest.mark.parametrize("path", ["/login", "/setup"])
+def test_form_with_too_many_fields_is_413(client, auth_path, password_hash, path):
+    """25 fields are refused like an oversized body."""
+    if path == "/login":
+        assert auth.get_store().create(password_hash)
+    r = post_form(client, path, {f"field{i}": "x" for i in range(25)})
+    assert r.status_code == 413
+
+
+@pytest.mark.parametrize(
+    "ip,key",
+    [
+        ("192.0.2.7", "192.0.2.7"),
+        ("::ffff:192.0.2.7", "192.0.2.7"),
+        ("2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64"),
+        ("2001:db8:1:2:ffff:ffff:ffff:ffff", "2001:db8:1:2::/64"),
+        ("2001:db8:1:3::1", "2001:db8:1:3::/64"),
+        ("fe80::1%eth0", "fe80::/64"),
+        ("testclient", "testclient"),
+        ("unknown", "unknown"),
+    ],
+)
+def test_throttle_key(ip, key):
+    """One IPv6 /64 is one client; IPv4-mapped addresses are the IPv4 client."""
+    assert routes_auth._throttle_key(ip) == key
+
+
+def test_rotating_ipv6_addresses_share_one_limit(configured, clock, monkeypatch, caplog):
+    """A new address per attempt from one /64 is throttled; another /64 is not. The log keeps the full address."""
+    current = {"ip": ""}
+    monkeypatch.setattr(routes_auth, "_client_ip", lambda _request: current["ip"])
+    for i in range(5):
+        current["ip"] = f"2001:db8:1:2::{i + 1:x}"
+        assert post_form(configured, "/login", {"password": "wrong"}).status_code == 401
+        clock.advance(2)
+    current["ip"] = "2001:db8:1:2::ffff"
+    r = post_form(configured, "/login", {"password": "wrong"})
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    current["ip"] = "2001:db8:1:3::1"
+    assert post_form(configured, "/login", {"password": "wrong"}).status_code == 401
+    assert "Failed login from 2001:db8:1:2::5" in caplog.text
+
+
+def test_reset_during_a_password_change_wins(logged_in, auth_path, monkeypatch):
+    """The recovery command runs while the new password is being hashed: the change is refused with 409."""
+    real_hash = auth.hash_password
+    reset_hash = real_hash("reset on the host")
+
+    def hash_while_reset(password):
+        auth.AuthStore(auth_path).replace_password(reset_hash)
+        return real_hash(password)
+
+    monkeypatch.setattr(auth, "hash_password", hash_while_reset)
+    client = logged_in[0]
+    r = client.post(
+        "/api/auth/password", json={"current": PASSWORD, "new": "browser password", "confirm": "browser password"}
+    )
+    assert r.status_code == 409 and r.json()["success"] is False
+    assert "set-cookie" not in r.headers
+    assert auth.verify_password("reset on the host", auth.get_store().record().password_hash)
+
+
+def test_forms_load_the_double_submit_guard(client, password_hash):
+    """Setup and login pages load auth-form.js; the Account page says how to end other sessions."""
+    assert "/static/auth-form.js" in client.get("/setup").text
+    assert client.get("/static/auth-form.js").status_code == 200
+    assert auth.get_store().create(password_hash)
+    assert "/static/auth-form.js" in client.get("/login").text
+
+
+def test_account_page_explains_logout_scope(logged_in):
+    """IN-02: logout is local, the password change is the revocation."""
+    text = logged_in[0].get("/account").text
+    assert "this browser only" in text and "change the password" in text

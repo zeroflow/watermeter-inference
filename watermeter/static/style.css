@@ -2164,6 +2164,11 @@ main {
     margin-top: 8px;
 }
 
+.auth-form .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 .auth-error,
 .auth-notice,
 .auth-success {

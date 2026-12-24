@@ -14,9 +14,10 @@ PW="$2"
 JAR=$(mktemp)
 trap 'rm -f "$JAR"' EXIT
 
-# Wait up to 120 s (60 tries, 2 s apart) for the container to answer on /health.
+# Wait for the container to answer on /health: 60 tries, 2 s apart (AUTH_SMOKE_TRIES overrides the count).
+TRIES="${AUTH_SMOKE_TRIES:-60}"
 ready=0
-for i in $(seq 1 60); do
+for i in $(seq 1 "$TRIES"); do
   if curl -sf -o /dev/null "$BASE/health"; then
     ready=1
     echo "PASS health: /health answered after ${i} tries"
@@ -25,7 +26,7 @@ for i in $(seq 1 60); do
   sleep 2
 done
 if [ "$ready" -ne 1 ]; then
-  echo "FAIL health: $BASE/health never answered within 120 s" >&2
+  echo "FAIL health: $BASE/health did not answer after $TRIES tries" >&2
   exit 1
 fi
 
@@ -33,7 +34,8 @@ fi
 check() {
   local name="$1" expected="$2" code
   shift 2
-  code=$(curl -s -o /dev/null -w '%{http_code}' "$@")
+  # Without the fallback, set -e would end the script here with no message when curl itself fails.
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$@") || code="no response (curl exit $?)"
   if [ "$code" != "$expected" ]; then
     echo "FAIL $name: expected HTTP $expected, got $code" >&2
     exit 1

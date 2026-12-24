@@ -23,8 +23,8 @@ Keep `os.link` as the first choice, because readers never see a partial file. On
 ### D3: Normalize only the throttle key
 IPv6 addresses collapse to their /64 network and IPv4-mapped addresses to plain IPv4. The log keeps the full address.
 
-### D4: Password change checks the epoch
-`replace_password` takes the epoch that was verified and refuses if the stored epoch has moved.
+### D4: Password change checks the verified record
+`replace_password` takes the record that was verified and refuses if the stored one differs. The epoch alone is not enough: deleting `auth.json` and running setup again starts at epoch 1. The check runs again right before the file is swapped, because the recovery command is another process.
 
 ### D5: Info findings
 | Finding | Resolution |

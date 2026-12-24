@@ -65,7 +65,12 @@ fi
 # --- Admin password for this throwaway instance ---
 ADMIN_PW=""
 if [[ $SETUP -eq 0 ]]; then
-    ADMIN_PW=$(openssl rand -hex 16)
+    # od instead of openssl: part of coreutils, so present on every host
+    ADMIN_PW=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+    if [[ ${#ADMIN_PW} -ne 32 ]]; then
+        echo "ERROR: Could not generate an admin password from /dev/urandom" >&2
+        exit 1
+    fi
 fi
 
 report_login() {

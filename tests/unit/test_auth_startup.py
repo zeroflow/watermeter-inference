@@ -3,12 +3,17 @@
 import asyncio
 import json
 import logging
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from watermeter import auth
 
 SEED = "seeded-password-123"
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
@@ -125,3 +130,42 @@ def test_lifespan_calls_auth_startup_before_the_reading_loop_starts():
 
     source = inspect.getsource(module.lifespan)
     assert source.index("await _auth_startup()") < source.index("service.start_mqtt()")
+
+
+@pytest.mark.parametrize("problem", ["short", "unreadable file"])
+def test_failed_seed_answers_503_and_recovers_with_the_cli(app_module, auth_path, is_mount, monkeypatch, caplog, problem):
+    """Through the real app: closed setup page, no password can be set, login works right after the recovery command."""
+    if problem == "short":
+        monkeypatch.setenv(auth.ADMIN_PASSWORD_ENV, "abc12")
+    else:
+        monkeypatch.setenv(auth.ADMIN_PASSWORD_FILE_ENV, str(auth_path.parent / "missing-secret"))
+    with caplog.at_level(logging.INFO):
+        _run(app_module)
+    assert "abc12" not in caplog.text
+    assert "is open to anyone" not in caplog.text
+    client = TestClient(app_module.app)
+    page = client.get("/setup")
+    assert page.status_code == 503 and "container log" in page.text
+    form = {"password": SEED, "confirm": SEED}
+    assert client.post("/setup", data=form).status_code == 503
+    assert not auth_path.exists()
+
+    result = subprocess.run(
+        [sys.executable, "-m", "watermeter", "set-password", "--auth-file", str(auth_path)],
+        input=SEED + "\n", capture_output=True, text=True, timeout=30, cwd=ROOT,
+    )
+    assert result.returncode == 0, result.stderr
+    r = client.post("/login", data={"password": SEED}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+
+
+def test_crash_while_seeding_keeps_setup_closed(app_module, auth_path, is_mount, monkeypatch):
+    """An unexpected error with a seed supplied also fails closed."""
+    monkeypatch.setenv(auth.ADMIN_PASSWORD_ENV, SEED)
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("seed exploded")
+
+    monkeypatch.setattr(auth, "bootstrap_from_env", boom)
+    _run(app_module)
+    assert auth.get_store().state() is auth.AuthState.UNAVAILABLE

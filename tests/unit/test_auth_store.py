@@ -1,5 +1,6 @@
 """Tests for the admin credential store, scrypt hashing, session tokens and cookie builders."""
 
+import errno
 import json
 import logging
 import os
@@ -466,3 +467,96 @@ def test_verify_password_refuses_oversized_parameters_promptly(stored, monkeypat
     """A tampered hash cannot make verify_password allocate gigabytes: it never reaches scrypt."""
     monkeypatch.setattr(auth.hashlib, "scrypt", lambda *a, **k: pytest.fail("scrypt must not run"))
     assert auth.verify_password("whatever", stored) is False
+
+
+# -- filesystems without hard links ----------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def no_hard_links(monkeypatch):
+    """os.link fails like on an SMB or FAT mount."""
+
+    def refuse(_src, _dst):
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(auth.os, "link", refuse)
+
+
+def test_create_without_hard_links(store, auth_path, password_hash, no_hard_links):
+    """The exclusive-create fallback writes the same 0600 file and leaves nothing else behind."""
+    assert store.create(password_hash) is True
+    assert store.record().password_hash == password_hash
+    assert stat.S_IMODE(os.stat(auth_path).st_mode) == 0o600
+    assert os.listdir(auth_path.parent) == [auth_path.name]
+    assert store.create(password_hash) is False
+
+
+def test_concurrent_create_without_hard_links_has_one_winner(auth_path, no_hard_links):
+    """Separate stores stand in for separate processes: only O_EXCL decides."""
+    auth_path.parent.mkdir(parents=True)
+    records = [
+        auth.AuthRecord(f"$scrypt${i}", "ab" * 32, "0123abcd", 1, "2026-01-01T00:00:00Z").to_dict() for i in range(10)
+    ]
+    barrier = threading.Barrier(10)
+    results = [None] * 10
+
+    def attempt(i):
+        barrier.wait()
+        results[i] = auth.AuthStore(auth_path)._create_exclusive(records[i])
+
+    threads = [threading.Thread(target=attempt, args=(i,)) for i in range(10)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert results.count(True) == 1
+    assert json.loads(auth_path.read_text()) == records[results.index(True)]
+
+
+def test_failed_exclusive_create_removes_the_partial_file(store, auth_path, password_hash, no_hard_links, monkeypatch):
+    """A disk that fills up during the fallback leaves no broken auth.json that would lock the owner out."""
+    calls = []
+
+    def full_on_second_sync(_fd):
+        calls.append(1)
+        if len(calls) == 2:  # the first sync is the temp file
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(auth.os, "fsync", full_on_second_sync)
+    with pytest.raises(OSError):
+        store.create(password_hash)
+    assert os.listdir(auth_path.parent) == []
+    assert store.state() is auth.AuthState.UNCONFIGURED
+
+
+def test_other_link_errors_are_not_hidden(store, password_hash, monkeypatch):
+    """Only "links are not supported" uses the fallback; a real storage error is raised."""
+
+    def broken(_src, _dst):
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(auth.os, "link", broken)
+    with pytest.raises(OSError):
+        store.create(password_hash)
+
+
+# -- password change against a reset ---------------------------------------------------------------------------------
+
+
+def test_replace_password_refuses_when_the_epoch_moved(store, auth_path, record):
+    """The CLI replaced the password after the caller verified the old one."""
+    auth.AuthStore(auth_path).replace_password(auth.hash_password("reset on the host"))
+    before = auth_path.read_bytes()
+    with pytest.raises(auth.AuthConflictError):
+        store.replace_password("$scrypt$x", record)
+    assert auth_path.read_bytes() == before
+    assert os.listdir(auth_path.parent) == [auth_path.name]
+
+
+def test_replace_password_refuses_a_recreated_file_with_the_same_epoch(store, auth_path, record, password_hash):
+    """Deleting auth.json and running setup again starts at epoch 1 as well, so the epoch alone is not enough."""
+    auth_path.unlink()
+    assert store.create(password_hash)
+    assert store.record().epoch == record.epoch
+    with pytest.raises(auth.AuthConflictError):
+        store.replace_password("$scrypt$x", record)

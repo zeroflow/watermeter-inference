@@ -41,6 +41,9 @@ def isolate_outside_world(monkeypatch):
                 if getattr(module, original.__name__, None) is original:
                     monkeypatch.setattr(module, original.__name__, stub)
 
+    # A failed password seed blocks the setup page of the process-wide store until the process ends.
+    monkeypatch.setattr(auth.get_store(), '_setup_blocked', False)
+
     # Mounts and routes a test adds to the shared app are removed again.
     monkeypatch.setattr(app_module.app.router, 'routes', list(app_module.app.router.routes))
 

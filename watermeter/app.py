@@ -46,17 +46,12 @@ async def _auth_startup() -> None:
     """Seed the admin password from the environment and announce the auth state in the log.
 
     Never raises (D-07): the gate covers HTTP only, so a failure here must not delay the reading loop, MQTT or the
-    stats loop. If the store is unusable the middleware keeps the web UI locked on its own.
+    stats loop. If the store is unusable or a supplied seed failed, the middleware keeps the web UI locked.
     """
     try:
         # AUTH-09: seed only, never an override. The value is never logged, only the variable that supplied it.
-        if await asyncio.to_thread(auth.bootstrap_from_env):
-            source = (
-                auth.ADMIN_PASSWORD_FILE_ENV
-                if os.environ.get(auth.ADMIN_PASSWORD_FILE_ENV)
-                else auth.ADMIN_PASSWORD_ENV
-            )
-            logger.info(f"Admin password set from {source}; the setup page stays closed")
+        if await asyncio.to_thread(auth.bootstrap_from_env) is auth.SeedResult.APPLIED:
+            logger.info(f"Admin password set from {auth.seed_source()}; the setup page stays closed")
         state = auth.get_store().state()
         if state is auth.AuthState.UNCONFIGURED:
             logger.warning(
@@ -65,16 +60,17 @@ async def _auth_startup() -> None:
             )
             if auth.setup_token_required():
                 auth.get_setup_token()  # logs the token when it generates it (D-09)
-        seeded_by_env = bool(os.environ.get(auth.ADMIN_PASSWORD_ENV) or os.environ.get(auth.ADMIN_PASSWORD_FILE_ENV))
         data_dir = auth.auth_file_path().parent
-        if not seeded_by_env and not os.path.ismount(str(data_dir)):
+        if auth.seed_source() is None and not os.path.ismount(str(data_dir)):
             logger.warning(
                 f"{data_dir} is not a mounted volume: the admin password and all sessions are lost when the "
                 f"container is recreated. Mount a persistent volume (for example ./data:/data) or set "
                 f"{auth.ADMIN_PASSWORD_ENV} so the password is seeded on every start."
             )
     except Exception as e:
-        logger.error(f"Auth startup checks failed: {e}; the web UI stays locked, readings and MQTT continue")
+        if auth.seed_source() is not None:
+            auth.get_store().block_setup()  # unknown outcome: keep the setup page closed (no effect once configured)
+        logger.error(f"Auth startup checks failed: {e}; readings and MQTT continue")
 
 
 @asynccontextmanager

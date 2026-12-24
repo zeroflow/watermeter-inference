@@ -14,6 +14,7 @@ STDLIB_ALLOWLIST = {
     "collections",
     "dataclasses",
     "enum",
+    "errno",
     "getpass",
     "hashlib",
     "hmac",
@@ -213,14 +214,14 @@ def test_setup_token_is_never_written_to_disk(auth_path, monkeypatch, tmp_path):
 
 def test_bootstrap_without_env_does_nothing(auth_path):
     """No seed variable means nothing happens."""
-    assert auth.bootstrap_from_env() is False
+    assert auth.bootstrap_from_env() is auth.SeedResult.NOT_SUPPLIED
     assert not auth_path.exists()
 
 
 def test_bootstrap_seeds_from_plain_variable(auth_path, monkeypatch):
     """An 8+ character seed creates auth.json when none exists."""
     monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD", "seed-password-1")
-    assert auth.bootstrap_from_env() is True
+    assert auth.bootstrap_from_env() is auth.SeedResult.APPLIED
     record = auth.get_store().record()
     assert auth.verify_password("seed-password-1", record.password_hash) is True
 
@@ -231,7 +232,7 @@ def test_bootstrap_file_variable_wins_and_strips_one_newline(auth_path, monkeypa
     secret.write_text("from-the-file\n")
     monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD_FILE", str(secret))
     monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD", "from-the-variable")
-    assert auth.bootstrap_from_env() is True
+    assert auth.bootstrap_from_env() is auth.SeedResult.APPLIED
     record = auth.get_store().record()
     assert auth.verify_password("from-the-file", record.password_hash) is True
     assert auth.verify_password("from-the-variable", record.password_hash) is False
@@ -242,16 +243,16 @@ def test_bootstrap_strips_crlf_but_only_one_line_ending(auth_path, monkeypatch, 
     secret = tmp_path / "secret.txt"
     secret.write_bytes(b"windows-style\r\n")
     monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD_FILE", str(secret))
-    assert auth.bootstrap_from_env() is True
+    assert auth.bootstrap_from_env() is auth.SeedResult.APPLIED
     assert auth.verify_password("windows-style", auth.get_store().record().password_hash) is True
 
 
-def test_bootstrap_unreadable_file_variable_logs_and_returns_false(auth_path, monkeypatch, tmp_path, caplog):
+def test_bootstrap_unreadable_file_variable_logs_and_fails(auth_path, monkeypatch, tmp_path, caplog):
     """A missing secret file is reported by variable name and nothing is created."""
     monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD_FILE", str(tmp_path / "missing.txt"))
     monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD", "from-the-variable")
     with caplog.at_level(logging.ERROR, logger="watermeter.auth"):
-        assert auth.bootstrap_from_env() is False
+        assert auth.bootstrap_from_env() is auth.SeedResult.FAILED
     assert "WATERMETER_ADMIN_PASSWORD_FILE" in caplog.text
     assert not auth_path.exists()
 
@@ -260,7 +261,7 @@ def test_bootstrap_short_seed_writes_nothing_and_is_not_logged(auth_path, monkey
     """A 7-character seed is refused with an error that does not contain the value."""
     monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD", "s3cr3t!")
     with caplog.at_level(logging.DEBUG, logger="watermeter.auth"):
-        assert auth.bootstrap_from_env() is False
+        assert auth.bootstrap_from_env() is auth.SeedResult.FAILED
     assert not auth_path.exists()
     assert any(r.levelno == logging.ERROR for r in caplog.records)
     assert "s3cr3t!" not in caplog.text
@@ -272,7 +273,7 @@ def test_bootstrap_ignores_seed_once_a_password_exists(auth_path, monkeypatch):
     assert store.create(auth.hash_password("original-password")) is True
     before = auth_path.read_bytes()
     monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD", "different-password")
-    assert auth.bootstrap_from_env() is False
+    assert auth.bootstrap_from_env() is auth.SeedResult.IGNORED
     assert auth_path.read_bytes() == before
 
 
@@ -281,7 +282,7 @@ def test_bootstrap_leaves_unavailable_file_alone(auth_path, monkeypatch):
     auth_path.parent.mkdir(parents=True)
     auth_path.write_text("garbage")
     monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD", "seed-password-1")
-    assert auth.bootstrap_from_env() is False
+    assert auth.bootstrap_from_env() is auth.SeedResult.FAILED
     assert auth_path.read_text() == "garbage"
 
 
@@ -289,7 +290,7 @@ def test_bootstrap_never_logs_the_seed_value(auth_path, monkeypatch, caplog):
     """A successful seed logs that it happened, not the password."""
     monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD", "very-secret-seed")
     with caplog.at_level(logging.DEBUG):
-        assert auth.bootstrap_from_env() is True
+        assert auth.bootstrap_from_env() is auth.SeedResult.APPLIED
     assert "very-secret-seed" not in caplog.text
     assert "seeded" in caplog.text.lower()
 
@@ -300,8 +301,52 @@ def test_bootstrap_accepts_an_explicit_store(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD", "seed-password-1")
     store = auth.AuthStore(tmp_path / "other" / "auth.json")
-    assert auth.bootstrap_from_env(store) is True
+    assert auth.bootstrap_from_env(store) is auth.SeedResult.APPLIED
     assert (tmp_path / "other" / "auth.json").is_file()
+
+
+def test_failed_seed_blocks_setup_until_a_password_exists(auth_path, monkeypatch):
+    """After a failed seed the store is UNAVAILABLE and refuses creation; a file from the recovery CLI wins."""
+    monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD", "short")
+    assert auth.bootstrap_from_env() is auth.SeedResult.FAILED
+    store = auth.get_store()
+    assert store.state() is auth.AuthState.UNAVAILABLE
+    assert store.create(auth.hash_password("someone-elses-password")) is False
+    # The recovery command is another process, so it has its own store without the block.
+    assert auth.AuthStore(auth_path).create(auth.hash_password("recovered-password")) is True
+    assert store.state() is auth.AuthState.CONFIGURED
+    assert auth.verify_password("recovered-password", store.record().password_hash)
+
+
+def test_seed_with_a_failing_store_is_reported_without_the_value(auth_path, monkeypatch, caplog):
+    """A data directory that cannot be written counts as a failed seed, not as an open setup page."""
+    monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD", "very-secret-seed")
+
+    def refuse(_self, _data):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(auth.AuthStore, "_write_temp", refuse)
+    assert auth.bootstrap_from_env() is auth.SeedResult.FAILED
+    assert auth.get_store().state() is auth.AuthState.UNAVAILABLE
+    assert "Permission denied" in caplog.text and "set-password" in caplog.text
+    assert "very-secret-seed" not in caplog.text
+
+
+@pytest.mark.parametrize("content", [b"", b"\n", b"\xff\xfe-not-utf-8"])
+def test_unusable_secret_file_content_is_a_failed_seed(auth_path, monkeypatch, tmp_path, content):
+    """An empty or undecodable secret file closes the setup page as well."""
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(content)
+    monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD_FILE", str(secret))
+    assert auth.bootstrap_from_env() is auth.SeedResult.FAILED
+
+
+def test_unreadable_secret_file_is_ignored_once_a_password_exists(auth_path, monkeypatch, tmp_path):
+    """The seed no longer matters after setup, so a missing secret file must not lock the owner out."""
+    assert auth.get_store().create(auth.hash_password("original-password"))
+    monkeypatch.setenv("WATERMETER_ADMIN_PASSWORD_FILE", str(tmp_path / "missing.txt"))
+    assert auth.bootstrap_from_env() is auth.SeedResult.IGNORED
+    assert auth.get_store().state() is auth.AuthState.CONFIGURED
 
 
 # -- leaf module -----------------------------------------------------------------------------------------------------
