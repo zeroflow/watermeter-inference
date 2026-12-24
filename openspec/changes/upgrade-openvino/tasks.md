@@ -20,5 +20,5 @@
 
 ## 4. Docs
 
-- [ ] 4.1 Add the CPU requirement (AVX2, no image for older CPUs) and the upgrade note to `README.md` and `DOCKER.md` (part of BL-50); verify the documented commands
+- [x] 4.1 Add the CPU requirement (AVX2, no image for older CPUs) and the upgrade note to `README.md` and `DOCKER.md` (part of BL-50); verify the documented commands
 - [ ] 4.2 Update the debug instance after telling the maintainer; verify the first readings are accepted and match the previous value
