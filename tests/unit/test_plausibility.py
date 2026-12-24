@@ -274,3 +274,25 @@ class TestEvaluateJitterAndReanchor:
 
     def test_validate_plausibility_wrapper_still_returns_tuple(self, chk):
         assert chk.validate_plausibility(56.5990, 56.5999, datetime.now())[0] is True
+
+
+class TestRateSpikeWarning:
+    """A single fast reading after normal ones is accepted with a warning that names the average rate."""
+
+    @pytest.mark.parametrize(
+        ("minutes_ago", "average"),
+        [((120, 60), "0.10"), ((60, 60), "N/A")],
+        ids=["average rate", "no average, because both entries have the same time"],
+    )
+    def test_accepted_with_a_warning(self, checker, rate_tracker, minutes_ago, average):
+        now = datetime.now()
+        for value, minutes in zip((99.9, 100.0), minutes_ago):
+            rate_tracker.add(value, now - timedelta(minutes=minutes))
+        assert len(rate_tracker) == 2
+
+        is_valid, warnings = checker.validate_plausibility(100.1, 100.0, now - timedelta(minutes=1))
+
+        assert is_valid is True
+        assert len(warnings) == 1
+        assert warnings[0].startswith("Rate spike: ")
+        assert f"(avg: {average}, max: " in warnings[0]

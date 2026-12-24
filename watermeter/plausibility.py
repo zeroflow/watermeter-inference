@@ -190,7 +190,8 @@ class PlausibilityChecker:
                                 self.reset_reanchor()
                                 return PlausibilityResult(False, warnings)
                             else:
-                                msg = f"Rate spike: {rate_per_hour:.2f} m³/h (avg: {avg_rate:.2f if avg_rate else 'N/A'}, max: {config['max_rate_per_hour']})"
+                                avg_text = "N/A" if avg_rate is None else f"{avg_rate:.2f}"
+                                msg = f"Rate spike: {rate_per_hour:.2f} m³/h (avg: {avg_text}, max: {config['max_rate_per_hour']})"
                                 warnings.append(msg)
                                 logger.warning(msg)
                         else:
