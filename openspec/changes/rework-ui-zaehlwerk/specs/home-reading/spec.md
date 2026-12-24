@@ -1,0 +1,98 @@
+# Spec Delta
+
+## Purpose
+
+Defines how Home presents the meter reading, the evidence behind each digit, and the one state the reading is in.
+
+## ADDED Requirements
+
+### Requirement: The register shows the accepted reading
+Home SHALL show the last accepted reading as one roller per digit and dial, for any configured number of them. Decimal places SHALL be distinguishable from whole cubic metres. A rejected reading SHALL NOT replace it.
+
+#### Scenario: Reading rejected
+- **WHEN** 12.3000 was accepted and a new reading of 15.9000 is rejected
+- **THEN** the rollers still show 12.3000
+
+#### Scenario: Reading of zero
+- **WHEN** the accepted reading is 0
+- **THEN** the register shows zeros instead of a "no data" message
+
+### Requirement: Evidence below each digit
+Below each roller, Home SHALL show the camera crop and the raw value of the latest reading for that position, and its place value. The confidence SHALL be shown only when it is below the configured threshold.
+
+#### Scenario: Raw value differs from the roller
+- **WHEN** a dial reads 1.44 and the roller shows 1
+- **THEN** the raw value 1.44 is visible below the crop
+
+#### Scenario: No image yet
+- **WHEN** the service was restarted and has not read yet
+- **THEN** the rollers show the stored reading and the crop areas say that there is no image yet
+
+### Requirement: Enlarged crop
+Selecting a crop SHALL show it enlarged and offer to send it to labelling.
+
+#### Scenario: Send to labelling
+- **WHEN** the user opens a crop and chooses to send it to labelling
+- **THEN** the image appears among the unlabelled images and the page confirms it
+
+### Requirement: Exactly one status
+Home SHALL show exactly one state: fault, check, reading in progress or accepted. The first that applies in this order SHALL win. Further findings SHALL be listed below the leading one, not as another status.
+
+#### Scenario: Accepted with a finding
+- **WHEN** a reading is accepted although two dials do not match
+- **THEN** one status "check" appears, and no "OK" next to it
+
+#### Scenario: Two findings
+- **WHEN** MQTT is disconnected and a dial needs a look
+- **THEN** one status is shown and both findings can be read in it
+
+#### Scenario: Health problem while reading
+- **WHEN** a new reading starts while the health result is a problem
+- **THEN** the fault stays visible
+
+### Requirement: Findings are explained
+Each finding SHALL say what is unusual, whether the shown value counts and what the user can do. Findings about a position SHALL name it with the read value and, if known, the expected one.
+
+#### Scenario: Dials do not match
+- **WHEN** A1 reads 1.44 and A2 reads 8.25
+- **THEN** the status names both values and the value A1 should be near
+
+#### Scenario: Rejected reading
+- **WHEN** a reading is rejected
+- **THEN** the status names the rejected value, the reason and the value that is kept
+
+#### Scenario: Unknown finding
+- **WHEN** a warning has no prepared explanation
+- **THEN** its original text is shown instead of being dropped
+
+### Requirement: One marked position
+At most one position in the register SHALL be marked: the one the leading finding is about.
+
+#### Scenario: Leading finding without a position
+- **WHEN** the leading finding is that MQTT is disconnected
+- **THEN** no position is marked
+
+### Requirement: Home stays current
+Home SHALL refresh by itself at a configurable interval of 2 to 60 seconds, by default 5. It SHALL NOT be possible to turn the refresh off.
+
+#### Scenario: Existing configuration
+- **WHEN** an install has no interval configured or an unusable value
+- **THEN** Home refreshes every 5 seconds
+
+#### Scenario: Reading in progress
+- **WHEN** a new reading is running
+- **THEN** the register stays visible
+
+### Requirement: Readable by screen readers
+The register SHALL be announced as one value with its unit. A changed status SHALL be announced once, and an unchanged one not again.
+
+#### Scenario: Refresh without a change
+- **WHEN** Home refreshes ten times with the same state
+- **THEN** a screen reader announces nothing
+
+### Requirement: Heading names the meter
+Home SHALL use the configured device name as its heading and show when the reading was accepted.
+
+#### Scenario: Named meter
+- **WHEN** the device name is "Garden meter"
+- **THEN** the heading of Home is "Garden meter"

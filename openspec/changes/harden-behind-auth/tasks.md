@@ -18,17 +18,17 @@
 
 ## 3. Heavy jobs
 
-- [ ] 3.1 Add the job guard (D5) and use it for trigger, synthetic generation, mislabel scan and training start; verify tests for 409, 429 with `Retry-After`, and unaffected cyclic readings
-- [ ] 3.2 Limit the training queue to 5; verify the existing queue tests and a new one for a full queue
-- [ ] 3.3 Run the mislabel scan in a worker thread; verify `/health` answers within one second during a scan
-- [ ] 3.4 Show refusals in the UI; verify in a browser for each of the four actions
+- [x] 3.1 Add the job guard (D5) and use it for trigger, synthetic generation, mislabel scan and training start; verify tests for 409, 429 with `Retry-After`, and unaffected cyclic readings
+- [x] 3.2 Limit the training queue to 200; verify the existing queue tests, a full curated matrix that is accepted completely, and a new test for a full queue
+- [x] 3.3 Run the mislabel scan in a worker thread; verify `/health` answers within one second during a scan
+- [x] 3.4 Show refusals in the UI; verify in a browser for each of the four actions
 
 ## 4. Headers and offline use
 
-- [ ] 4.1 Add the headers middleware and `security.frame_ancestors` with its schema entry (D6); verify tests for pages, 401, 403, 404 and static files, with and without the setting
-- [ ] 4.2 Serve htmx from `static/` (D7); verify no template refers to unpkg and the dashboard refreshes with external hosts blocked
-- [ ] 4.3 Add the plain text fallback to the config editor; verify load, validate and save with the CDN blocked, and the normal editor with it reachable
-- [ ] 4.4 Document framing in Home Assistant in the README; verify with a page on another origin that is allowed, and one that is not
+- [x] 4.1 Add the headers middleware and `security.frame_ancestors` with its schema entry (D6); verify tests for pages, 401, 403, 404 and static files, with and without the setting
+- [x] 4.2 Serve htmx from `static/` (D7); verify no template refers to unpkg and the dashboard refreshes with external hosts blocked
+- [x] 4.3 Add the plain text fallback to the config editor; verify load, validate and save with the CDN blocked, and the normal editor with it reachable
+- [x] 4.4 Document framing in Home Assistant in the README; verify with a page on another origin that is allowed, and one that is not
 
 ## 5. Records and integration check
 

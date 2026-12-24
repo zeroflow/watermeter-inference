@@ -1,20 +1,69 @@
-let editor = null;
+const MONACO_URL = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs';
+const MONACO_TIMEOUT_MS = 10000;
+
+let editor = null; // the Monaco editor or the plain text field: both offer getValue() and setValue()
 let originalContent = '';
 let hasUnsavedChanges = false;
 
-// Configure Monaco loader
-require.config({
-    paths: {
-        'vs': 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs'
-    }
-});
+loadMonaco();
 
-// Load Monaco and initialize
-require(['vs/editor/editor.main'], function() {
-    initEditor();
-});
+// Load Monaco from its CDN. Without internet access the request fails or hangs; both lead to the plain text field.
+function loadMonaco() {
+    let decided = false;
+    const decide = (init) => {
+        if (decided) return; // whatever arrives later must not replace a field that is already in use
+        decided = true;
+        clearTimeout(timer);
+        init();
+        // Hide loading overlay
+        document.getElementById('loading-overlay').classList.add('hidden');
+        // Load config and HA publish state
+        loadConfig();
+        loadHaPublishState();
+    };
+    const fallBack = () => decide(initPlainEditor);
+    const timer = setTimeout(fallBack, MONACO_TIMEOUT_MS);
 
-function initEditor() {
+    const loader = document.createElement('script');
+    loader.src = MONACO_URL + '/loader.js';
+    loader.onerror = fallBack;
+    loader.onload = () => {
+        require.config({ paths: { 'vs': MONACO_URL } });
+        require(['vs/editor/editor.main'], () => decide(initMonaco), fallBack);
+    };
+    document.head.appendChild(loader);
+}
+
+// Plain text field with the same functions, for browsers that cannot reach the CDN
+function initPlainEditor() {
+    const field = document.createElement('textarea');
+    field.id = 'plain-editor';
+    field.className = 'plain-editor';
+    field.spellcheck = false;
+    field.wrap = 'off';
+    field.setAttribute('autocapitalize', 'off');
+    field.setAttribute('aria-label', 'config.yaml');
+    field.addEventListener('input', trackChanges);
+    field.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+            e.preventDefault();
+            saveConfig();
+        }
+    });
+    document.getElementById('editor').appendChild(field);
+    document.getElementById('plain-editor-note').hidden = false;
+    editor = {
+        getValue: () => field.value,
+        setValue: (text) => { field.value = text; },
+    };
+}
+
+function trackChanges() {
+    hasUnsavedChanges = editor.getValue() !== originalContent;
+    updateStatus();
+}
+
+function initMonaco() {
     // Register YAML language configuration
     monaco.languages.register({ id: 'yaml' });
 
@@ -56,23 +105,12 @@ function initEditor() {
     observer.observe(document.documentElement, { attributes: true });
 
     // Track changes
-    editor.onDidChangeModelContent(() => {
-        const currentContent = editor.getValue();
-        hasUnsavedChanges = currentContent !== originalContent;
-        updateStatus();
-    });
+    editor.onDidChangeModelContent(trackChanges);
 
     // Keyboard shortcuts
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
         saveConfig();
     });
-
-    // Hide loading overlay
-    document.getElementById('loading-overlay').classList.add('hidden');
-
-    // Load config and HA publish state
-    loadConfig();
-    loadHaPublishState();
 }
 
 function updateStatus() {
@@ -91,6 +129,7 @@ function updateStatus() {
 }
 
 async function loadConfig() {
+    if (!editor) return; // still loading; the config follows
     try {
         const statusEl = document.getElementById('editor-status');
         statusEl.textContent = 'Loading...';
@@ -100,8 +139,8 @@ async function loadConfig() {
         const data = await response.json();
 
         if (data.success) {
-            originalContent = data.content;
             editor.setValue(data.content);
+            originalContent = editor.getValue(); // both editors may normalize line endings
             hasUnsavedChanges = false;
             updateStatus();
         } else {

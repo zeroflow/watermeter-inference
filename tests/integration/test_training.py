@@ -10,6 +10,8 @@ import time
 
 import pytest
 
+from .cooldown import post_after_cooldown
+
 pytestmark = pytest.mark.integration
 
 # Small config for fast training
@@ -83,7 +85,7 @@ def test_training_e2e(api):
     before = _model_ids(api)
 
     # Start training
-    r = api.post("/api/training/start", json=FAST_TRAINING_CONFIG)
+    r = post_after_cooldown(api, "/api/training/start", **FAST_TRAINING_CONFIG)
     assert r.status_code == 200
     data = r.json()
     assert data["success"] is True
@@ -116,7 +118,7 @@ def test_training_cancel(api):
     if not enough:
         pytest.skip(f"Not enough digits ground truth data ({total} images)")
 
-    r = api.post("/api/training/start", json=FAST_TRAINING_CONFIG)
+    r = post_after_cooldown(api, "/api/training/start", **FAST_TRAINING_CONFIG)
     assert r.status_code == 200
     job_id = r.json()["job_id"]
 
@@ -139,7 +141,7 @@ def test_training_queue(api):
         pytest.skip(f"Not enough digits ground truth data ({total} images)")
 
     # Start first job
-    r = api.post("/api/training/start", json=FAST_TRAINING_CONFIG)
+    r = post_after_cooldown(api, "/api/training/start", **FAST_TRAINING_CONFIG)
     assert r.status_code == 200
     job1_id = r.json()["job_id"]
 

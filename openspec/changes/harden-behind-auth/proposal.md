@@ -8,7 +8,7 @@ The login keeps strangers out, but the app still hands the MQTT password in clea
 
 - The MQTT password and credentials in the camera URL are write-only: the UI shows that they are set, never their value, and saving other settings keeps them.
 - Camera URLs that point at loopback, link-local, multicast or reserved addresses are refused, and redirects are not followed. LAN cameras keep working.
-- Heavy jobs cannot be stacked: synthetic generation, manual trigger and mislabel scan refuse a second run; the training queue gets a limit; rapid repeats are slowed down.
+- Heavy jobs cannot be stacked: synthetic generation, manual trigger and mislabel scan refuse a second run; the training queue gets a limit of 200 waiting jobs; rapid repeats are slowed down.
 - Every response carries security headers. Framing by other sites is refused unless configured.
 - htmx is served by the app, and the config editor falls back to a plain text field when its CDN is unreachable.
 - `docs/decisions.md` records that AD-01 and AD-02 are superseded.
@@ -31,7 +31,7 @@ None. `admin-auth` is unchanged.
 
 - **Secrets are returned in clear text.** Verified: `GET /api/config` returns the raw file (`routes/config.py`), `GET /api/mqtt/config` returns the whole `mqtt` section (`routes/mqtt.py`), and the UI puts the password into the form (`static/mqtt-config.js`).
 - **The camera URL is written to the log.** Verified: `image_pipeline.py` and `routes/roi.py` log it, and `roi_config.html` renders it.
-- **The training queue is a wanted feature.** Verified: a second start is queued and an integration test covers it. HARD-07 asks for a refusal; this change keeps the queue and limits its length instead.
+- **The training queue is a wanted feature.** Verified: a second start is queued and an integration test covers it. HARD-07 asks for a refusal; this change keeps the queue and limits its length instead. Matrix training queues many jobs on purpose (72 for all curated models), so the limit of 200 only stops a runaway script.
 - **Synthetic generation already refuses a second run with 409.** Verified in `routes/synthetic.py`.
 
 ## Out of Scope

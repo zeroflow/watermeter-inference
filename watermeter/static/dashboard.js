@@ -13,9 +13,11 @@ function toggleAutoRefresh(checkbox) {
     }
 }
 
-// Hide the status message after 5 seconds
+// Hide the status message after 5 seconds; a newer message gets its own full 5 seconds
+let hideStatusTimer = null;
 function hideStatusMessage() {
-    setTimeout(() => {
+    clearTimeout(hideStatusTimer);
+    hideStatusTimer = setTimeout(() => {
         const msg = document.getElementById('status-message');
         if (msg) msg.textContent = '';
     }, 5000);
@@ -54,6 +56,14 @@ function setMeterValue() {
     })
     .catch(error => showStatusMessage('Error: ' + error.message));
 }
+
+// htmx drops error responses: show why Read Now was refused (already running, too soon, no models)
+document.body.addEventListener('htmx:beforeSwap', function(evt) {
+    if (evt.detail.target.id === 'status-message' && [409, 429, 503].includes(evt.detail.xhr.status)) {
+        evt.detail.shouldSwap = true;
+        evt.detail.isError = false;
+    }
+});
 
 // HTMX Event Listener
 document.body.addEventListener('htmx:afterSwap', function(evt) {

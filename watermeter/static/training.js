@@ -7,6 +7,7 @@ function escapeHtml(str) {
 
 // State
 let currentJobId = null;
+let trainingPlacesFree = Infinity; // jobs that can still be started or queued, from the last status poll
 let currentBenchmarkJobId = null;
 let pollingInterval = null;
 let allModels = { digits: [], arrows: [] };
@@ -335,6 +336,9 @@ function updateMatrixSummary() {
     document.getElementById('matrix-detail').textContent =
         types.length + ' types \u00d7 ' + archs + ' arch \u00d7 ' + resolutions.length + ' res';
     document.getElementById('matrix-seeds').textContent = seeds.length;
+    document.getElementById('matrix-limit-note').textContent = jobCount > trainingPlacesFree
+        ? '\u2013 only ' + trainingPlacesFree + ' of them fit into the training queue'
+        : '';
 }
 
 function initMatrixArchCombobox() {
@@ -661,6 +665,8 @@ async function pollTrainingStatus() {
 
         const queue = data.queue || [];
         const isTrainingRunning = trainingStatus && trainingStatus.status === 'running';
+        trainingPlacesFree = data.queue_limit - queue.length + (isTrainingRunning ? 0 : 1);
+        updateMatrixSummary();
 
         if (isTrainingRunning) {
             // Training is running
@@ -1102,6 +1108,8 @@ async function startMatrixTraining() {
 
     // Submit all jobs
     let queued = 0;
+    let refusal = '';
+    let benchmarkQueued = false; // the last job carries the automatic benchmark
     for (const config of jobs) {
         try {
             const resp = await fetch('/api/training/start', {
@@ -1109,16 +1117,24 @@ async function startMatrixTraining() {
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify(config)
             });
-            if (resp.ok) queued++;
+            if (resp.ok) {
+                queued++;
+                benchmarkQueued = config.auto_benchmark;
+            } else {
+                refusal = (await resp.json()).message || 'HTTP ' + resp.status;
+            }
         } catch(e) {
             console.error('Failed to queue job:', e);
+            refusal = e.message;
         }
     }
 
     startBtn.disabled = false;
     startBtn.textContent = 'Start Training';
 
-    showMessage('Matrix: ' + queued + '/' + jobs.length + ' jobs queued', 'success');
+    const summary = 'Matrix: ' + queued + '/' + jobs.length + ' jobs queued';
+    const note = benchmarkQueued ? '' : '. The automatic benchmark will not run.';
+    showMessage(refusal ? summary + '. Not queued: ' + refusal + note : summary, refusal ? 'error' : 'success');
     pollTrainingStatus();
 }
 

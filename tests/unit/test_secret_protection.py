@@ -194,6 +194,13 @@ class TestSharedSecrets:
         with pytest.raises(SecretError, match="mqtt.password is a secret, but a YAML alias"):
             restore(load(SHARED[name].format(pw=password)), STORED)
 
+    def test_a_failed_load_does_not_affect_the_next_one(self):
+        """ruamel keeps state after an error; with a shared instance the next root alias was read as a copy."""
+        with pytest.raises(ValueError):
+            load("a: !!int text\n")
+        with pytest.raises(SecretError):
+            redact(load(SHARED["root alias"].format(pw="hidden")))
+
     @pytest.mark.parametrize("name", SHARED)
     def test_shared_password_is_not_displayed(self, name):
         """A file edited by hand can have such an alias already."""
@@ -352,12 +359,6 @@ class TestSharedSecrets:
             assert response.status_code in (200, 400, 500)
             assert "hidden" not in response.text
 
-    def test_failed_load_does_not_affect_the_next(self):
-        """ruamel keeps its state after an error, so a parser must not be used again."""
-        with pytest.raises(Exception):
-            load("mqtt:\n  password: !!int hidden\n")
-        assert load("&r\na: {<<: *r}\n")["a"] is not None
-
     @pytest.mark.parametrize(
         "text",
         [
@@ -402,8 +403,9 @@ class TestSharedSecrets:
             "images": ("src", f'"http://{P}:{P}@cam.example/i"', "digits: []"),
             "mqtt": ("password", P, "broker: broker.example\n  port: 1883"),
         }
-        text = "inference: {}\n"
+        text = plain = "inference: {}\n"
         for other, (key, value, rest) in shown.items():
+            plain += f"{other}:\n  {key}: {value}\n  {rest}\n"
             head, use = self.PLACES[name] if other == section else ("{s}:\n  {kv}\n  {rest}\n", "")
             names = {"s": other, "kv": f"{key}: {value}", "akv": f"{key}: &v {value}", "rest": rest}
             text += (head + use).format(**names)
@@ -412,6 +414,9 @@ class TestSharedSecrets:
         assert f"{section}." in response.json()["message"] and "YAML alias" in response.json()["message"]
         assert config_file.read_text() == before
         mock_service.reload_config.assert_not_called()
+        # The config is valid otherwise: without the alias it is saved, with the real values
+        assert test_client.post("/api/config/save", json={"content": plain}).status_code == 200
+        assert "hunter2" in config_file.read_text() and P not in config_file.read_text()
 
     @pytest.mark.parametrize("section", ["images", "mqtt"])
     def test_mqtt_form_does_not_save_a_shared_section(self, test_client, config_file, section):
