@@ -2,11 +2,11 @@
 
 ## 1. Reading loop
 
-- [ ] 1.1 Reset and manual value through the lock (D1); verify tests that reset over HTTP and MQTT during a blocked reading
-- [ ] 1.2 Fetch time limit with `images.max_fetch_seconds` (D2); verify with a test server that sends one byte per second, for whole and separate images
-- [ ] 1.3 Merge triggers (D3); verify 20 triggers during a reading lead to one more
-- [ ] 1.4 Persist the rate history (D4, BL-28); verify round trip, old state file, damaged entries, reset, and that a new state file loads in the previous version
-- [ ] 1.5 Apply changed trigger settings at once (D9, BL-93); verify tests for a new interval, each change of mode, unchanged settings, and a change during a reading
+- [x] 1.1 Reset and manual value through the lock (D1); verify tests that reset over HTTP and MQTT during a blocked reading
+- [x] 1.2 Fetch time limit with `images.max_fetch_seconds` (D2); verify with a test server that sends one byte per second, for whole and separate images
+- [x] 1.3 Merge triggers (D3); verify 20 triggers during a reading lead to one more
+- [x] 1.4 Persist the rate history (D4, BL-28); verify round trip, old state file, damaged entries, reset, and that a new state file loads in the previous version
+- [x] 1.5 Apply changed trigger settings at once (D9, BL-93); verify tests for a new interval, each change of mode, unchanged settings, and a change during a reading
 
 ## 2. MQTT connection
 
