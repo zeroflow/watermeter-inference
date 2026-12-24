@@ -5,16 +5,20 @@ This module provides YAML handling that preserves comments and formatting
 when loading and saving configuration files.
 """
 
+import copy
 import json
 import logging
 import os
 import re
 from io import StringIO
 from pathlib import Path
-from typing import Any, Dict, Union
+from typing import Any, Dict, Iterator, Optional, Union
+from urllib.parse import unquote_plus, urlsplit
 
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
+from ruamel.yaml.error import YAMLError
+from ruamel.yaml.scalarstring import DoubleQuotedScalarString, SingleQuotedScalarString
 
 logger = logging.getLogger(__name__)
 
@@ -39,10 +43,19 @@ def load_config(path: Union[str, Path]) -> CommentedMap:
 
     Returns:
         CommentedMap with the config data (comments preserved)
+
+    Raises:
+        ValueError: the file is not valid YAML. The message has the position only, because the parser's own
+            message can quote stored values and callers log it or return it to the browser.
     """
     path = Path(path)
     with open(path, "r", encoding="utf-8") as f:
-        config = _yaml.load(f)
+        try:
+            config = _yaml.load(f)
+        except YAMLError as exc:
+            mark = getattr(exc, "problem_mark", None)
+            where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
+            raise ValueError(f"{path.name} is not valid YAML{where}") from None
     if isinstance(config, dict) and "aiote" in config:
         logger.warning(
             "Config section 'aiote' is deprecated and ignored; "
@@ -156,6 +169,223 @@ def validate_config(yaml_string: str) -> Dict[str, Any]:
 
     except Exception as e:
         return {"valid": False, "error": str(e)}
+
+
+# ── Secrets ───────────────────────────────────────────────────────────────
+# Stored secrets are write-only: redact() runs before config leaves the server, restore() before it is saved.
+
+# Stands for a stored secret in everything the server returns. Made of characters that need no quoting in YAML or
+# in a URL, and unlikely enough as a real password to be refused as a value.
+SECRET_PLACEHOLDER = "__stored_secret__"
+
+# (section, key) -> how the value is hidden: as a whole, or only the credentials inside a URL.
+SECRET_PATHS = {("mqtt", "password"): "value", ("images", "src"): "url"}
+
+_ENV_REFERENCE = re.compile(r"\$\{\w+\}")
+_CREDENTIAL_NAMES = ("pass", "pwd", "token", "key", "auth", "secret", "loginpas")
+_URL_PARTS = re.compile(r"(?P<scheme>(?:[^:/?#]+:)?//)(?P<authority>[^/?#]*)(?P<path>[^?]*)(?P<query>.*)", re.DOTALL)
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+class SecretError(ValueError):
+    """A placeholder cannot be replaced by a stored secret. The message is meant for the user."""
+
+
+def is_env_reference(value: Any) -> bool:
+    """True for a value that is only a ${VAR} reference, which is not itself secret."""
+    return isinstance(value, str) and _ENV_REFERENCE.fullmatch(value) is not None
+
+
+def _is_hidden(value: Any) -> bool:
+    return value is not None and value != "" and not is_env_reference(value)
+
+
+def _is_credential_name(name: str) -> bool:
+    name = unquote_plus(name).lower()
+    return any(part in name for part in _CREDENTIAL_NAMES)
+
+
+def _is_well_formed(url: str) -> bool:
+    """False if credentials could sit outside the user info, for example after an unescaped '/' in a password."""
+    try:
+        parts = urlsplit(url)
+        parts.port  # raises for a port that is not a number
+    except ValueError:
+        return False
+    return "@" in parts.netloc or "@" not in parts.path + parts.fragment
+
+
+def _split_url(url: str) -> tuple[str, list[str], str, list[str]]:
+    """Split into scheme, user info parts, host with path, and query pairs. _join_url is the exact inverse."""
+    match = _URL_PARTS.fullmatch(url)
+    if match:
+        scheme, authority, path, query = match.group("scheme", "authority", "path", "query")
+    else:
+        scheme, authority = "", ""
+        path, mark, rest = url.partition("?")
+        query = mark + rest
+    userinfo, at, host = authority.rpartition("@")
+    return scheme, userinfo.split(":", 1) if at else [], host + path, query[1:].split("&") if query else []
+
+
+def _join_url(scheme: str, userinfo: list[str], rest: str, pairs: list[str]) -> str:
+    return scheme + (":".join(userinfo) + "@" if userinfo else "") + rest + ("?" + "&".join(pairs) if pairs else "")
+
+
+def mask_url(url: Any, mask: str = "***") -> str:
+    """Return the URL with user info and credential-like query values replaced, for logs and messages.
+
+    A URL that cannot be parsed reliably is masked as a whole.
+    """
+    url = "" if url is None else str(url)
+    if not _is_well_formed(url):
+        return mask
+    scheme, userinfo, rest, pairs = _split_url(url)
+    masked = []
+    for pair in pairs:
+        name, _, value = pair.partition("=")
+        masked.append(f"{name}={mask}" if _is_credential_name(name) and _is_hidden(value) else pair)
+    return _join_url(scheme, [mask if _is_hidden(part) else part for part in userinfo], rest, masked)
+
+
+def redact_url(url: Any) -> str:
+    """Like mask_url, with the placeholder that restore_url understands."""
+    return mask_url(url, SECRET_PLACEHOLDER)
+
+
+def _url_server(url: str) -> Optional[tuple]:
+    try:
+        parts = urlsplit(url)
+        return parts.scheme, parts.hostname, parts.port or _DEFAULT_PORTS.get(parts.scheme)
+    except ValueError:
+        return None
+
+
+def restore_url(submitted: str, stored: Any) -> str:
+    """Replace placeholders in a submitted camera URL by the credentials of the stored one.
+
+    Raises:
+        SecretError: nothing is stored for a placeholder, or the URL points at another server.
+    """
+    if SECRET_PLACEHOLDER not in submitted:
+        return submitted
+    if stored and submitted == redact_url(stored):
+        return stored  # the stored object, so the quoting in the file stays too
+    missing = SecretError(
+        f"The camera URL contains the placeholder {SECRET_PLACEHOLDER}, but no stored value belongs there. "
+        "Enter the real value."
+    )
+    if not stored or not _is_well_formed(str(stored)) or not _is_well_formed(submitted):
+        raise missing
+    if _url_server(submitted) != _url_server(str(stored)):
+        raise SecretError(
+            "The stored camera credentials are only used for the saved address. "
+            "Enter the credentials again to use another camera address."
+        )
+
+    scheme, userinfo, rest, pairs = _split_url(submitted)
+    _, stored_userinfo, _, stored_pairs = _split_url(str(stored))
+    for i, part in enumerate(userinfo):
+        if part == SECRET_PLACEHOLDER and i < len(stored_userinfo):
+            userinfo[i] = stored_userinfo[i]
+    # A name can occur more than once: placeholders take the hidden values of that name in order.
+    available: Dict[str, list[str]] = {}
+    for pair in stored_pairs:
+        name, _, value = pair.partition("=")
+        if _is_credential_name(name) and _is_hidden(value):
+            available.setdefault(name, []).append(value)
+    for i, pair in enumerate(pairs):
+        name, _, value = pair.partition("=")
+        if value == SECRET_PLACEHOLDER and available.get(name):
+            pairs[i] = f"{name}={available[name].pop(0)}"
+    restored = _join_url(scheme, userinfo, rest, pairs)
+    if SECRET_PLACEHOLDER in restored:
+        raise missing
+    return restored
+
+
+def broker_address(mqtt: Any) -> tuple:
+    """Comparable (host, port) of an mqtt section, to decide whether a stored password may be used."""
+    mqtt = mqtt if isinstance(mqtt, dict) else {}
+    port = mqtt.get("port", 1883)
+    try:
+        port = int(port)
+    except (TypeError, ValueError):
+        pass
+    return str(mqtt.get("broker") or "").strip().lower(), port
+
+
+def _section(config: Any, name: str) -> Dict[str, Any]:
+    section = config.get(name) if isinstance(config, dict) else None
+    return section if isinstance(section, dict) else {}
+
+
+def redact(config: Any) -> Any:
+    """Return a copy of the config with every stored secret replaced by the placeholder (comments kept)."""
+    config = copy.deepcopy(config)
+    for (section_name, key), kind in SECRET_PATHS.items():
+        section = _section(config, section_name)
+        value = section.get(key)
+        if not _is_hidden(value):
+            continue
+        hidden = SECRET_PLACEHOLDER if kind == "value" else redact_url(value)
+        if hidden != value:
+            quoted = isinstance(value, (DoubleQuotedScalarString, SingleQuotedScalarString))
+            section[key] = type(value)(hidden) if quoted else hidden
+    return config
+
+
+def _strings(node: Any) -> Iterator[str]:
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from _strings(value)
+    elif isinstance(node, (list, tuple)):
+        for value in node:
+            yield from _strings(value)
+
+
+def _put_back(section: Dict[str, Any], stored_section: Dict[str, Any], key: str, value: Any) -> None:
+    """Set a restored value. An unchanged comment behind it returns to its column, which the placeholder shifted."""
+    section[key] = value
+    if isinstance(section, CommentedMap) and isinstance(stored_section, CommentedMap):
+        old, new = stored_section.ca.items.get(key), section.ca.items.get(key)
+        if old and new and old[2] and new[2] and old[2].value == new[2].value:
+            section.ca.items[key] = old
+
+
+def restore(submitted: Any, stored: Any) -> Any:
+    """Put the stored secrets back where a submitted config has the placeholder. Changes and returns ``submitted``.
+
+    Raises:
+        SecretError: a placeholder has no stored counterpart, or the secret was saved for another server.
+    """
+    mqtt = _section(submitted, "mqtt")
+    if mqtt.get("password") == SECRET_PLACEHOLDER:
+        stored_mqtt = _section(stored, "mqtt")
+        password = stored_mqtt.get("password")
+        if password is None or password == "":
+            raise SecretError(
+                f"mqtt.password contains the placeholder {SECRET_PLACEHOLDER}, but no password is stored. "
+                "Enter the password or remove the line."
+            )
+        if broker_address(mqtt) != broker_address(stored_mqtt):
+            raise SecretError(
+                "The stored MQTT password is only used for the saved broker. "
+                "Enter the password again to use another broker address or port."
+            )
+        _put_back(mqtt, stored_mqtt, "password", password)
+
+    images = _section(submitted, "images")
+    stored_images = _section(stored, "images")
+    src = images.get("src")
+    if isinstance(src, str) and SECRET_PLACEHOLDER in src:
+        _put_back(images, stored_images, "src", restore_url(src, stored_images.get("src")))
+
+    if any(SECRET_PLACEHOLDER in value for value in _strings(submitted)):
+        raise SecretError(f"The placeholder {SECRET_PLACEHOLDER} cannot be saved as a value. Enter the real value.")
+    return submitted
 
 
 # JSON Schema for config validation

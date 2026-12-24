@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from .. import watermeter_service
+from .. import config_utils, watermeter_service
 from ..build_info import build_id
 from ..health import format_age
 from ..inference import get_inference_service
@@ -81,7 +81,7 @@ async def roi_config_page(request: Request):
     """Render the ROI configuration page."""
     service = watermeter_service.get_service()
     setup_mode = request.query_params.get("setup") == "1"
-    image_src = service.config.get("images", {}).get("src", "")
+    image_src = config_utils.redact_url(service.config.get("images", {}).get("src", ""))
     return templates.TemplateResponse(
         request,
         "roi_config.html",
@@ -89,6 +89,7 @@ async def roi_config_page(request: Request):
             "nav_active": "roi",
             "setup_mode": setup_mode,
             "image_src": image_src,
+            "camera_secret_stored": config_utils.SECRET_PLACEHOLDER in image_src,
         },
     )
 

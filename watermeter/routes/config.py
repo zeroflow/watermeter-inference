@@ -26,7 +26,7 @@ class ConfigSaveSubmission(BaseModel):
     "/api/config",
     tags=["Configuration"],
     summary="Get configuration",
-    description="Get the current config.yaml file content with comments preserved",
+    description="Get the current config.yaml with comments preserved. Stored secrets are replaced by a placeholder",
 )
 async def get_config():
     """Get the current config as YAML string (with comments preserved)."""
@@ -35,8 +35,8 @@ async def get_config():
         if not config_path.exists():
             return JSONResponse({"success": False, "message": "Config file not found"}, status_code=404)
 
-        # Read raw file to preserve comments
-        content = config_path.read_text(encoding="utf-8")
+        # Stored secrets never leave the server; ruamel keeps the comments
+        content = config_utils.dump_config_string(config_utils.redact(config_utils.load_config(config_path)))
 
         return JSONResponse({"success": True, "content": content})
 
@@ -64,8 +64,18 @@ async def save_config(submission: ConfigSaveSubmission):
         # Parse to verify it's valid YAML (ruamel.yaml preserves comments)
         config = config_utils.load_config_string(submission.content)
 
-        # Save to file
+        # Put stored secrets back where the placeholder was left unchanged
         config_path = Path("config.yaml")
+        try:
+            stored = config_utils.load_config(config_path)
+        except (OSError, ValueError):
+            stored = {}  # missing or damaged file: a placeholder is then refused, anything else can be saved
+        try:
+            config = config_utils.restore(config, stored)
+        except config_utils.SecretError as e:
+            return JSONResponse({"success": False, "message": str(e)}, status_code=400)
+
+        # Save to file
         config_utils.save_config(config, config_path)
 
         logger.info(f"Config saved (option: {submission.save_option})")

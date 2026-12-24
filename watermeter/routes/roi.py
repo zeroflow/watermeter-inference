@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .. import config_utils, watermeter_service
-from ..image_pipeline import apply_fisheye_correction, rotate_image_full
+from ..image_pipeline import apply_fisheye_correction, describe_fetch_error, rotate_image_full
 from ..inference import get_inference_service
 
 logger = logging.getLogger(__name__)
@@ -130,9 +130,10 @@ async def fetch_roi_reference_image():
 
         return JSONResponse({"success": True, "message": "Image fetched successfully"})
 
-    except httpx.HTTPError as e:
-        logger.error(f"HTTP error fetching reference image: {e}")
-        return JSONResponse({"success": False, "message": f"HTTP error: {str(e)}"}, status_code=502)
+    except (httpx.HTTPError, httpx.InvalidURL) as e:
+        reason = f"Could not fetch {config_utils.mask_url(image_src)}: {describe_fetch_error(e)}"
+        logger.error(reason)
+        return JSONResponse({"success": False, "message": reason}, status_code=502)
     except Exception as e:
         logger.error(f"Error fetching reference image: {e}")
         return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
@@ -153,6 +154,14 @@ async def set_image_source(request: Request):
         if not url:
             return JSONResponse({"success": False, "message": "URL is required"}, status_code=400)
 
+        # The page shows stored credentials as a placeholder: put them back, but only for the same camera
+        config_path = Path("config.yaml")
+        stored = config_utils.load_config(config_path) if config_path.exists() else {}
+        try:
+            url = config_utils.restore_url(url, (stored.get("images") or {}).get("src"))
+        except config_utils.SecretError as e:
+            return JSONResponse({"success": False, "message": str(e)}, status_code=400)
+
         # Basic URL validation
         parsed = urlparse(url)
         if not parsed.scheme or not parsed.hostname:
@@ -164,7 +173,9 @@ async def set_image_source(request: Request):
                 resp = await client.get(url)
                 resp.raise_for_status()
         except Exception as e:
-            return JSONResponse({"success": False, "message": f"Could not reach device: {e}"})
+            reason = f"Could not fetch {config_utils.mask_url(url)}: {describe_fetch_error(e)}"
+            logger.warning(reason)
+            return JSONResponse({"success": False, "message": reason})
 
         # Validate it looks like an image (check content-type or magic bytes)
         content_type = resp.headers.get("content-type", "")
@@ -176,8 +187,6 @@ async def set_image_source(request: Request):
         Path("/data/reference_raw.jpg").write_bytes(resp.content)
 
         # Update config
-        config_path = Path("config.yaml")
-
         def _update(config):
             config.setdefault("images", {})["src"] = url
 
@@ -187,9 +196,17 @@ async def set_image_source(request: Request):
         service = watermeter_service.get_service()
         service.config = config
 
-        logger.info(f"Image source saved: {url}")
+        logger.info(f"Image source saved: {config_utils.mask_url(url)}")
 
-        return JSONResponse({"success": True, "message": "Image source saved successfully"})
+        # The page replaces what was typed by this, so the credentials do not stay on screen
+        return JSONResponse(
+            {
+                "success": True,
+                "message": "Image source saved successfully",
+                "url": config_utils.redact_url(url),
+                "secret_stored": config_utils.SECRET_PLACEHOLDER in config_utils.redact_url(url),
+            }
+        )
 
     except Exception as e:
         logger.error(f"Error setting image source: {e}")

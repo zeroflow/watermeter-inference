@@ -1,6 +1,7 @@
 """MQTT configuration routes: get/save MQTT config and test broker connection."""
 
 import asyncio
+import copy
 import logging
 import re
 from pathlib import Path
@@ -28,6 +29,14 @@ except Exception:  # paho not available (e.g. unit-test environment)
     _mqtt_callback_api = None
 
 
+def _stored_mqtt() -> dict:
+    """The mqtt section of config.yaml, or an empty dict if there is none."""
+    config_path = Path("config.yaml")
+    if not config_path.exists():
+        return {}
+    return (config_utils.load_config(config_path) or {}).get("mqtt") or {}
+
+
 def _has_unresolved_tokens(value: str) -> bool:
     """Return True if the string contains ${...} tokens."""
     return bool(re.search(r"\$\{(\w+)\}", value))
@@ -37,10 +46,13 @@ def _has_unresolved_tokens(value: str) -> bool:
     "/api/mqtt/config",
     tags=["MQTT"],
     summary="Get MQTT configuration",
-    description="Returns current MQTT, trigger, and Home Assistant config with raw ${...} tokens preserved",
+    description=(
+        "Returns MQTT, trigger and Home Assistant config. "
+        "${...} tokens stay visible, a stored password is replaced by a placeholder"
+    ),
 )
 async def get_mqtt_config():
-    """Return mqtt/trigger/homeassistant sections from config.yaml (raw, not resolved)."""
+    """Return mqtt/trigger/homeassistant sections from config.yaml (tokens not resolved, secrets redacted)."""
     try:
         config_path = Path("config.yaml")
         if not config_path.exists():
@@ -50,7 +62,7 @@ async def get_mqtt_config():
             )
 
         # Read raw file via ruamel to preserve ${...} tokens
-        raw_config = config_utils.load_config(config_path)
+        raw_config = config_utils.redact(config_utils.load_config(config_path))
 
         # Extract only the relevant sections; default to empty dict if absent
         result = {
@@ -58,6 +70,8 @@ async def get_mqtt_config():
             "trigger": dict(raw_config.get("trigger", {})),
             "homeassistant": dict(raw_config.get("homeassistant", {})),
         }
+        # Lets the form say "password set" without knowing the placeholder
+        result["password_stored"] = result["mqtt"].get("password") == config_utils.SECRET_PLACEHOLDER
         return JSONResponse(result)
 
     except Exception as e:
@@ -72,7 +86,10 @@ async def get_mqtt_config():
     "/api/mqtt/config",
     tags=["MQTT"],
     summary="Save MQTT configuration",
-    description="Merges mqtt/trigger/homeassistant sections into config.yaml and reloads the service",
+    description=(
+        "Merges mqtt/trigger/homeassistant sections into config.yaml and reloads the service. "
+        "Without mqtt.password the stored one is kept; mqtt.clear_password=true removes it."
+    ),
 )
 async def save_mqtt_config(request: Request):
     """Save MQTT/trigger/HA config sections and reload service."""
@@ -87,7 +104,8 @@ async def save_mqtt_config(request: Request):
             )
 
         # Load existing config with ruamel (preserves comments)
-        config = config_utils.load_config(config_path)
+        stored = config_utils.load_config(config_path)
+        config = copy.deepcopy(stored)
 
         # Merge submitted sections
         for section in ("mqtt", "trigger", "homeassistant"):
@@ -95,7 +113,26 @@ async def save_mqtt_config(request: Request):
                 if section not in config:
                     config[section] = {}
                 for key, value in data[section].items():
+                    if section == "mqtt" and key in ("password", "clear_password"):
+                        continue
                     config[section][key] = value
+
+        # Password: absent means keep, the clear flag removes it, anything else replaces it
+        if "mqtt" in data:
+            password = data["mqtt"].get("password")
+            if data["mqtt"].get("clear_password") is True:
+                if "password" in config["mqtt"]:
+                    config["mqtt"]["password"] = ""  # deleting the key would drop the comments that follow it
+            elif password is not None:
+                config["mqtt"]["password"] = password
+            else:
+                # Go through restore(), so a kept password is not sent to another broker
+                config["mqtt"] = config_utils.redact({"mqtt": config["mqtt"]})["mqtt"]
+
+        try:
+            config = config_utils.restore(config, stored)
+        except config_utils.SecretError as e:
+            return JSONResponse({"success": False, "message": str(e), "password_required": True}, status_code=400)
 
         # Save with comment preservation
         config_utils.save_config(config, config_path)
@@ -146,7 +183,36 @@ async def test_mqtt_connection(request: Request):
                 status_code=400,
             )
         raw_username = data.get("username", "")
-        raw_password = data.get("password", "")
+        raw_password = data.get("password")
+
+        # The stored password goes to its own broker only. A stored ${VAR} is visible in the form and comes back
+        # unchanged, so it counts as "not entered" too.
+        stored = _stored_mqtt()
+        stored_password = stored.get("password")
+        is_reference = config_utils.is_env_reference(stored_password)
+        if stored_password not in (None, "") and (
+            raw_password in (None, config_utils.SECRET_PLACEHOLDER)
+            or (is_reference and raw_password == stored_password)
+        ):
+            if config_utils.broker_address({"broker": broker, "port": port}) != config_utils.broker_address(stored):
+                return JSONResponse(
+                    {
+                        "success": False,
+                        "message": (
+                            "The stored password is only used for the saved broker. "
+                            "Enter the password to test another address"
+                            + (", or save the address first." if is_reference else ".")
+                        ),
+                        "password_required": True,
+                    },
+                    status_code=400,
+                )
+            raw_password = str(stored_password)
+        elif raw_password == config_utils.SECRET_PLACEHOLDER:
+            return JSONResponse(
+                {"success": False, "message": "No password is stored. Enter the password.", "password_required": True},
+                status_code=400,
+            )
 
         # Resolve ${ENV_VAR} tokens in credentials
         username = config_utils.resolve_env_vars(raw_username) if raw_username else ""

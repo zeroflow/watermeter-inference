@@ -1,0 +1,460 @@
+"""Stored secrets are write-only: redact, restore, the routes that use them, and the log (secret-protection spec)."""
+
+import asyncio
+import logging
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import httpx
+import pytest
+import yaml
+from fastapi.templating import Jinja2Templates
+
+import watermeter.routes.mqtt as mqtt_module
+import watermeter.routes.pages as pages_module
+from watermeter import config_utils
+from watermeter.config_utils import SECRET_PLACEHOLDER as P
+from watermeter.config_utils import SecretError, mask_url, redact, redact_url, restore, restore_url
+from watermeter.image_pipeline import ImagePipeline, describe_fetch_error
+
+PASSWORD = "Mqtt#Hidden:1"
+CAM_USER = "camowner"
+CAM_PASSWORD = "camhidden"
+CAM_TOKEN = "tokhidden"
+CAMERA = f"http://{CAM_USER}:{CAM_PASSWORD}@cam.example:8080/img.jpg?size=big&token={CAM_TOKEN}"
+SECRETS = (PASSWORD, CAM_USER, CAM_PASSWORD, CAM_TOKEN)
+
+CONFIG = f"""\
+# top comment
+images:
+  src: "{CAMERA}"  # the camera
+  digits: [digit_1]
+  arrows: [analog_1]
+
+mqtt:
+  broker: broker.example  # the broker
+  port: 1883
+  username: meter
+  password: '{PASSWORD}'  # quoted on purpose
+
+# comment before trigger
+trigger:
+  mode: cyclic
+  cyclic_interval: 300
+
+inference:
+  confidence_threshold: 0.6
+"""
+
+
+def assert_no_secret(text):
+    for secret in SECRETS:
+        assert secret not in text
+
+
+def load(text):
+    return config_utils.load_config_string(text)
+
+
+@pytest.fixture
+def config_file(test_client, mock_service, tmp_path):
+    """config.yaml with secrets in the working directory of the test client."""
+    path = tmp_path / "config.yaml"
+    path.write_text(CONFIG)
+    mock_service.config = yaml.safe_load(CONFIG)
+    mock_service.reload_config.return_value = {"config_updated": True, "mqtt_reconnected": False}
+    return path
+
+
+@pytest.fixture
+def broker(monkeypatch):
+    """The temporary client of the broker test."""
+    client = MagicMock()
+    monkeypatch.setattr(mqtt_module, "mqtt_client_class", MagicMock(return_value=client))
+    return client
+
+
+class TestRedactAndRestore:
+    def test_redact_hides_secrets_and_keeps_the_rest(self):
+        """Only the secrets change, the comments stay and the argument is untouched."""
+        config = load(CONFIG)
+        text = config_utils.dump_config_string(redact(config))
+        assert_no_secret(text)
+        assert config["mqtt"]["password"] == PASSWORD
+        for part in ("# top comment", "# the camera", "# quoted on purpose", "# comment before trigger", "size=big"):
+            assert part in text
+
+    def test_unchanged_round_trip_is_byte_identical(self):
+        """Redact, dump, load and restore give the stored file, with its comments and quotes."""
+        shown = config_utils.dump_config_string(redact(load(CONFIG)))
+        restored = restore(load(shown), load(CONFIG))
+        assert config_utils.dump_config_string(restored) == config_utils.dump_config_string(load(CONFIG))
+
+    def test_replace(self):
+        """New values win over the stored ones."""
+        shown = redact(load(CONFIG))
+        shown["mqtt"]["password"] = "new"
+        shown["images"]["src"] = "http://cam.example/new.jpg"
+        restored = restore(shown, load(CONFIG))
+        assert restored["mqtt"]["password"] == "new"
+        assert restored["images"]["src"] == "http://cam.example/new.jpg"
+
+    @pytest.mark.parametrize("value", [None, "", "removed"])
+    def test_clear(self, value):
+        """An empty or missing password stays empty or missing."""
+        shown = redact(load(CONFIG))
+        if value == "removed":
+            del shown["mqtt"]["password"]
+        else:
+            shown["mqtt"]["password"] = value
+        assert not restore(shown, load(CONFIG))["mqtt"].get("password")
+
+    def test_numeric_password_is_hidden_and_keeps_its_type(self):
+        """YAML reads an unquoted 1234 as a number."""
+        stored = {"mqtt": {"broker": "b", "port": 1, "password": 1234}}
+        shown = redact(stored)
+        assert shown["mqtt"]["password"] == P
+        assert restore(shown, stored)["mqtt"]["password"] == 1234
+
+    def test_environment_references_stay_visible(self):
+        """A full ${VAR} is shown, a value that only contains one is not."""
+        assert redact({"mqtt": {"password": "${MQTT_PASSWORD}"}})["mqtt"]["password"] == "${MQTT_PASSWORD}"
+        assert redact({"mqtt": {"password": "abc${X}"}})["mqtt"]["password"] == P
+        assert redact_url("http://${U}:${PW}@cam/a?token=${T}") == "http://${U}:${PW}@cam/a?token=${T}"
+
+    @pytest.mark.parametrize("stored", [None, {}, {"mqtt": None}, {"mqtt": {"broker": "b", "port": 1, "password": ""}}])
+    def test_orphaned_password_placeholder_is_refused(self, stored):
+        """Without a stored password the placeholder cannot be saved."""
+        with pytest.raises(SecretError, match="no password is stored"):
+            restore({"mqtt": {"broker": "b", "port": 1, "password": P}}, stored)
+
+    @pytest.mark.parametrize(
+        "config",
+        [{"mqtt": {"username": P}}, {"mqtt": {"password": f"x{P}"}}, {"detection": {"markers": [{"name": P}]}}],
+    )
+    def test_placeholder_anywhere_else_is_refused(self, config):
+        """The placeholder never becomes a value."""
+        with pytest.raises(SecretError):
+            restore(config, load(CONFIG))
+
+    @pytest.mark.parametrize("change", [{"broker": "evil.example"}, {"port": 1884}])
+    def test_password_is_not_restored_for_another_broker(self, change):
+        """Another host or port needs the password again."""
+        shown = redact(load(CONFIG))
+        shown["mqtt"].update(change)
+        with pytest.raises(SecretError, match="Enter the password again"):
+            restore(shown, load(CONFIG))
+
+    @pytest.mark.parametrize("config", [None, [], "text", {"mqtt": None, "images": None}, {"mqtt": [1]}])
+    def test_unusual_shapes_do_not_fail(self, config):
+        """Damaged configs pass through."""
+        assert redact(config) == config
+        assert restore(redact(config), config) == config
+
+
+class TestCameraUrl:
+    @pytest.mark.parametrize(
+        "url, expected",
+        [
+            ("http://cam/img.jpg", "http://cam/img.jpg"),
+            ("http://u:p@cam/img.jpg", "http://***:***@cam/img.jpg"),
+            ("http://u@cam/img.jpg", "http://***@cam/img.jpg"),
+            ("//u:p@cam/img.jpg", "//***:***@cam/img.jpg"),
+            ("http://u:p@x@cam/i", "http://***:***@cam/i"),
+            ("http://cam/i?user=a&pwd=x&n=1", "http://cam/i?user=a&pwd=***&n=1"),
+            ("http://cam/i?Password=x", "http://cam/i?Password=***"),
+            ("http://cam/i?access_token=x&api_key=y&auth=z", "http://cam/i?access_token=***&api_key=***&auth=***"),
+            ("http://cam/i?%70wd=x", "http://cam/i?%70wd=***"),
+            ("http://cam/i?pwd=a#b", "http://cam/i?pwd=***"),
+            ("http://cam/i?pwd=", "http://cam/i?pwd="),
+            # an unescaped character in the password moves the rest out of the user info
+            ("http://u:pa/ss@cam/i", "***"),
+            ("http://u:12/ss@cam/i", "***"),
+            ("http://u:12#ss@cam/i", "***"),
+            ("u:p@cam/i", "***"),
+            ("", ""),
+            (None, ""),
+        ],
+    )
+    def test_mask(self, url, expected):
+        """Credentials disappear, everything else stays readable."""
+        assert mask_url(url) == expected
+
+    def test_restore_unchanged_and_edited(self):
+        """The mask is resolved per part, also when other parts of the URL change."""
+        shown = redact_url(CAMERA)
+        assert restore_url(shown, CAMERA) == CAMERA
+        assert restore_url(shown.replace("img.jpg", "other.jpg"), CAMERA) == CAMERA.replace("img.jpg", "other.jpg")
+        only_password = f"http://{P}:new@cam.example:8080/a?token={P}"
+        assert restore_url(only_password, CAMERA) == f"http://{CAM_USER}:new@cam.example:8080/a?token={CAM_TOKEN}"
+        assert restore_url("http://cam.example:8080/a", CAMERA) == "http://cam.example:8080/a"
+
+    def test_restore_repeated_names_in_order(self):
+        """Two parameters of the same name keep their own values."""
+        stored = "http://cam/i?key=a&key=b"
+        assert restore_url(f"http://cam/x?key={P}&key={P}", stored) == "http://cam/x?key=a&key=b"
+
+    @pytest.mark.parametrize("old, new", [("http:", "https:"), ("cam.example", "evil.example"), (":8080", ":80")])
+    def test_other_server_needs_the_credentials_again(self, old, new):
+        """Scheme, host and port have to match."""
+        with pytest.raises(SecretError, match="Enter the credentials again"):
+            restore_url(redact_url(CAMERA).replace(old, new, 1), CAMERA)
+
+    @pytest.mark.parametrize(
+        "submitted",
+        [f"http://cam/i?other={P}", f"http://cam/{P}", f"http://{P}@cam/i", f"http://cam/i?pwd={P}&pwd={P}"],
+    )
+    def test_orphaned_placeholder(self, submitted):
+        """A placeholder without a stored counterpart is refused."""
+        for stored in ("http://cam/i?pwd=x", "", None):
+            with pytest.raises(SecretError):
+                restore_url(submitted, stored)
+
+    def test_unreadable_url_is_kept_as_a_whole(self):
+        """A URL that is masked as a whole can still be saved unchanged."""
+        broken = "http://u:pa/ss@cam/i"
+        assert redact_url(broken) == P
+        assert restore_url(P, broken) == broken
+
+
+class TestRoutes:
+    def test_no_response_contains_a_secret(self, test_client, config_file, monkeypatch):
+        """YAML editor, MQTT form and the real ROI page."""
+        templates = Jinja2Templates(directory=str(Path(pages_module.__file__).parents[1] / "templates"))
+        pages_module.register_template_globals(templates)
+        monkeypatch.setattr(pages_module, "templates", templates)
+        for url in ("/api/config", "/api/mqtt/config", "/roi-config", "/roi-config?setup=1"):
+            response = test_client.get(url)
+            assert response.status_code == 200, url
+            assert_no_secret(response.text)
+            assert P in response.text
+        assert test_client.get("/api/mqtt/config").json()["password_stored"] is True
+
+    def test_damaged_file_is_not_quoted(self, test_client, config_file, caplog):
+        """The parser names both values of a duplicate key; the answer and the log name the position only."""
+        config_file.write_text(CONFIG.replace("  username: meter", "  password: first"))
+        for url in ("/api/config", "/api/mqtt/config"):
+            response = test_client.get(url)
+            assert response.status_code == 500
+            assert "not valid YAML (line" in response.json()["message"]
+            assert_no_secret(response.text)
+        assert_no_secret(caplog.text)
+
+    def test_unrelated_change_in_the_yaml_editor(self, test_client, config_file):
+        """Changing the interval changes that line and nothing else in the file."""
+        content = test_client.get("/api/config").json()["content"]
+        content = content.replace("cyclic_interval: 300", "cyclic_interval: 600")
+        response = test_client.post("/api/config/save", json={"content": content})
+        assert response.status_code == 200, response.text
+        assert_no_secret(response.text)
+        expected = config_utils.dump_config_string(load(CONFIG)).replace("300", "600")
+        assert config_file.read_text() == expected
+
+    def test_yaml_editor_refuses_an_orphaned_placeholder(self, test_client, config_file):
+        """The file stays as it was."""
+        config_file.write_text(CONFIG.replace(f"  password: '{PASSWORD}'  # quoted on purpose\n", ""))
+        before = config_file.read_text()
+        response = test_client.post("/api/config/save", json={"content": before + f"\nmqtt2:\n  password: {P}\n"})
+        assert response.status_code == 400
+        response = test_client.post(
+            "/api/config/save", json={"content": before.replace("username: meter", f"password: {P}")}
+        )
+        assert response.status_code == 400
+        assert "no password is stored" in response.json()["message"]
+        assert config_file.read_text() == before
+
+    @pytest.mark.parametrize("extra", [{}, {"password": P}, {"password": None}])
+    def test_mqtt_form_keeps_the_password(self, test_client, config_file, extra):
+        """Absent and placeholder both mean keep; comments survive."""
+        response = test_client.post(
+            "/api/mqtt/config",
+            json={"mqtt": {"broker": "broker.example", "port": 1883, "username": "other", **extra}},
+        )
+        assert response.status_code == 200, response.text
+        expected = config_utils.dump_config_string(load(CONFIG)).replace("username: meter", "username: other")
+        assert config_file.read_text() == expected
+
+    def test_mqtt_form_replaces_and_clears(self, test_client, config_file):
+        """The flag is not stored, and the comments after the password stay."""
+        test_client.post("/api/mqtt/config", json={"mqtt": {"broker": "new.example", "password": "new"}})
+        assert yaml.safe_load(config_file.read_text())["mqtt"]["password"] == "new"
+        test_client.post("/api/mqtt/config", json={"mqtt": {"broker": "third.example", "clear_password": True}})
+        text = config_file.read_text()
+        assert not yaml.safe_load(text)["mqtt"]["password"]
+        assert "clear_password" not in text
+        assert "# comment before trigger" in text
+        data = test_client.get("/api/mqtt/config").json()
+        assert data["password_stored"] is False
+
+    @pytest.mark.parametrize("change", [{"broker": "evil.example"}, {"port": 1884}])
+    def test_mqtt_form_asks_again_for_another_broker(self, test_client, mock_service, config_file, change):
+        """The service would send the kept password to the new broker, so saving is refused."""
+        response = test_client.post("/api/mqtt/config", json={"mqtt": change})
+        assert response.status_code == 400
+        assert response.json()["password_required"] is True
+        assert config_file.read_text() == CONFIG
+        mock_service.reload_config.assert_not_called()
+
+
+class TestBrokerTest:
+    @pytest.mark.parametrize("extra", [{}, {"password": P}])
+    def test_same_broker_uses_the_stored_password(self, test_client, config_file, broker, extra):
+        """Host names compare without case."""
+        response = test_client.post(
+            "/api/mqtt/test", json={"broker": "Broker.example", "port": 1883, "username": "meter", **extra}
+        )
+        assert response.json()["success"] is True
+        broker.username_pw_set.assert_called_once_with("meter", PASSWORD)
+        assert_no_secret(response.text)
+
+    @pytest.mark.parametrize("target", [("evil.example", 1883), ("broker.example", 1884)])
+    def test_other_address_asks_for_the_password(self, test_client, config_file, broker, target):
+        """No connection is opened at all."""
+        body = {"broker": target[0], "port": target[1], "username": "meter"}
+        response = test_client.post("/api/mqtt/test", json=body)
+        assert response.status_code == 400
+        assert response.json()["password_required"] is True
+        broker.connect.assert_not_called()
+        broker.username_pw_set.assert_not_called()
+
+        # with a typed password the test runs, also if it happens to be the stored one
+        for typed in ("typed", PASSWORD):
+            broker.reset_mock()
+            assert test_client.post("/api/mqtt/test", json={**body, "password": typed}).json()["success"] is True
+            broker.username_pw_set.assert_called_once_with("meter", typed)
+
+    def test_stored_reference_counts_as_not_entered(self, test_client, config_file, broker, monkeypatch):
+        """The form sends a visible ${VAR} back unchanged; its value stays with the saved broker."""
+        monkeypatch.setenv("TEST_BROKER_PW", "resolved")
+        config_file.write_text(CONFIG.replace(f"'{PASSWORD}'", "${TEST_BROKER_PW}"))
+        body = {"broker": "broker.example", "port": 1883, "username": "meter", "password": "${TEST_BROKER_PW}"}
+        assert test_client.post("/api/mqtt/test", json=body).json()["success"] is True
+        broker.username_pw_set.assert_called_once_with("meter", "resolved")
+        broker.reset_mock()
+        assert test_client.post("/api/mqtt/test", json={**body, "broker": "evil.example"}).status_code == 400
+        broker.connect.assert_not_called()
+
+    def test_empty_password_means_none(self, test_client, config_file, broker):
+        """After Clear the form tests without a password."""
+        body = {"broker": "broker.example", "port": 1883, "username": "meter", "password": ""}
+        test_client.post("/api/mqtt/test", json=body)
+        broker.username_pw_set.assert_called_once_with("meter", None)
+
+    def test_placeholder_without_a_stored_password(self, test_client, config_file, broker):
+        """The placeholder is never sent as a password."""
+        config_file.write_text(CONFIG.replace(f"'{PASSWORD}'", "''"))
+        body = {"broker": "broker.example", "port": 1883, "username": "meter", "password": P}
+        assert test_client.post("/api/mqtt/test", json=body).status_code == 400
+        broker.connect.assert_not_called()
+
+
+@pytest.fixture
+def camera(monkeypatch):
+    """Real httpx clients on a fake transport. Set ``answer`` to a response or an exception."""
+
+    class Camera:
+        answer: object = None
+        requests: list = []
+
+    state = Camera()
+    state.requests = []
+
+    def handler(request):
+        state.requests.append(request)
+        if isinstance(state.answer, Exception):
+            raise state.answer
+        return state.answer
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs)
+    )
+    return state
+
+
+IMAGE = b"\xff\xd8\xff-image"
+ANSWERS = {
+    "success": lambda: httpx.Response(200, content=IMAGE),
+    "unauthorized": lambda: httpx.Response(401),
+    "unreachable": lambda: httpx.ConnectError("All connection attempts failed"),
+    "timeout": lambda: httpx.ReadTimeout(""),
+}
+
+
+class TestCameraLogs:
+    @pytest.mark.parametrize("name", ANSWERS)
+    @pytest.mark.parametrize("separate", [False, True])
+    def test_fetch_never_logs_credentials(self, camera, caplog, name, separate):
+        """At DEBUG on the root logger, which would let httpx log every request URL."""
+        caplog.set_level(logging.DEBUG)
+        camera.answer = ANSWERS[name]()
+        pipeline = ImagePipeline(yaml.safe_load(CONFIG))
+        fetch = pipeline.fetch_images() if separate else pipeline.fetch_whole_image()
+        result = asyncio.run(fetch)
+        assert bool(result) is (name == "success")
+        assert camera.requests[0].headers["authorization"].startswith("Basic ")
+        assert_no_secret(caplog.text)
+        assert "cam.example:8080" in caplog.text
+
+    def test_invalid_url_is_a_failed_fetch(self, caplog):
+        """httpx quotes the unparsable part, which can be a piece of the password."""
+        pipeline = ImagePipeline({"images": {"src": "http://u:camhidden/x@cam/i"}})
+        assert asyncio.run(pipeline.fetch_whole_image()) is None
+        assert_no_secret(caplog.text)
+        assert "the URL is not valid" in caplog.text
+
+    def test_httpx_loggers_are_quiet(self):
+        """The service sets the root level from the config; these two loggers keep their own."""
+        assert logging.getLogger("httpx").level == logging.WARNING
+        assert logging.getLogger("httpcore").level == logging.WARNING
+
+    def test_unknown_errors_show_their_type_only(self):
+        """An unexpected exception may quote anything."""
+        assert describe_fetch_error(RuntimeError(CAMERA)) == "RuntimeError"
+
+    @pytest.mark.parametrize("name", ["unauthorized", "unreachable", "timeout"])
+    def test_routes_mask_failures(self, test_client, config_file, camera, caplog, name):
+        """Reload image and the wizard answer with the address but without the credentials."""
+        caplog.set_level(logging.DEBUG)
+        camera.answer = ANSWERS[name]()
+        responses = [
+            test_client.post("/api/roi/fetch-image"),
+            test_client.post("/api/roi/image-source", json={"url": CAMERA}),
+        ]
+        for response in responses:
+            assert response.json()["success"] is False
+            assert "cam.example:8080" in response.json()["message"]
+            assert_no_secret(response.text)
+        assert_no_secret(caplog.text)
+
+    def test_wizard_keeps_replaces_and_guards_credentials(
+        self, test_client, config_file, camera, caplog, monkeypatch, tmp_path
+    ):
+        """The placeholder is resolved for the request and the file, but not for another host."""
+        import watermeter.routes.roi as roi_module
+
+        monkeypatch.setattr(
+            roi_module, "Path", lambda p: tmp_path / "data" if p == "/data" else tmp_path / Path(p).name
+        )
+        caplog.set_level(logging.DEBUG)
+        camera.answer = ANSWERS["success"]()
+
+        response = test_client.post("/api/roi/image-source", json={"url": redact_url(CAMERA)})
+        assert response.json()["success"] is True, response.text
+        assert response.json()["url"] == redact_url(CAMERA)
+        assert response.json()["secret_stored"] is True
+        assert str(camera.requests[-1].url) == CAMERA
+        assert config_file.read_text() == config_utils.dump_config_string(load(CONFIG))
+        assert_no_secret(response.text)
+        assert_no_secret(caplog.text)
+
+        count = len(camera.requests)
+        response = test_client.post(
+            "/api/roi/image-source", json={"url": redact_url(CAMERA).replace("cam.example", "evil.example")}
+        )
+        assert response.status_code == 400
+        assert len(camera.requests) == count
+
+        response = test_client.post("/api/roi/image-source", json={"url": "http://cam.example/plain.jpg"})
+        assert response.json()["secret_stored"] is False
+        assert yaml.safe_load(config_file.read_text())["images"]["src"] == "http://cam.example/plain.jpg"
