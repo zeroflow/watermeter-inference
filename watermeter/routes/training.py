@@ -12,7 +12,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 
-from ..training_manager import get_training_manager
+from ..training_manager import TrainingQueueFull, get_training_manager
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +105,8 @@ async def start_training(config: TrainingConfig):
             }
         )
 
+    except TrainingQueueFull as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=409)
     except Exception as e:
         logger.error(f"Error starting training: {e}")
         return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)

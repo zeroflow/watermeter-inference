@@ -122,6 +122,14 @@ class BenchmarkJob:
         }
 
 
+# Most training jobs that may wait while another one runs.
+MAX_QUEUED_TRAININGS = 5
+
+
+class TrainingQueueFull(Exception):
+    """The training queue holds MAX_QUEUED_TRAININGS jobs already."""
+
+
 class TrainingManager:
     """Manages training and benchmark jobs."""
 
@@ -147,9 +155,14 @@ class TrainingManager:
 
         Returns:
             Dict with job_id, queued, queue_position
+
+        Raises:
+            TrainingQueueFull: If a job is running and the queue is at its limit; the queue is unchanged.
         """
         if self.active_training_job is not None and self.active_training_job.status == JobStatus.RUNNING:
             with self._queue_lock:
+                if len(self.training_queue) >= MAX_QUEUED_TRAININGS:
+                    raise TrainingQueueFull(f"The training queue is full ({MAX_QUEUED_TRAININGS} jobs are waiting)")
                 self.training_queue.append(config)
                 position = len(self.training_queue)
             logger.info(f"Training queued at position {position}")

@@ -1102,6 +1102,7 @@ async function startMatrixTraining() {
 
     // Submit all jobs
     let queued = 0;
+    let refusal = '';
     for (const config of jobs) {
         try {
             const resp = await fetch('/api/training/start', {
@@ -1109,16 +1110,22 @@ async function startMatrixTraining() {
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify(config)
             });
-            if (resp.ok) queued++;
+            if (resp.ok) {
+                queued++;
+            } else {
+                refusal = (await resp.json()).message || 'HTTP ' + resp.status;
+            }
         } catch(e) {
             console.error('Failed to queue job:', e);
+            refusal = e.message;
         }
     }
 
     startBtn.disabled = false;
     startBtn.textContent = 'Start Training';
 
-    showMessage('Matrix: ' + queued + '/' + jobs.length + ' jobs queued', 'success');
+    const summary = 'Matrix: ' + queued + '/' + jobs.length + ' jobs queued';
+    showMessage(refusal ? summary + '. Not queued: ' + refusal : summary, refusal ? 'error' : 'success');
     pollTrainingStatus();
 }
 
