@@ -18,10 +18,10 @@
 
 ## 3. Heavy jobs
 
-- [ ] 3.1 Add the job guard (D5) and use it for trigger, synthetic generation, mislabel scan and training start; verify tests for 409, 429 with `Retry-After`, and unaffected cyclic readings
-- [ ] 3.2 Limit the training queue to 5; verify the existing queue tests and a new one for a full queue
-- [ ] 3.3 Run the mislabel scan in a worker thread; verify `/health` answers within one second during a scan
-- [ ] 3.4 Show refusals in the UI; verify in a browser for each of the four actions
+- [x] 3.1 Add the job guard (D5) and use it for trigger, synthetic generation, mislabel scan and training start; verify tests for 409, 429 with `Retry-After`, and unaffected cyclic readings
+- [x] 3.2 Limit the training queue to 200; verify the existing queue tests, a full curated matrix that is accepted completely, and a new test for a full queue
+- [x] 3.3 Run the mislabel scan in a worker thread; verify `/health` answers within one second during a scan
+- [x] 3.4 Show refusals in the UI; verify in a browser for each of the four actions
 
 ## 4. Headers and offline use
 

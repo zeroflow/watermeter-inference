@@ -1,5 +1,6 @@
 """Model management routes and training data stats."""
 
+import asyncio
 import logging
 import shutil
 import threading
@@ -13,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from .. import config_utils, watermeter_service
 from ..image_hash import compute_prune_preview, confirm_prune, purge_duplicates
 from ..inference import get_inference_service
+from ..job_guard import MISLABEL_SCAN, JobRefused, get_job_guard
 from ..mislabel_detector import confirm_mislabeled, scan_mislabeled
 from ..model_manager import get_model_manager
 from ..training_manager import get_training_manager
@@ -501,7 +503,9 @@ async def mislabel_scan(request: dict):
         config = service.config.get("low_confidence", {})
         training_path = Path(config.get("save_path", "/training"))
 
-        result = scan_mislabeled(model_type, training_path)
+        # In a worker thread: a scan of a large dataset takes minutes and must not stop the event loop
+        with get_job_guard().run(MISLABEL_SCAN, "A mislabel scan is already running"):
+            result = await asyncio.to_thread(scan_mislabeled, model_type, training_path)
 
         # Store scan result for the confirm step
         _mislabel_scans[model_type] = result
@@ -516,6 +520,8 @@ async def mislabel_scan(request: dict):
             }
         )
 
+    except JobRefused as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=e.status_code, headers=e.headers)
     except RuntimeError as e:
         # No active model loaded
         return JSONResponse({"success": False, "message": str(e)}, status_code=409)

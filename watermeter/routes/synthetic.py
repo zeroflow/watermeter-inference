@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 
+from ..job_guard import SYNTHETIC_GENERATION, JobRefused, get_job_guard
 from ..synthetic_generator import SyntheticGenerator
 from ..training_manager import get_training_manager
 
@@ -129,6 +130,13 @@ async def generate_synthetic(config: SyntheticConfig):
             return JSONResponse(
                 status_code=409,
                 content={"success": False, "message": "Training is running"},
+            )
+
+        try:
+            get_job_guard().start(SYNTHETIC_GENERATION, "Generation already running")
+        except JobRefused as e:
+            return JSONResponse(
+                status_code=e.status_code, content={"success": False, "message": str(e)}, headers=e.headers
             )
 
         job_id = f"synth_{uuid.uuid4().hex[:8]}"
