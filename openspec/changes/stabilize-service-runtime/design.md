@@ -65,6 +65,14 @@ Resolving has to respect the rules of the `secret-protection` spec:
 ### D8: Limits
 Request bodies: 10 MB for JSON, unchanged for the training ZIP upload, enforced while reading. Previews and scan results: 30 minutes and at most 4 entries.
 
+- A middleware counts the bytes as the app receives them, so the limit holds without a length header and with a wrong one. A declared length above the limit is refused before anything is read.
+- It applies to every route, so a new route is limited without further code. The only exception is the ZIP upload: 200 MB as before, plus 64 KB for the form around the file. So far that size was checked only after the whole body had been written to disk.
+- It runs inside the login gate and the security headers. The gate answers anonymous requests without reading their body. The open pages `/login` and `/setup` keep their own limit of 16 KB.
+- The answer is JSON with `message` and `detail` for `/api/*`, because the pages read either of the two, and plain text elsewhere. It replaces whatever the route makes of the aborted body.
+- The rest of a refused body is discarded by the server, not stored. Closing the connection instead would show the browser a network error and hide the message.
+- Previews and scan results are kept per kind and data type, so there are at most 4 in total. Their age is measured with a monotonic clock. Expired ones are dropped at the next access; what stays until then is small, because the images of a scan are sent to the page but not kept.
+- Confirming an expired preview is answered with 409, as for a missing one. The page then hides the outdated result and says what to do.
+
 ### D9: Restart the cyclic loop when its settings change
 Reloading the configuration compares trigger mode and interval with the running loop. If one changed, the loop is stopped, started or restarted with the new values, and a new wait begins. A reading in progress is never cancelled by this. Unchanged settings leave the loop alone, so frequent saves do not postpone readings. An interval that is not a positive number counts as absent (300 s) and is logged, because it would end the loop.
 

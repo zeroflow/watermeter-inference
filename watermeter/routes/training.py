@@ -12,6 +12,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 
+from ..body_limit import MAX_ZIP_BYTES, UPLOAD_PATH
 from ..job_guard import TRAINING_START, JobRefused, get_job_guard
 from ..training_manager import MAX_QUEUED_TRAININGS, TrainingQueueFull, get_training_manager
 
@@ -20,7 +21,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # --- Training data upload constants ---
-MAX_ZIP_BYTES = 200 * 1024 * 1024  # 200 MB upload limit
 DIGIT_CLASSES = set(str(i) for i in range(10)) | {"NAN", "NaN", "nan"}
 ARROW_CLASSES = set(f"{i}.{j}" for i in range(10) for j in range(10))
 DIGIT_PREFIX_RE = re.compile(r"^(NaN|[0-9])_")
@@ -317,7 +317,7 @@ def _detect_and_sort(images: list, data_type: str) -> tuple:
 
 
 @router.post(
-    "/api/training-data/upload",
+    UPLOAD_PATH,
     tags=["Training Data"],
     summary="Upload training data ZIP",
     description=(
