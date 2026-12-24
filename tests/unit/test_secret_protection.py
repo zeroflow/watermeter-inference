@@ -664,7 +664,7 @@ class TestBrokerTest:
         for change in refused:
             response = test_client.post("/api/mqtt/test", json={**body, **change})
             assert response.status_code == 400, change
-            assert "Save the settings first" in response.json()["message"]
+            assert "config.yaml on the host" in response.json()["message"]
         broker.connect.assert_not_called()
 
     def test_first_setup_with_a_reference(self, test_client, mock_service, tmp_path, broker, monkeypatch):
