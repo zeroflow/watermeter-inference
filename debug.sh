@@ -75,9 +75,10 @@ else
 fi
 
 if [[ $DETACH -eq 1 ]]; then
-  # Detached mode - run in background and wait for health
+  # Detached mode - run in background and wait for health. It comes back after a crash or a reboot of the host.
   docker run -d \
     --name "$CONTAINER_NAME" \
+    --restart unless-stopped \
     $DRI_FLAGS \
     -p 8002:8001 \
     -e PUID=$(id -u) -e PGID=$(id -g) \
@@ -92,9 +93,10 @@ if [[ $DETACH -eq 1 ]]; then
 
   echo "Waiting for container to become ready..."
   for i in $(seq 1 60); do
-    # Check if container is still running
-    if ! docker ps -q -f name="$CONTAINER_NAME" | grep -q .; then
+    # Check if the container is still running. The restart policy starts a failing one again and again: stop it.
+    if [ "$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$CONTAINER_NAME")" != "running 0" ]; then
       echo "ERROR: Container exited unexpectedly"
+      docker stop "$CONTAINER_NAME" >/dev/null
       docker logs "$CONTAINER_NAME" --tail 20
       exit 1
     fi

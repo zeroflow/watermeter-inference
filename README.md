@@ -47,6 +47,7 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
   ```
 
 - **Virtual machine:** the VM must pass AVX2 on. If the command prints `0` in the VM but not on its host, set the CPU type of the VM to `host` (Proxmox: *Hardware > Processors > Type*), then shut the VM down and start it again.
+- **Memory:** about 0.4 GB for readings with the shipped models. Training needs 1 to 7 GB, the largest model more than 10 GB; see [Memory](DOCKER.md#memory) for tested limits.
 - **Disk:** about 1.1 GB to download and 3 to 4 GB for the unpacked image, plus your models and training images.
 - **Docker** with the compose plugin. The image brings everything else: Ubuntu 24.04, Python 3.12 and OpenVINO 2026.5.
 
@@ -301,6 +302,8 @@ bash debug.sh --detach           # run in the background
 bash debug.sh --purge-models     # wipe the debug models directory first
 # Access at http://localhost:8002
 ```
+
+With `--detach` the container also starts again after a crash or a reboot of the host. Stop it with `docker stop watermeter-dashboard-debug`.
 
 The debug container keeps its state in `data_debug/`. To pick the admin password yourself, start it with `WATERMETER_ADMIN_PASSWORD=<your password> bash debug.sh --detach` (also read from `.env`). The value is passed through to the container and applies only while `data_debug/auth.json` does not exist; otherwise open the page and use the setup form, or reset it with `docker exec -it -u watermeter watermeter-dashboard-debug python3 -m watermeter set-password`. `WATERMETER_SETUP_TOKEN_REQUIRED` is passed through as well.
 

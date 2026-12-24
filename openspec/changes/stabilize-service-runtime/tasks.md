@@ -28,10 +28,10 @@
 
 ## 5. Container
 
-- [ ] 5.1 Health check in the Dockerfile and log limits in the compose file (BL-61, BL-63); verify with `docker run` and `docker inspect`
-- [ ] 5.2 Measure training memory, document a limit (BL-58) and test running out of memory on a throwaway instance; verify readings continue after the restart
-- [ ] 5.3 Restart policy in `debug.sh --detach`; verify with `docker inspect`
-- [ ] 5.4 Disable core dumps in the entrypoint (D10, BL-87); verify that the app process has the limit and that a forced crash leaves no dump
+- [x] 5.1 Health check in the Dockerfile and log limits in the compose file (BL-61, BL-63); verify with `docker run` and `docker inspect`
+- [x] 5.2 Measure training memory, document a limit (BL-58) and test running out of memory on a throwaway instance; verify readings continue after the restart
+- [x] 5.3 Restart policy in `debug.sh --detach`; verify with `docker inspect`
+- [x] 5.4 Disable core dumps in the entrypoint (D10, BL-87); verify that the app process has the limit and that a forced crash leaves no dump
 
 ## 6. Integration check
 

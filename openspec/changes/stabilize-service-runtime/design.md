@@ -89,7 +89,14 @@ Reloading the configuration compares trigger mode and interval with the running 
 The subscription to the trigger topic follows the mode as well. Otherwise a change from `cyclic` to `mqtt` would stop the cyclic readings while no MQTT trigger arrives until the next reconnect.
 
 ### D10: No core dumps
-The entrypoint sets the core size limit to 0 before it starts the app. A dump of several GB would fill the disk and can contain passwords.
+The entrypoint sets the soft and hard core size limit to 1 byte before it starts the app. A dump of several GB would fill the disk and can contain passwords.
+
+1 instead of 0: both prevent a core file, but the kernel ignores a limit of 0 if the host pipes dumps to a crash handler (`core_pattern` starts with `|`). For exactly 1 it skips the handler too. If the container was started with a hard limit of 0, the limit stays 0. Commands started with `docker exec` do not inherit the limit; the compose file sets it for them.
+
+A test with kernel 6.18 confirms this. `core_pattern` belongs to the host, and the container neither changes nor checks it.
+
+### D11: Memory limit is documented, not set
+The compose file contains the limit only as a comment. The need depends on the model and resolution, from 1 GB to more than 10 GB, so any default would stop trainings that work today. Tested values are in `DOCKER.md`.
 
 ## Risks / Trade-offs
 

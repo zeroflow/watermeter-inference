@@ -96,4 +96,10 @@ chown -R watermeter:watermeter /app/models /config /data 2>/dev/null || true
 
 echo "=== Starting application ==="
 cd /app
+
+# No core dumps: they take several GB and can contain passwords. The limit is 1 byte, not 0, because the kernel gives
+# exactly 1 a special meaning: it also skips a crash handler of the host (a core_pattern that starts with "|"), which
+# ignores a limit of 0. If the container was started with a hard limit of 0, it cannot be raised, and 0 has to do.
+prlimit --pid $$ --core=1:1 2>/dev/null || ulimit -c 0
+
 exec gosu watermeter "$@"

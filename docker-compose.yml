@@ -68,26 +68,29 @@ services:
     # group_add:
     #   - "44"  # Replace with your render group ID
 
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import httpx; httpx.get('http://localhost:8001/health').raise_for_status()"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
+    # The health check is part of the image (HEALTHCHECK in the Dockerfile).
+
+    # Container logs: at most 3 files of 10 MB, the oldest is deleted
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    # No core dumps, they can contain passwords. The entrypoint sets this for the app; here it also covers
+    # commands started with `docker exec`. 1 byte is on purpose, see docker-entrypoint.sh.
+    ulimits:
+      core: 1
 
     networks:
       - watermeter-net
 
-    # Optional: Resource limits
-    # Uncomment and adjust based on your system resources
-    # deploy:
-    #   resources:
-    #     limits:
-    #       cpus: '2.0'
-    #       memory: 2G
-    #     reservations:
-    #       cpus: '0.5'
-    #       memory: 512M
+    # Optional: memory limit, so that a training cannot use up the memory of the host. Tested values for each
+    # model size are in DOCKER.md, section "Memory". Both lines need the same value, otherwise swap is used too.
+    # mem_limit: 4g
+    # memswap_limit: 4g
+    # Optional: CPU cores to use. `cpus: '2.0'` works too, but makes a training several times slower.
+    # cpuset: "0-1"
 
   # Optional: Local MQTT broker (Eclipse Mosquitto)
   # Uncomment this entire section if you don't have an existing MQTT broker
