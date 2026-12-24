@@ -47,3 +47,7 @@ jobs:
       # pytest-randomly shuffles the order; the seed is in the log header (repeat with --randomly-seed)
       - name: Run unit and regression tests
         run: pytest tests/unit tests/regression -q
+
+      # On its own, because it needs the real OpenVINO, which the unit tests replace. Downloads nothing.
+      - name: Run model export tests
+        run: pytest tests/export -q
