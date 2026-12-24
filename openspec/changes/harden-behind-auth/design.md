@@ -17,8 +17,9 @@ One list of secret paths (`mqtt.password`, credentials in `images.src`) and one 
 
 - YAML editor: load, redact, dump with ruamel. Saving already goes through the same round trip, so formatting is unaffected.
 - MQTT form: an absent or placeholder password means keep, an explicit clear flag removes it, anything else replaces it.
-- Camera URL: user info and query values named like a credential (`password`, `pwd`, `token`, `key`, `auth`) are masked. The mask is restored only if scheme, host and port are unchanged. A URL that cannot be parsed reliably is masked as a whole.
-- The MQTT password is likewise restored only if broker and port are unchanged; otherwise saving is refused and asks for it. A stored `${VAR}` is visible and may be saved with a new broker, but the connection test resolves it only for the saved one.
+- Camera URL: user info and every query value are masked, except values of a short list of harmless names (size, channel, quality and similar), because cameras use too many names for credentials to list those. The same applies to `name=value` text in the path and to the fragment. The mask is restored only if scheme, host and port are unchanged. A URL that cannot be parsed reliably, or that has an `@` behind the authority, is masked as a whole.
+- A secret may exist only at its own path: saving is refused if a YAML alias or merge key shares it with another part of the config, because other endpoints return those parts. Aliases that do not reach a secret are kept.
+- The MQTT password is likewise restored only if broker and port are unchanged; otherwise saving is refused and asks for it. A stored `${VAR}` is visible and may be saved with a new broker, but the connection test resolves references only for the saved broker, and only variables that the saved `mqtt` section already uses. On a first setup the answer says to save first and test then.
 - Clearing in the form stores an empty string, because ruamel drops the comments behind a deleted key.
 
 Alternative: move secrets to a separate file. Cleaner, but it changes the config layout of existing installs; it stays in the backlog as SEC-03.
