@@ -15,11 +15,11 @@
 
 ## 3. Configuration
 
-- [ ] 3.1 Atomic save and lock (D6); verify tests for a failing write, a symbolic link, a file bind mount and 20 parallel changes, plus the comment regression tests
-- [ ] 3.2 Move all routes to `update_config`; verify a test that finds no other writer in the package
-- [ ] 3.3 Detect stale editor content; verify in a browser with two tabs
-- [ ] 3.4 `load_runtime_config` in all load paths (D7); verify tests for start, every reload path, one-shot and a missing variable, and that the file keeps the reference
-- [ ] 3.5 Document references and the missing-variable warning in the README; verify the example works
+- [x] 3.1 Atomic save and lock (D6); verify tests for a failing write, a symbolic link, a file bind mount and 20 parallel changes, plus the comment regression tests
+- [x] 3.2 Move all routes to `update_config`; verify a test that finds no other writer in the package
+- [x] 3.3 Detect stale editor content; verify in a browser with two tabs
+- [x] 3.4 `load_runtime_config` in all load paths (D7); verify tests for start, every reload path, one-shot and a missing variable, and that the file keeps the reference
+- [x] 3.5 Document references and the missing-variable warning in the README; verify the example works
 
 ## 4. Limits
 

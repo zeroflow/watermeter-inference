@@ -1666,11 +1666,16 @@ main {
     cursor: not-allowed;
 }
 
-.mqtt-lock-reason {
+.mqtt-lock-reason,
+.mqtt-login-notes {
     grid-column: 1 / -1;
     margin: 0;
     font-size: 0.8rem;
     color: var(--text-light);
+}
+
+.mqtt-login-notes {
+    color: var(--warning);
 }
 
 .optional-hint {

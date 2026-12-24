@@ -239,11 +239,11 @@ app.include_router(calibration_router)
 def main():
     """Run the application directly (e.g. python -m watermeter)."""
     import uvicorn
-    import yaml as _yaml
+
+    from .config_utils import load_runtime_config
 
     # Load config for port
-    with open("config.yaml", "r") as f:
-        _config = _yaml.safe_load(f)
+    _config = load_runtime_config("config.yaml")
 
     host = _config["dashboard"]["host"]
     port = _config["dashboard"]["port"]

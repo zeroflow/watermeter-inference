@@ -3,6 +3,7 @@ const MONACO_TIMEOUT_MS = 10000;
 
 let editor = null; // the Monaco editor or the plain text field: both offer getValue() and setValue()
 let originalContent = '';
+let loadedVersion = null; // of the file as loaded or saved here; the server refuses to replace another one
 let hasUnsavedChanges = false;
 
 loadMonaco();
@@ -130,6 +131,7 @@ function updateStatus() {
 
 async function loadConfig() {
     if (!editor) return; // still loading; the config follows
+    if (hasUnsavedChanges && !confirm('Discard your unsaved changes and load the current configuration?')) return;
     try {
         const statusEl = document.getElementById('editor-status');
         statusEl.textContent = 'Loading...';
@@ -141,6 +143,8 @@ async function loadConfig() {
         if (data.success) {
             editor.setValue(data.content);
             originalContent = editor.getValue(); // both editors may normalize line endings
+            loadedVersion = data.version;
+            hideMessage(); // a conflict is solved now
             hasUnsavedChanges = false;
             updateStatus();
         } else {
@@ -176,7 +180,8 @@ async function saveConfig() {
             },
             body: JSON.stringify({
                 content: content,
-                save_option: 'saveonly'
+                save_option: 'saveonly',
+                version: loadedVersion
             })
         });
 
@@ -184,11 +189,12 @@ async function saveConfig() {
 
         if (data.success) {
             originalContent = content;
+            loadedVersion = data.version;
             hasUnsavedChanges = false;
             updateStatus();
             showMessage(data.message, 'success');
         } else {
-            showMessage('Error: ' + data.message, 'error');
+            showMessage('Error: ' + data.message, 'error', data.conflict); // a conflict stays until Reload
             statusEl.textContent = 'Save failed';
             statusEl.className = 'editor-status error';
         }
@@ -218,6 +224,11 @@ function showMessage(text, type, keep = false) {
     hideMessageTimer = setTimeout(() => {
         toast.className = 'message-toast';
     }, 4000);
+}
+
+function hideMessage() {
+    clearTimeout(hideMessageTimer);
+    document.getElementById('message-toast').className = 'message-toast';
 }
 
 // Reset and manual value are applied after a running reading, and only then does the server answer

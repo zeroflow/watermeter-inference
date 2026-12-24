@@ -28,11 +28,15 @@ If the configuration changed after the YAML editor was opened, saving SHALL be r
 - **THEN** saving reports the conflict and keeps the text in the editor
 
 ### Requirement: Environment references work everywhere
-A `${NAME}` reference in the configuration SHALL be resolved for the running service, after a reload, in the one-shot mode and in connection tests. The file SHALL keep the reference.
+A `${NAME}` reference in the MQTT username or password SHALL be resolved for the running service, after a reload, in the one-shot mode and in connection tests, if the name starts with `MQTT_`. The file SHALL keep the reference. In every other field `${NAME}` SHALL stay ordinary text, because those fields are shown.
 
 #### Scenario: MQTT user from the environment
 - **WHEN** the MQTT user is configured as `${MQTT_USER}` and the variable is set
 - **THEN** the service connects with the value and the file still contains `${MQTT_USER}`
+
+#### Scenario: Reference in another field
+- **WHEN** the camera URL, a topic or a device name contains `${NAME}`
+- **THEN** it is used as written, and the value of the variable appears nowhere
 
 #### Scenario: Missing variable
 - **WHEN** a referenced variable is not set

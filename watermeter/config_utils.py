@@ -12,7 +12,7 @@ import os
 import re
 from io import StringIO
 from pathlib import Path
-from typing import Any, Dict, Iterator, Optional, Union
+from typing import Any, Callable, Dict, Iterator, Optional, Union
 from urllib.parse import unquote_plus, urlsplit
 
 import yaml
@@ -20,6 +20,9 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.error import YAMLError
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString, SingleQuotedScalarString
+
+from . import config_store
+from .config_store import config_lock
 
 logger = logging.getLogger(__name__)
 
@@ -50,23 +53,60 @@ def load_config(path: Union[str, Path]) -> CommentedMap:
         ValueError: the file is not valid YAML. The message has the position only, because the parser's own
             message can quote stored values and callers log it or return it to the browser.
     """
-    path = Path(path)
-    with open(path, "r", encoding="utf-8") as f:
-        try:
-            config = get_yaml().load(f)
-        except YAMLError as exc:
-            mark = getattr(exc, "problem_mark", None)
-            where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
-            raise ValueError(f"{path.name} is not valid YAML{where}") from None
-        except OSError:
-            raise
-        except Exception as exc:  # a tag such as !!int on other text; the message quotes the value
-            raise ValueError(f"{path.name} contains a value that cannot be read ({type(exc).__name__})") from None
+    return _parse(config_store.read_text(path), Path(path).name, get_yaml().load)
+
+
+def load_config_and_version(path: Union[str, Path]) -> tuple[CommentedMap, str]:
+    """load_config() and the version of exactly this content, see config_version()."""
+    text, version = config_store.read_text_and_version(path)
+    return _parse(text, Path(path).name, get_yaml().load), version
+
+
+def config_version(path: Union[str, Path]) -> Optional[str]:
+    """Opaque value that changes with every save of the file. None if it cannot be read."""
+    return config_store.read_version(path)
+
+
+def _parse(text: str, name: str, load: Callable[[str], Any]) -> Any:
+    try:
+        config = load(text)
+    except (YAMLError, yaml.YAMLError) as exc:
+        mark = getattr(exc, "problem_mark", None)
+        where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
+        raise ValueError(f"{name} is not valid YAML{where}") from None
+    except Exception as exc:  # a tag such as !!int on other text; the message quotes the value
+        raise ValueError(f"{name} contains a value that cannot be read ({type(exc).__name__})") from None
     if isinstance(config, dict) and "aiote" in config:
         logger.warning(
             "Config section 'aiote' is deprecated and ignored; "
             "use images.src / images.timeout / images.fetch_delay instead"
         )
+    return config
+
+
+def load_runtime_config(path: Union[str, Path]) -> Dict[str, Any]:
+    """
+    Load the config for the running service: a plain dict in which the MQTT login is resolved.
+
+    Every start and reload uses this function. Never save its result, the references would be lost.
+
+    Only the MQTT username and password can reference environment variables. Other fields are shown on pages, in
+    logs or on MQTT, where a reference would reveal any variable to whoever may edit the config.
+
+    Raises:
+        ValueError: the file is not valid YAML, see load_config().
+    """
+    config = _parse(config_store.read_text(path), Path(path).name, yaml.safe_load)
+    mqtt = _section(config, "mqtt")
+    for note in login_notes(mqtt):
+        logger.warning(note)
+    resolved = {
+        field: resolve_env_vars(mqtt[field])
+        for field in CREDENTIALS
+        if _env_names(mqtt.get(field)) and not _foreign_names(mqtt[field])
+    }
+    if resolved:
+        config["mqtt"] = {**mqtt, **resolved}  # a copy: an alias can show the same section in another place
     return config
 
 
@@ -91,15 +131,15 @@ def resolve_env_vars(value: Any) -> Any:
 
 def save_config(config: CommentedMap, path: Union[str, Path]) -> None:
     """
-    Save a config to a YAML file, preserving comments.
+    Save a config to a YAML file, preserving comments. After an error the old file is unchanged.
+
+    To change an existing config use update_config() or rewrite_config(), which also hold the lock while loading.
 
     Args:
         config: The config data (CommentedMap)
         path: Path to save to
     """
-    path = Path(path)
-    with open(path, "w", encoding="utf-8") as f:
-        get_yaml().dump(config, f)
+    config_store.write_text(path, dump_config_string(config))
     logger.info(f"Config saved to {path}")
 
 
@@ -136,7 +176,7 @@ def update_config(path: Union[str, Path], updater) -> "CommentedMap":
     Load config, apply updater function, save, and return the updated config.
 
     The updater receives the CommentedMap and mutates it in-place.
-    Comments and formatting are preserved.
+    Comments and formatting are preserved. Parallel changes wait for each other.
 
     Args:
         path: Path to the config file
@@ -145,10 +185,40 @@ def update_config(path: Union[str, Path], updater) -> "CommentedMap":
     Returns:
         The updated config (CommentedMap)
     """
-    config = load_config(path)
-    updater(config)
-    save_config(config, path)
-    return config
+
+
+    def build(config: CommentedMap) -> CommentedMap:
+        updater(config)
+        return config
+
+    return rewrite_config(path, build)
+
+
+def rewrite_config(
+    path: Union[str, Path], build: Callable[[Any], CommentedMap], repair: bool = False
+) -> CommentedMap:
+    """
+    Save the config that ``build`` makes from the stored one, and return it.
+
+    Args:
+        path: Path to the config file
+        build: Gets the stored config and returns the one to save. If it raises, nothing is saved.
+        repair: Also replace a missing file (build gets {}) or an unreadable one (build gets None)
+    """
+    with config_lock:
+        config = build(load_stored(path) if repair else load_config(path))
+        save_config(config, path)
+        return config
+
+
+def load_stored(path: Union[str, Path]) -> Any:
+    """The stored config, {} if there is none, None if there is one that cannot be read."""
+    try:
+        return load_config(path)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
 
 
 def validate_config(yaml_string: str) -> Dict[str, Any]:
@@ -348,26 +418,50 @@ def _env_names(value: Any) -> list[str]:
     return re.findall(r"\$\{(\w+)\}", value) if isinstance(value, str) else []
 
 
+def _foreign_names(value: Any) -> list[str]:
+    """Referenced variables that are not meant for MQTT."""
+    return [name for name in _env_names(value) if not name.startswith("MQTT_")]
+
+
+def missing_variables(value: Any) -> list[str]:
+    """Referenced variables that are not set, or empty: Compose passes an unset variable as an empty one."""
+    return [name for name in _env_names(value) if not os.environ.get(name)]
+
+
+def login_notes(mqtt: Dict[str, Any]) -> list[str]:
+    """What is wrong with the references in the MQTT login, for the log and the MQTT page. Without any value."""
+    notes = []
+    for field in CREDENTIALS:
+        foreign, missing = _foreign_names(mqtt.get(field)), missing_variables(mqtt.get(field))
+        if foreign:
+            note = (
+                f"The MQTT {field} uses the variable {', '.join(foreign)}, which is not resolved: only variables "
+                "whose names start with MQTT_ can be used. Rename it in the container environment and in config.yaml "
+                "on the host."
+            )
+        elif missing:
+            note = f"The MQTT {field} uses the variable {', '.join(missing)}, which is not set or empty."
+        else:
+            continue
+        override = f"MQTT_{field.upper()}"
+        if os.environ.get(override) and override not in missing:
+            note += f" The variable {override} is used instead."
+        notes.append(note)
+    return notes
+
+
 def check_credentials(mqtt: Dict[str, Any]) -> None:
     """Raise if the MQTT username or password is a list or similar, or references a variable not meant for MQTT."""
     for field in CREDENTIALS:
         value = mqtt.get(field)
         if isinstance(value, (dict, list, set, tuple, bytes)):  # could hide a reference; the client needs text
             raise SecretError(f"The MQTT {field} must be text.")
-        foreign = [name for name in _env_names(value) if not name.startswith("MQTT_")]
+        foreign = _foreign_names(value)
         if foreign:
             raise SecretError(
                 f"The MQTT username and password can only use variables whose names start with MQTT_, not {foreign[0]}. "
                 "Rename the variable in the container environment and in config.yaml on the host."
             )
-
-
-def unresolved_by_service(mqtt: Dict[str, Any]) -> list[str]:
-    """Credential fields whose ${VAR} reference the service would send to the broker as it is written.
-
-    The service does not resolve references yet; it only prefers MQTT_USERNAME and MQTT_PASSWORD over the config.
-    """
-    return [f for f in CREDENTIALS if _env_names(mqtt.get(f)) and not os.environ.get(f"MQTT_{f.upper()}")]
 
 
 def new_reference(mqtt: Dict[str, Any], stored: Dict[str, Any]) -> Optional[str]:

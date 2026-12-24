@@ -4,6 +4,7 @@ Never edit sys.modules for cv2, openvino, paho or watermeter modules in a test f
 initialised twice in one process, and a swapped module leaks into every test that runs later.
 """
 
+import asyncio
 import socket
 import sys
 from unittest.mock import MagicMock
@@ -18,7 +19,7 @@ from fastapi.templating import Jinja2Templates
 import watermeter.app as app_module
 import watermeter.routes.auth as auth_routes
 import watermeter.routes.pages as pages_module
-from watermeter import auth, inference, job_guard, url_guard, watermeter_service
+from watermeter import auth, config_changes, inference, job_guard, url_guard, watermeter_service
 from watermeter.ratelimit import FailureLimiter
 
 
@@ -59,6 +60,9 @@ def isolate_outside_world(monkeypatch):
 
     # The cool-down of an action started in one test must not refuse it in the next.
     monkeypatch.setattr(job_guard, '_job_guard', job_guard.JobGuard())
+
+    # An asyncio.Lock belongs to the event loop in which it was contended first; tests use several.
+    monkeypatch.setattr(config_changes, '_order', asyncio.Lock())
 
     # Mounts and routes a test adds to the shared app are removed again.
     monkeypatch.setattr(app_module.app.router, 'routes', list(app_module.app.router.routes))
