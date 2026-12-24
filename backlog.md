@@ -22,7 +22,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `routes/config.py:72-75` vs `routes/models.py:117-127`
   - **Effort**: M
 
-- **BL-48** `idea` — **HTTP API authentication**: all write endpoints (config save, model delete, training start, set-value) accept unauthenticated requests from any LAN host. `/api/config` returns plaintext MQTT credentials. Combined with `0.0.0.0` binding, full control from any host on the network.
+- **BL-48** `done` — **HTTP API authentication**: all write endpoints (config save, model delete, training start, set-value) accept unauthenticated requests from any LAN host. `/api/config` returns plaintext MQTT credentials. Combined with `0.0.0.0` binding, full control from any host on the network. Done 2026-12-24: one admin login covers all pages and endpoints except `/health` (`openspec/specs/admin-auth/spec.md`), and stored credentials are never returned.
   - HTTP Basic Auth as minimum; token-based or session auth as stretch goal
   - **Persona**: Priya, Dave, Marcus, Sam (4 personas) — unanimous Must-Fix
   - **Ref**: all write routes, `routes/config.py` (credential exposure)
@@ -84,7 +84,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Persona**: Sam (OSS Contributor), Priya (IoT Startup Dev)
   - **Effort**: S
 
-- **BL-53** `idea` — **Rate limiting on compute-heavy endpoints**: `/api/training/start`, `/api/synthetic/generate`, `/api/trigger` can be called without throttle. A single curl loop can saturate CPU and OOM the host.
+- **BL-53** `done` — **Rate limiting on compute-heavy endpoints**: `/api/training/start`, `/api/synthetic/generate`, `/api/trigger` can be called without throttle. A single curl loop can saturate CPU and OOM the host. Done 2026-12-24: `job_guard.py` refuses a second run (409) and rapid repeats (429) of these actions and of the mislabel scan; the training queue holds at most 200 waiting jobs.
   - Simple token bucket or cooldown timer per endpoint
   - **Persona**: Dave (Security), Priya (IoT Startup Dev)
   - **Effort**: M
@@ -98,12 +98,12 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Persona**: Maya (UX)
   - **Effort**: S
 
-- **BL-56** `idea` — **Bundle Monaco editor locally**: Monaco loaded from CDN fails silently in LAN-only deployments. Config editor is a key feature that breaks entirely without internet — which is the expected deployment environment.
+- **BL-56** `idea` — **Bundle Monaco editor locally**: Monaco loaded from CDN fails silently in LAN-only deployments. Config editor is a key feature that breaks entirely without internet — which is the expected deployment environment. Partly covered 2026-12-24: without the CDN the page falls back to a plain text field that can load, validate and save. Open: highlighting and completion without internet.
   - Self-host Monaco JS/CSS or fall back to plain textarea
   - **Persona**: Maya (UX), Klaus (HA Hobbyist)
   - **Effort**: M
 
-- **BL-57** `idea` — **Async mislabel scan with job queue**: mislabel scan is synchronous and unbounded — blocks the API thread on large datasets. Scales poorly; thousands of images will timeout or hang the UI.
+- **BL-57** `idea` — **Async mislabel scan with job queue**: mislabel scan is synchronous and unbounded — blocks the API thread on large datasets. Scales poorly; thousands of images will timeout or hang the UI. Partly covered 2026-12-24: the scan runs in a worker thread and no longer blocks the app. Open: progress and a result that survives a closed page.
   - Run as background task with progress polling (like training jobs)
   - **Persona**: Jordan (Data Scientist), Alex (ML Engineer)
   - **Effort**: M
@@ -129,7 +129,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Persona**: Marcus (DevOps)
   - **Effort**: S
 
-- **BL-62** `idea` — **CORS policy + security headers**: no X-Frame-Options or CSP headers. Clickjacking via iframe possible; injected scripts would execute. No HTTPS means credentials travel in cleartext.
+- **BL-62** `done` — **CORS policy + security headers**: no X-Frame-Options or CSP headers. Clickjacking via iframe possible; injected scripts would execute. No HTTPS means credentials travel in cleartext. Done 2026-12-24: `security_headers.py` adds a CSP with `frame-ancestors` (which replaces X-Frame-Options), `nosniff` and a referrer policy to every response. There is no CORS middleware on purpose, so browsers keep other sites from reading answers. HTTPS stays the job of a reverse proxy (README, Authentication).
   - Add CORS middleware, CSP header, X-Frame-Options
   - **Persona**: Dave (Security)
   - **Effort**: S

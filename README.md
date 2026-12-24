@@ -280,7 +280,7 @@ When the password is missing or rejected, the tests that need a login are skippe
 
 A self-started container gets a slice of the local ground truth (20 images per class) so that training finishes quickly without a GPU. `WATERMETER_TEST_IMAGES_PER_CLASS` changes the slice (`0` = everything) and `WATERMETER_TEST_TRAINING_TIMEOUT` the limit per training job in seconds (default 300).
 
-The test suite includes 70 unit test files, 8 integration test files, 2 regression test files, and 1 export test file.
+Besides the unit and integration tests there are regression tests (`tests/regression/`) and a check of the model export (`tests/export/`).
 
 ### Linting
 
@@ -363,10 +363,10 @@ scripts/
 ├── tune_synthetic.py         # Synthetic generation tuning
 └── backfill_training_samples.py
 tests/
-├── unit/                     # 45 test files
-├── integration/              # 8 test files (needs running container)
-├── regression/               # 2 test files
-└── export/                   # 1 test file
+├── unit/                     # no running container needed
+├── integration/              # needs Docker or a running container
+├── regression/               # bugs that must not come back
+└── export/                   # model export
 ```
 
 ## Docker Volumes

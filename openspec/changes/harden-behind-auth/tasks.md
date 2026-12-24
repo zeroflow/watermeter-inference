@@ -32,5 +32,5 @@
 
 ## 5. Records and integration check
 
-- [ ] 5.1 Mark AD-01 and AD-02 as superseded and record the DNS rebinding gap in `docs/decisions.md`; update BL-48, BL-53 and BL-62; verify the links resolve
+- [x] 5.1 Mark AD-01 and AD-02 as superseded and record the DNS rebinding gap in `docs/decisions.md`; update BL-48, BL-53 and BL-62; verify the links resolve
 - [ ] 5.2 Run unit, regression and integration tests and `ruff`, then walk through every page on a throwaway instance; verify there are no console or CSP errors

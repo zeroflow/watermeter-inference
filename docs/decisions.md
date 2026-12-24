@@ -6,7 +6,7 @@ Accepted trade-offs and deliberate non-fixes. Each entry records the context so 
 
 ## AD-01: No authentication on API endpoints
 
-**Status:** Superseded on 2026-12-24 by the admin login (`openspec/specs/admin-auth/spec.md`)
+**Status:** Superseded on 2026-12-24 by the admin login ([spec](../openspec/specs/admin-auth/spec.md))
 **Date:** 2026-02-22
 **Context:** The application runs on an embedded device in a trusted home LAN. All clients on the network are trusted. Adding auth would complicate the setup (credential management, token flow) without meaningful security benefit in this deployment model.
 **Decision:** No authentication middleware. All endpoints remain open.
@@ -14,11 +14,19 @@ Accepted trade-offs and deliberate non-fixes. Each entry records the context so 
 
 ## AD-02: No SSRF protection on image-source URL fetch
 
-**Status:** Superseded on 2026-12-24 by the outbound address guard (`watermeter/url_guard.py`)
+**Status:** Superseded on 2026-12-24 by the outbound address guard ([`url_guard.py`](../watermeter/url_guard.py), [refused ranges](../README.md#addresses-the-server-contacts)). One gap is accepted, see [AD-03](#ad-03-dns-rebinding-gap-in-the-outbound-address-guard)
 **Date:** 2026-02-22
 **Context:** `POST /api/roi/image-source` fetches a user-provided URL server-side (intended for IP camera snapshots). In theory this allows the server to be used as a proxy to reach internal services. In practice: the device sits in a trusted LAN where any client can already reach the same hosts directly. There is no cloud metadata endpoint, no DMZ boundary, no localhost-only service that would be newly exposed.
 **Decision:** No URL blocklist. Accept the SSRF surface as low-risk given the deployment model.
 **Revisit if:** Authentication is added (AD-01) — at that point SSRF becomes a privilege boundary bypass and should be mitigated.
+
+## AD-03: DNS rebinding gap in the outbound address guard
+
+**Status:** Accepted
+**Date:** 2026-12-24
+**Context:** The guard in [`url_guard.py`](../watermeter/url_guard.py) resolves the host name and checks every address. The request that follows resolves the name again. A DNS server under foreign control can give an allowed address to the check and a refused one, such as loopback, to the request. The MQTT connection test has the same gap.
+**Decision:** The connection is not pinned to the checked address. Only the logged-in admin can set the camera URL or run the test, and the camera answer is used only as an image. Pinning would need its own transport for HTTP, including certificate checks by name, and another one for MQTT.
+**Revisit if:** Someone other than the admin can set an address, or the HTTP library offers a way to pin the address.
 
 ## 2026-04-27: Marker Confidence Threshold
 
