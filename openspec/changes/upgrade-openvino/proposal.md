@@ -9,7 +9,7 @@ The published image runs OpenVINO 2025.0.0 on Python 3.10, while local tests run
 - Base image: `openvino/ubuntu24_runtime:2026.5.1` with Python 3.12, instead of `ubuntu22_runtime:2025.0.0`.
 - The same OpenVINO 2026.5 range in the image, local requirements and CI.
 - Readings with existing models are compared before and after the upgrade.
-- **BREAKING**: OpenVINO 2026 needs a CPU with AVX2. Older low-power CPUs without it can no longer run the image. The container says so clearly instead of crashing, and the README names the last image that supports them.
+- **BREAKING**: OpenVINO 2026 needs a CPU with AVX2. Older low-power CPUs without it can no longer run the image. The container says so clearly instead of crashing. These CPUs are no longer supported; there is no separate image for them.
 
 ## Capabilities
 
@@ -29,6 +29,7 @@ None.
 
 ## Out of Scope
 
+- Support for CPUs without AVX2. Whoever needs it can backport to an older OpenVINO.
 - INT8 models (BL-64), ONNX Runtime (BL-67), and a separate inference-only image.
 - Retraining models.
 
