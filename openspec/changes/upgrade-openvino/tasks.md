@@ -4,7 +4,6 @@
 
 - [x] 1.1 Write the comparison script (D2) with tests for its limits; verify it runs in the current image and finds no difference between two runs
 - [x] 1.2 Record predictions, totals, inference time and image size with the current image; verify the result file covers digits, all arrow modes in use and at least 200 frames
-- [ ] 1.3 Publish a permanent tag for the last image without the AVX2 requirement, after the maintainer agrees; verify it can be pulled
 
 ## 2. Switch
 
@@ -21,5 +20,5 @@
 
 ## 4. Docs
 
-- [ ] 4.1 Add CPU requirements, the last supported tag and the upgrade note to `README.md` and `DOCKER.md` (part of BL-50); verify the documented commands
+- [ ] 4.1 Add the CPU requirement (AVX2, no image for older CPUs) and the upgrade note to `README.md` and `DOCKER.md` (part of BL-50); verify the documented commands
 - [ ] 4.2 Update the debug instance after telling the maintainer; verify the first readings are accepted and match the previous value

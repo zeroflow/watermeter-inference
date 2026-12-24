@@ -7,11 +7,11 @@ Ensures that a runtime update does not silently change meter readings, and that 
 ## ADDED Requirements
 
 ### Requirement: Unsupported CPU is reported
-On a CPU without the required instruction set, the container SHALL stop at start with a message that names the missing feature and the last supported version.
+On a CPU without the required instruction set, the container SHALL stop at start with a message that names the missing feature and says that the CPU is not supported.
 
 #### Scenario: CPU without AVX2
 - **WHEN** the container starts on a CPU without AVX2
-- **THEN** the log explains the reason and the alternative, and no illegal-instruction crash occurs
+- **THEN** the log explains the reason, and no illegal-instruction crash occurs
 
 ### Requirement: Existing models keep working
 Models trained or installed with an earlier version SHALL load without conversion or retraining.
