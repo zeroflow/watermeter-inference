@@ -9,6 +9,7 @@ from contextlib import contextmanager
 MANUAL_READING = "manual_reading"
 SYNTHETIC_GENERATION = "synthetic_generation"
 MISLABEL_SCAN = "mislabel_scan"
+TRAINING_START = "training_start"
 
 # Seconds between two starts of the same action. Constants on purpose, not config.
 DEFAULT_COOLDOWN = 10

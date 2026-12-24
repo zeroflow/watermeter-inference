@@ -1,8 +1,10 @@
 """Limits on heavy actions: job guard, training queue limit, mislabel scan off the event loop."""
 
 import asyncio
+import re
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -18,7 +20,7 @@ from watermeter import inference, job_guard, training_manager
 from watermeter.app import app
 from watermeter.job_guard import MANUAL_READING, MISLABEL_SCAN, JobGuard, JobRefused
 from watermeter.scheduling import SchedulingManager
-from watermeter.training_manager import MAX_QUEUED_TRAININGS, JobStatus, TrainingManager, TrainingQueueFull
+from watermeter.training_manager import MAX_QUEUED_TRAININGS, JobStatus, TrainingManager
 
 SCAN_URL = "/api/training-data/mislabel/scan"
 GENERATE = {"type": "digits", "count_per_class": 1, "seed": 1}
@@ -244,32 +246,174 @@ def test_scan_model_has_its_own_infer_request(monkeypatch):
 # ----- Training queue -----
 
 
+class StubTraining:
+    """Replaces the training itself: each job runs until ``finish`` is set or it is cancelled."""
+
+    def __init__(self, manager):
+        self.manager = manager
+        self.finish = threading.Event()
+        self.ran = []
+        self.parallel = 0
+        self.max_parallel = 0
+
+    def __call__(self, job):
+        self.parallel += 1
+        self.max_parallel = max(self.max_parallel, self.parallel)
+        job.status = JobStatus.RUNNING
+        self.ran.append(job.config)
+        while not self.finish.is_set() and not self.manager._training_cancel_flag.is_set():
+            time.sleep(0.001)
+        job.status = JobStatus.COMPLETED
+        self.parallel -= 1
+
+    def wait_until_idle(self):
+        deadline = time.monotonic() + 10
+        while self.manager._training_slot_taken and time.monotonic() < deadline:
+            time.sleep(0.001)
+        assert not self.manager._training_slot_taken
+
+
 @pytest.fixture
-def busy_manager(monkeypatch):
-    """TrainingManager with a job in progress; nothing is trained."""
+def training(monkeypatch):
+    """A real TrainingManager behind the routes; nothing is trained."""
     monkeypatch.setattr(training_manager, "get_model_manager", MagicMock())
     manager = TrainingManager()
-    manager.active_training_job = SimpleNamespace(status=JobStatus.RUNNING)
+    stub = StubTraining(manager)
+    monkeypatch.setattr(manager, "_run_training", stub)
     monkeypatch.setattr(training_routes, "get_training_manager", lambda: manager)
-    return manager
+    yield stub
+    manager.clear_queue()
+    stub.finish.set()
+    stub.wait_until_idle()
 
 
-def test_full_queue_refuses_and_stays_unchanged(busy_manager):
-    positions = [busy_manager.start_training({"n": n})["queue_position"] for n in range(MAX_QUEUED_TRAININGS)]
-    assert positions == [1, 2, 3, 4, 5]
-    before = busy_manager.get_queue()
-    with pytest.raises(TrainingQueueFull):
-        busy_manager.start_training({"n": 99})
-    assert busy_manager.get_queue() == before
+def curated_matrix():
+    """The jobs of "+ All Curated" for both types and all resolutions, read from the page itself."""
+    package = Path(training_manager.__file__).parent
+    script = (package / "static" / "training.js").read_text()
+    curated = script[script.index("const CURATED_MODELS") : script.index("const CURATED_LABELS")]
+    models = re.findall(r"value: '([^']+)'", curated)
+    template = (package / "templates" / "training.html").read_text()
+    block = template[template.index('id="matrix-resolutions"') : template.index("<!-- Shared params")]
+    resolutions = [int(value) for value in re.findall(r'type="checkbox" value="(\d+)"', block)]
+    assert len(models) >= 9 and len(resolutions) >= 4
+    return [
+        {**TRAINING, "model_type": model_type, "architecture": model, "resolution": resolution}
+        for model_type in ("digits", "arrows")
+        for model in models
+        for resolution in resolutions
+    ]
 
 
-def test_full_queue_answers_409(test_client, busy_manager):
-    """Jobs queue without a cool-down (matrix training) up to the limit; a freed place can be used again."""
-    codes = [test_client.post("/api/training/start", json=TRAINING).status_code for _ in range(6)]
-    assert codes == [200] * 5 + [409]
+def test_curated_matrix_is_accepted_completely(test_client, clock, training):
+    """Back to back, without a cool-down between the jobs, and every job runs once, in order, one at a time."""
+    jobs = curated_matrix()
+    answers = [test_client.post("/api/training/start", json=job) for job in jobs]
+    assert {a.status_code for a in answers} == {200}
+    assert [a.json()["queue_position"] for a in answers] == list(range(len(jobs)))
+
+    training.finish.set()
+    training.wait_until_idle()
+    ran = [(c["model_type"], c["architecture"], c["resolution"]) for c in training.ran]
+    assert ran == [(j["model_type"], j["architecture"], j["resolution"]) for j in jobs]
+    assert training.max_parallel == 1
+
+
+def test_one_job_beyond_the_limit_is_refused(test_client, clock, training):
+    """409 with a reason, the queue is unchanged, and a freed place can be used again."""
+    codes = {
+        test_client.post("/api/training/start", json=TRAINING).status_code for _ in range(MAX_QUEUED_TRAININGS + 1)
+    }
+    assert codes == {200}
+    before = training.manager.get_queue()
+    assert len(before) == MAX_QUEUED_TRAININGS
+
     refused = test_client.post("/api/training/start", json=TRAINING)
-    assert refused.json() == {"success": False, "message": "The training queue is full (5 jobs are waiting)"}
-    assert len(busy_manager.get_queue()) == 5
+    assert refused.status_code == 409
+    assert refused.json() == {"success": False, "message": "The training queue is full (200 jobs are waiting)"}
+    assert training.manager.get_queue() == before
 
     assert test_client.delete("/api/training/queue/0").status_code == 200
-    assert test_client.post("/api/training/start", json=TRAINING).json()["queue_position"] == 5
+    assert test_client.post("/api/training/start", json=TRAINING).json()["queue_position"] == MAX_QUEUED_TRAININGS
+
+
+def test_start_cancel_start_in_a_loop_gets_429(test_client, clock, training):
+    """Each start would run at once, so the cool-down applies although the earlier job was cancelled."""
+    codes = []
+    for _ in range(4):
+        answer = test_client.post("/api/training/start", json=TRAINING)
+        codes.append(answer.status_code)
+        if answer.status_code == 200:
+            test_client.post("/api/training/cancel", params={"job_id": answer.json()["job_id"]})
+        training.wait_until_idle()
+    assert codes == [200, 429, 429, 429]
+    assert answer.headers["Retry-After"] == "10"
+    assert len(training.ran) == 1
+
+    clock.now += 10
+    assert test_client.post("/api/training/start", json=TRAINING).json()["queued"] is False
+
+
+def test_job_that_is_accepted_but_not_running_yet_queues_the_next(clock, training, monkeypatch):
+    """No gap between acceptance and the RUNNING status: the second matrix job is queued, not refused."""
+    monkeypatch.setattr(training_manager.threading, "Thread", MagicMock())  # the job thread never gets to run
+    before_start = MagicMock()
+    assert training.manager.start_training(TRAINING, before_start)["queued"] is False
+    assert training.manager.active_training_job.status == JobStatus.PENDING
+    assert training.manager.start_training(TRAINING, before_start)["queue_position"] == 1
+    before_start.assert_called_once()
+    training.manager._training_slot_taken = False  # nothing ran, so nothing hands the slot on
+
+
+def test_simultaneous_starts_run_one_job(clock, training):
+    """Many threads at once: exactly one starts, the others are queued."""
+    barrier = threading.Barrier(20)
+    results, checks = [], []
+
+    def before_start():
+        checks.append(1)
+        time.sleep(0.02)  # widens the window between the check and the start
+
+    def start():
+        barrier.wait()
+        results.append(training.manager.start_training(dict(TRAINING), before_start))
+
+    threads = [threading.Thread(target=start) for _ in range(20)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(r["queue_position"] for r in results) == list(range(20))
+    assert len(checks) == 1
+
+    training.finish.set()
+    training.wait_until_idle()
+    assert len(training.ran) == 20
+    assert training.max_parallel == 1
+
+
+def test_crash_while_saving_a_job_frees_the_slot(clock, training, monkeypatch):
+    """An exception out of a job neither blocks later trainings nor the queued one."""
+    first = threading.Event()
+
+    def crash(job):
+        first.wait(5)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(training.manager, "_run_training", crash)
+    monkeypatch.setattr(threading, "excepthook", lambda args: None)
+    training.manager.start_training(TRAINING)
+    training.manager.start_training(TRAINING)
+    first.set()
+    training.wait_until_idle()
+    assert training.manager.get_queue() == []
+
+
+def test_refused_start_leaves_the_manager_idle(clock, training):
+    def refuse():
+        raise JobRefused("too soon", 429, retry_after=3)
+
+    with pytest.raises(JobRefused):
+        training.manager.start_training(TRAINING, refuse)
+    assert training.manager.active_training_job is None
+    assert training.manager.start_training(TRAINING)["queued"] is False

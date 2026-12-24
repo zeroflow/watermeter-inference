@@ -7,6 +7,7 @@ function escapeHtml(str) {
 
 // State
 let currentJobId = null;
+let trainingPlacesFree = Infinity; // jobs that can still be started or queued, from the last status poll
 let currentBenchmarkJobId = null;
 let pollingInterval = null;
 let allModels = { digits: [], arrows: [] };
@@ -335,6 +336,9 @@ function updateMatrixSummary() {
     document.getElementById('matrix-detail').textContent =
         types.length + ' types \u00d7 ' + archs + ' arch \u00d7 ' + resolutions.length + ' res';
     document.getElementById('matrix-seeds').textContent = seeds.length;
+    document.getElementById('matrix-limit-note').textContent = jobCount > trainingPlacesFree
+        ? '\u2013 only ' + trainingPlacesFree + ' of them fit into the training queue'
+        : '';
 }
 
 function initMatrixArchCombobox() {
@@ -661,6 +665,8 @@ async function pollTrainingStatus() {
 
         const queue = data.queue || [];
         const isTrainingRunning = trainingStatus && trainingStatus.status === 'running';
+        trainingPlacesFree = data.queue_limit - queue.length + (isTrainingRunning ? 0 : 1);
+        updateMatrixSummary();
 
         if (isTrainingRunning) {
             // Training is running

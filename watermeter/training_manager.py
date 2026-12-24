@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from .model_manager import get_model_manager
 
@@ -122,8 +122,9 @@ class BenchmarkJob:
         }
 
 
-# Most training jobs that may wait while another one runs.
-MAX_QUEUED_TRAININGS = 5
+# Most training jobs that may wait while another one runs. Only a stop for a runaway script: a waiting job is a small
+# dict, and matrix training queues all curated models x types x resolutions (72 jobs) on purpose.
+MAX_QUEUED_TRAININGS = 200
 
 
 class TrainingQueueFull(Exception):
@@ -143,15 +144,24 @@ class TrainingManager:
         self.training_queue: List[Dict[str, Any]] = []
         self._auto_benchmark_pending: List[tuple] = []  # [(model_type, model_id), ...]
         self._queue_lock = threading.Lock()
+        # Taken from the acceptance of a job until the queue is empty after it; guarded by _queue_lock. The job status
+        # has gaps: it is not RUNNING before the thread starts, nor while a finished job is being saved.
+        self._training_slot_taken = False
 
     @property
     def auto_benchmark_pending(self) -> List[tuple]:
         """Public accessor for pending auto-benchmark jobs."""
         return self._auto_benchmark_pending
 
-    def start_training(self, config: Dict[str, Any]) -> Dict[str, Any]:
+    def start_training(
+        self, config: Dict[str, Any], before_start: Optional[Callable[[], None]] = None
+    ) -> Dict[str, Any]:
         """
         Start a training job, or queue it if one is already running.
+
+        Args:
+            config: Training configuration
+            before_start: Called only if the job would run at once; raises to refuse it. Runs under the queue lock.
 
         Returns:
             Dict with job_id, queued, queue_position
@@ -159,20 +169,23 @@ class TrainingManager:
         Raises:
             TrainingQueueFull: If a job is running and the queue is at its limit; the queue is unchanged.
         """
-        if self.active_training_job is not None and self.active_training_job.status == JobStatus.RUNNING:
-            with self._queue_lock:
+        with self._queue_lock:
+            if self._training_slot_taken:
                 if len(self.training_queue) >= MAX_QUEUED_TRAININGS:
                     raise TrainingQueueFull(f"The training queue is full ({MAX_QUEUED_TRAININGS} jobs are waiting)")
                 self.training_queue.append(config)
                 position = len(self.training_queue)
-            logger.info(f"Training queued at position {position}")
-            return {"job_id": None, "queued": True, "queue_position": position}
+                logger.info(f"Training queued at position {position}")
+                return {"job_id": None, "queued": True, "queue_position": position}
 
-        job_id = self._start_training_now(config)
+            if before_start is not None:
+                before_start()
+            job_id = self._start_training_now(config)
+            self._training_slot_taken = True
         return {"job_id": job_id, "queued": False, "queue_position": 0}
 
     def _start_training_now(self, config: Dict[str, Any]) -> str:
-        """Start a training job immediately."""
+        """Start a training job immediately. The caller holds _queue_lock."""
         job_id = f"train_{config['model_type']}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
         job = TrainingJob(job_id, config)
@@ -180,7 +193,7 @@ class TrainingManager:
         self.job_history[job_id] = job
 
         self._training_cancel_flag.clear()
-        job.thread = threading.Thread(target=self._run_training, args=(job,), daemon=True)
+        job.thread = threading.Thread(target=self._training_thread, args=(job,), daemon=True)
         job.thread.start()
 
         job.add_log("Training job started")
@@ -317,6 +330,13 @@ class TrainingManager:
             return []
         return job.logs
 
+    def _training_thread(self, job: TrainingJob):
+        """Run one job, then hand the training slot on even if saving its results failed."""
+        try:
+            self._run_training(job)
+        finally:
+            self._process_next_in_queue()
+
     def _run_training(self, job: TrainingJob):
         """
         Execute training job.
@@ -409,27 +429,25 @@ class TrainingManager:
             except Exception:
                 pass  # Service might not be initialized; periodic loop will catch up
 
-            # Start next queued job, or auto-benchmarks if queue is empty
-            self._process_next_in_queue()
-
     def _process_next_in_queue(self):
         """Start the next queued training job, or run auto-benchmarks if queue is empty."""
         while True:
             with self._queue_lock:
                 if not self.training_queue:
+                    self._training_slot_taken = False
                     # Queue empty - start auto-benchmarks if any pending
                     if self._auto_benchmark_pending:
                         self._run_auto_benchmarks()
                     return
                 next_config = self.training_queue.pop(0)
 
-            logger.info("Starting next queued training job")
-            try:
-                self._start_training_now(next_config)
-                return  # Successfully started
-            except Exception as e:
-                logger.error(f"Failed to start queued training: {e}")
-                # Loop to try next item in queue
+                logger.info("Starting next queued training job")
+                try:
+                    self._start_training_now(next_config)
+                    return  # Successfully started
+                except Exception as e:
+                    logger.error(f"Failed to start queued training: {e}")
+                    # Loop to try next item in queue
 
     def _run_auto_benchmarks(self):
         """Run benchmarks for all models in the auto-benchmark pending list."""

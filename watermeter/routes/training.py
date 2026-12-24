@@ -12,7 +12,8 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 
-from ..training_manager import TrainingQueueFull, get_training_manager
+from ..job_guard import TRAINING_START, JobRefused, get_job_guard
+from ..training_manager import MAX_QUEUED_TRAININGS, TrainingQueueFull, get_training_manager
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,7 @@ async def get_training_status():
             "training": training_status,
             "benchmark": benchmark_status,
             "queue": queue,
+            "queue_limit": MAX_QUEUED_TRAININGS,
             "auto_benchmark_pending": len(training_mgr.auto_benchmark_pending),
         }
     )
@@ -93,7 +95,10 @@ async def start_training(config: TrainingConfig):
     """Start a new training job or queue it if one is already running."""
     try:
         training_mgr = get_training_manager()
-        result = training_mgr.start_training(config.dict())
+        result = training_mgr.start_training(
+            config.dict(),
+            before_start=lambda: get_job_guard().start(TRAINING_START, "A training is already running"),
+        )
 
         return JSONResponse(
             {
@@ -105,6 +110,8 @@ async def start_training(config: TrainingConfig):
             }
         )
 
+    except JobRefused as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=e.status_code, headers=e.headers)
     except TrainingQueueFull as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=409)
     except Exception as e:
