@@ -35,6 +35,13 @@ The YAML editor receives a hash of the file and sends it back, which detects sta
 ### D7: One function to load the runtime configuration
 `load_runtime_config(path)` loads and resolves references. The service, all reload paths and the one-shot mode use it. Edits continue to work on the unresolved file, so references are kept.
 
+Resolving has to respect the rules of the `secret-protection` spec:
+
+- In the MQTT username and password, only names that start with `MQTT_` are resolved.
+- A resolved value is never shown, logged or written back to the file. That includes routes that return the running configuration.
+- `MQTT_USERNAME` and `MQTT_PASSWORD` keep their precedence over the config.
+- The notes that the service does not resolve references are removed then: in the README (Stored secrets, twice) and in the MQTT connection test (`unresolved_by_service` in `config_utils.py`).
+
 ### D8: Limits
 Request bodies: 10 MB for JSON, unchanged for the training ZIP upload, enforced while reading. Previews and scan results: 30 minutes and at most 4 entries.
 
@@ -43,6 +50,10 @@ Request bodies: 10 MB for JSON, unchanged for the training ZIP upload, enforced 
 - [A manual value waits up to the fetch limit] → The UI shows that it is waiting for the running reading.
 - [A literal `${...}` in an existing value is now resolved] → Unset names stay unchanged, as today in the connection test; a warning names them.
 - [A restored history hides a meter replacement] → Reset clears it, as today.
+
+## Open Questions
+
+- Existing configs can use other names for the MQTT login, such as `${BROKER_PW}`. The service has never resolved them, and the rule above keeps it that way. To decide: only log a warning that names the variable and the rule, or also show it on the MQTT page and in the health result.
 
 ## Migration Plan
 

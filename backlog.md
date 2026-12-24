@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-93
+Next ID: BL-94
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -307,3 +307,5 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 - **BL-90** `done` — **The config editor could save a file the service cannot load**: the text is now read back the way the service does before it is written, and refused if that fails.
 - **BL-91** `idea` — **An aliased secret in the `homeassistant` section reaches the broker**: MQTT discovery publishes some values of that section as they are. Only a hand-edited `config.yaml` can contain such an alias; the web UI refuses to show or save it.
 - **BL-92** `idea` — **A cancelled training can end as "failed"**: a job cancelled while it runs does not always get the status "cancelled".
+- **BL-93** `idea` — **Changes of the trigger settings apply late**: a new `trigger.cyclic_interval` applies only after the current wait, and switching `trigger.mode` from `mqtt` to `cyclic` starts no cyclic readings until the container restarts, although saving says "applied". Restart the cyclic loop on reload. Fits `stabilize-service-runtime`.
+  - **Ref**: `scheduling.py`, `reload_config` in `watermeter_service.py`, `app.py` (the only caller of `start_cyclic_loop`)
