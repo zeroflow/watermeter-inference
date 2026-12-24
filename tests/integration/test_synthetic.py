@@ -7,6 +7,15 @@ import pytest
 pytestmark = pytest.mark.integration
 
 
+def _generate(api, **config):
+    """Start a generation; waits once when the cool-down of an earlier test still refuses it."""
+    response = api.post("/api/synthetic/generate", json=config)
+    if response.status_code == 429:
+        time.sleep(int(response.headers["Retry-After"]))
+        response = api.post("/api/synthetic/generate", json=config)
+    return response
+
+
 def test_synthetic_status_idle(api):
     """Status endpoint returns idle when nothing is running."""
     response = api.get("/api/synthetic/status")
@@ -22,11 +31,7 @@ def test_synthetic_generation_digits(api):
     api.delete("/api/synthetic/digits")
 
     # Start generation with minimal count
-    response = api.post("/api/synthetic/generate", json={
-        "type": "digits",
-        "count_per_class": 2,
-        "seed": 42,
-    })
+    response = _generate(api, type="digits", count_per_class=2, seed=42)
     assert response.status_code == 200
     data = response.json()
     assert data["success"] is True
@@ -55,11 +60,7 @@ def test_synthetic_cannot_run_twice(api):
     # Use a large enough count so generation is still running when we send
     # the second request. Digits are fast (no fisheye), so use 500 per class
     # (5000 total images) to ensure the job takes a few seconds.
-    response1 = api.post("/api/synthetic/generate", json={
-        "type": "digits",
-        "count_per_class": 500,
-        "seed": 42,
-    })
+    response1 = _generate(api, type="digits", count_per_class=500, seed=42)
     assert response1.status_code == 200
 
     # Verify the job is actually running before attempting the second request

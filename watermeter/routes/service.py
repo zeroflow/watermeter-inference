@@ -16,6 +16,7 @@ from pydantic import BaseModel, field_validator
 from .. import watermeter_service
 from ..app import safe_subpath
 from ..inference import get_inference_service
+from ..job_guard import MANUAL_READING, JobRefused, get_job_guard
 
 logger = logging.getLogger(__name__)
 
@@ -86,8 +87,12 @@ async def trigger_reading():
 
     service = watermeter_service.get_service()
 
-    if service.current_state["processing"]:
-        return HTMLResponse('<span class="warning">Processing already in progress</span>', status_code=409)
+    try:
+        get_job_guard().start(
+            MANUAL_READING, "A reading is already running", busy=bool(service.current_state["processing"])
+        )
+    except JobRefused as e:
+        return HTMLResponse(f'<span class="warning">{e}</span>', status_code=e.status_code, headers=e.headers)
 
     # Start processing in background
     _create_background_task(service.process_reading())

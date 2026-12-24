@@ -1,3 +1,4 @@
+import copy
 import json
 import logging
 import re
@@ -203,6 +204,20 @@ class Regressor:
     def predict_detailed_from_bytes(self, image_bytes, top_k=3):
         """For regression, return single prediction from bytes (no top-K concept)."""
         return [self.predict_from_bytes(image_bytes)]
+
+
+def with_own_infer_request(classifier):
+    """Copy of a model for use in another thread; other backends are returned unchanged.
+
+    A CompiledModel keeps one infer request and reuses it for every call, so a second thread fails with
+    "Infer Request is busy". The copy uses the same compiled model but has its own request, so a long
+    scan neither disturbs a reading nor holds the lock of the inference service.
+    """
+    if not isinstance(classifier, (Classifier, Regressor)):
+        return classifier
+    clone = copy.copy(classifier)
+    clone.compiled = ov.CompiledModel(classifier.compiled)
+    return clone
 
 
 def _detect_training_mode(model_path: str) -> str:

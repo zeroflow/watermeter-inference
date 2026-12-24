@@ -5,7 +5,7 @@ import logging
 import shutil
 from pathlib import Path
 
-from .inference import get_inference_service
+from .inference import get_inference_service, with_own_infer_request
 from .training_core import circular_error
 
 logger = logging.getLogger(__name__)
@@ -48,6 +48,8 @@ def scan_mislabeled(model_type: str, training_path: Path) -> dict:
     classifier = inference_svc.get_classifier(model_type)
     if classifier is None:
         raise RuntimeError(f"No active {model_type} model loaded")
+    # The scan runs in a worker thread while readings use the same model
+    classifier = with_own_infer_request(classifier)
 
     # Detect whether this is a regression model
     is_regression = hasattr(classifier, "predict") and not hasattr(classifier, "classes")
