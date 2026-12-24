@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import shutil
-import threading
 from pathlib import Path
 
 import timm
@@ -17,6 +16,7 @@ from ..inference import get_inference_service
 from ..job_guard import MISLABEL_SCAN, JobRefused, get_job_guard
 from ..mislabel_detector import confirm_mislabeled, scan_mislabeled
 from ..model_manager import get_model_manager
+from ..temporary_results import MAX_AGE, TemporaryResults
 from ..training_manager import get_training_manager
 
 logger = logging.getLogger(__name__)
@@ -26,38 +26,6 @@ router = APIRouter()
 
 class _NotActivated(Exception):
     """The model manager did not change the config, so nothing is reloaded."""
-
-
-class _SessionStore:
-    """Thread-safe dict-like store for per-model-type session state."""
-
-    def __init__(self):
-        self._data: dict = {}
-        self._lock = threading.Lock()
-
-    def __getitem__(self, key):
-        with self._lock:
-            return self._data[key]
-
-    def __setitem__(self, key, value):
-        with self._lock:
-            self._data[key] = value
-
-    def __contains__(self, key):
-        with self._lock:
-            return key in self._data
-
-    def get(self, key, default=None):
-        with self._lock:
-            return self._data.get(key, default)
-
-    def pop(self, key, default=None):
-        with self._lock:
-            return self._data.pop(key, default)
-
-    def clear(self):
-        with self._lock:
-            self._data.clear()
 
 
 @router.get(
@@ -358,8 +326,13 @@ async def dedup_training_data():
         return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
 
 
+def _no_result(kind: str) -> str:
+    """Message for a confirmation whose preview or scan is gone, whatever the reason."""
+    return f"There is no current {kind} result: it is kept for {MAX_AGE // 60} minutes. Run the {kind} again."
+
+
 # In-memory storage for prune previews (keyed by model type)
-_prune_previews = _SessionStore()
+_prune_previews = TemporaryResults()
 
 
 @router.post(
@@ -438,7 +411,7 @@ async def prune_confirm(request: dict):
         preview = _prune_previews.get(model_type)
         if not preview:
             return JSONResponse(
-                {"success": False, "message": f"No prune preview found for '{model_type}'. Run preview first."},
+                {"success": False, "message": _no_result("preview")},
                 status_code=409,
             )
 
@@ -472,7 +445,7 @@ async def prune_confirm(request: dict):
 # ---------------------------------------------------------------------------
 
 # In-memory storage for mislabel scan results (keyed by model type)
-_mislabel_scans = _SessionStore()
+_mislabel_scans = TemporaryResults()
 
 
 @router.post(
@@ -506,8 +479,8 @@ async def mislabel_scan(request: dict):
         with get_job_guard().run(MISLABEL_SCAN, "A mislabel scan is already running"):
             result = await asyncio.to_thread(scan_mislabeled, model_type, training_path)
 
-        # Store scan result for the confirm step
-        _mislabel_scans[model_type] = result
+        # Store scan result for the confirm step, which needs only the paths: the images would take a lot of memory
+        _mislabel_scans[model_type] = {"suspects": [{"path": s["path"]} for s in result["suspects"]]}
 
         return JSONResponse(
             {
@@ -570,7 +543,7 @@ async def mislabel_confirm(request: dict):
         scan = _mislabel_scans.get(model_type)
         if scan is None:
             return JSONResponse(
-                {"success": False, "message": f"No mislabel scan found for '{model_type}'. Run scan first."},
+                {"success": False, "message": _no_result("scan")},
                 status_code=409,
             )
 
