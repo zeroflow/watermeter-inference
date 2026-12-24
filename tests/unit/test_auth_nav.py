@@ -63,3 +63,9 @@ def test_every_page_includes_the_theme_partial(page):
     """Each page template pulls in _theme.html, which is how the shim reaches every page."""
     source = (TEMPLATES_DIR / f"{page}.html").read_text(encoding="utf-8")
     assert "{% include '_theme.html' %}" in source
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_page_has_an_icon_link(page):
+    """Without an icon link the browser asks for /favicon.ico, which the app does not serve."""
+    assert '<link rel="icon" href="data:' in (TEMPLATES_DIR / f"{page}.html").read_text(encoding="utf-8")

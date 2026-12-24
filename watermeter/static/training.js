@@ -91,6 +91,8 @@ CURATED_MODELS.forEach(g => g.models.forEach(m => CURATED_LABELS[m.value] = m.la
 // Convert a timm model name to a human-friendly display name
 // e.g. "convnextv2_base.fcmae_ft_in22k_in1k" -> "ConvNeXtV2 Base"
 function prettifyModelName(timmName) {
+    if (!timmName) return ''; // the shipped bootstrap models have no timm name
+
     // Check curated labels first
     if (CURATED_LABELS[timmName]) return CURATED_LABELS[timmName];
 
@@ -1437,7 +1439,7 @@ function renderModels() {
             <tr${isFailed ? ' style="opacity: 0.7"' : ''}>
                 <td class="model-name" title="Seed: ${model.seed || 'N/A'}">${model.id}</td>
                 <td><span class="model-type ${modelType}">${modelType}</span></td>
-                <td title="${model.architecture}">${model.architecture_display || prettifyModelName(model.architecture) || '-'}</td>
+                <td title="${model.architecture || ''}">${model.architecture_display || prettifyModelName(model.architecture) || '-'}</td>
                 <td>${model.resolution || '-'}px</td>
                 <td>${samplesHtml}</td>
                 <td>${accuracyHtml}</td>
