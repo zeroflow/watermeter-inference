@@ -36,12 +36,7 @@ def _stored_mqtt() -> dict:
     config_path = Path("config.yaml")
     if not config_path.exists():
         return {}
-    return (config_utils.load_config(config_path) or {}).get("mqtt") or {}
-
-
-def _env_names(*values) -> set[str]:
-    """Names of all ${VAR} references in the given values."""
-    return {name for value in values if isinstance(value, str) for name in re.findall(r"\$\{(\w+)\}", value)}
+    return config_utils.service_mqtt(config_utils.load_config(config_path))
 
 
 def _has_unresolved_tokens(value: str) -> bool:
@@ -69,7 +64,8 @@ async def get_mqtt_config():
             )
 
         # Read raw file via ruamel to preserve ${...} tokens
-        raw_config = config_utils.redact(config_utils.load_config(config_path))
+        stored = config_utils.load_config(config_path)
+        raw_config = config_utils.redact(stored)
 
         # Extract only the relevant sections; default to empty dict if absent
         result = {
@@ -79,6 +75,9 @@ async def get_mqtt_config():
         }
         # Lets the form say "password set" without knowing the placeholder
         result["password_stored"] = result["mqtt"].get("password") == config_utils.SECRET_PLACEHOLDER
+        # Why the form must not offer another broker: "environment", "reference" (until it is replaced) or None
+        stored_mqtt = config_utils.service_mqtt(stored)
+        result["broker_lock"] = config_utils.broker_lock(stored_mqtt, stored_mqtt.get("password"))
         return JSONResponse(result)
 
     except Exception as e:
@@ -125,6 +124,7 @@ async def save_mqtt_config(request: Request):
                     config[section][key] = value
 
         try:
+            config_utils.refuse_unclear_secrets(stored)  # an alias would keep the old password elsewhere
             # Password: absent means keep, the clear flag removes it, anything else replaces it
             if "mqtt" in data:
                 password = data["mqtt"].get("password")
@@ -136,9 +136,12 @@ async def save_mqtt_config(request: Request):
                 else:
                     # Go through restore(), so a kept password is not sent to another broker
                     config = config_utils.redact(config)
-            config = config_utils.restore(config, stored)
+            config = config_utils.prepare_save(config, stored)
         except config_utils.SecretError as e:
-            return JSONResponse({"success": False, "message": str(e), "password_required": True}, status_code=400)
+            answer = {"success": False, "message": str(e)}
+            if isinstance(e, config_utils.PasswordRequired):
+                answer["password_required"] = True
+            return JSONResponse(answer, status_code=400)
 
         # Save with comment preservation
         config_utils.save_config(config, config_path)
@@ -217,9 +220,14 @@ async def test_mqtt_connection(request: Request):
                 status_code=400,
             )
 
+        try:
+            config_utils.refuse_foreign_names(raw_username, raw_password)
+        except config_utils.SecretError as e:
+            return JSONResponse({"success": False, "message": str(e)}, status_code=400)
+
         # The value of a ${VAR} is a secret too: only what is saved for this broker is resolved
-        used = _env_names(raw_username, raw_password)
-        if used and not (is_saved_broker and used <= _env_names(*stored.values())):
+        used = config_utils.env_names(raw_username, raw_password)
+        if used and not (is_saved_broker and used <= config_utils.env_names(*stored.values())):
             return JSONResponse(
                 {
                     "success": False,

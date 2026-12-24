@@ -1661,6 +1661,18 @@ main {
     border-color: var(--danger);
 }
 
+.mqtt-form-grid input[readonly] {
+    color: var(--text-light);
+    cursor: not-allowed;
+}
+
+.mqtt-lock-reason {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--text-light);
+}
+
 .optional-hint {
     font-size: 0.75rem;
     color: var(--text-light);

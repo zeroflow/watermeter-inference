@@ -160,6 +160,7 @@ async def set_image_source(request: Request):
         config_path = Path("config.yaml")
         stored = config_utils.load_config(config_path) if config_path.exists() else {}
         try:
+            config_utils.refuse_unclear_secrets(stored)  # an alias would keep the old credentials elsewhere
             url = config_utils.restore_url(url, (stored.get("images") or {}).get("src"))
             stored.setdefault("images", {})["src"] = url
             config_utils.refuse_unclear_secrets(stored)
@@ -194,7 +195,9 @@ async def set_image_source(request: Request):
 
         # Update config
         def _update(config):
+            config_utils.refuse_unclear_secrets(config)  # again: the file can have changed during the fetch
             config.setdefault("images", {})["src"] = url
+            config_utils.refuse_unclear_secrets(config)
 
         config = config_utils.update_config(config_path, _update)
 

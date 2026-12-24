@@ -69,10 +69,12 @@ async def save_config(submission: ConfigSaveSubmission):
         config_path = Path("config.yaml")
         try:
             stored = config_utils.load_config(config_path)
+        except FileNotFoundError:
+            stored = {}
         except (OSError, ValueError):
-            stored = {}  # missing or damaged file: a placeholder is then refused, anything else can be saved
+            stored = None  # damaged file: only a config that needs nothing from it can be saved
         try:
-            config = config_utils.restore(config, stored)
+            config = config_utils.prepare_save(config, stored)
         except config_utils.SecretError as e:
             return JSONResponse({"success": False, "message": str(e)}, status_code=400)
 

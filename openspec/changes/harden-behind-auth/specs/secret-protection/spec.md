@@ -52,3 +52,44 @@ A stored secret SHALL be used only with the server it was saved for. Testing or 
 #### Scenario: Test against another broker
 - **WHEN** the owner changes the broker address and tests without entering a password
 - **THEN** the stored password is not sent and the UI asks for it
+
+### Requirement: Environment credentials stay with their broker
+While the MQTT password in effect comes from the environment, the web interface SHALL refuse to change a saved broker address or port. The password comes from the environment if `MQTT_PASSWORD` is set, or if the password in the resulting configuration contains a `${VAR}` reference. The refusal SHALL be an HTTP 400 that says to change the broker in `config.yaml` on the host. If the saved configuration cannot be read, the broker counts as changed.
+
+#### Scenario: Changing the broker with MQTT_PASSWORD set
+- **WHEN** `MQTT_PASSWORD` is set and the owner saves another broker address or port in the form or the YAML editor
+- **THEN** saving is refused with that instruction and the file is unchanged, also if a new password is entered
+
+#### Scenario: Removing the broker with MQTT_PASSWORD set
+- **WHEN** `MQTT_PASSWORD` is set and a save empties or removes the saved broker
+- **THEN** saving is refused, so that a second save cannot count as the first setup
+
+#### Scenario: Replacing the reference together with the broker
+- **WHEN** `MQTT_PASSWORD` is not set, the stored password is a reference, and the owner saves another broker together with a typed password
+- **THEN** the change is saved
+
+#### Scenario: Other settings
+- **WHEN** the lock applies and the owner saves other settings with the broker and port unchanged
+- **THEN** they are saved
+
+#### Scenario: Locked form
+- **WHEN** the lock applies and the owner opens the MQTT form
+- **THEN** broker and port are read-only and a short reason is shown
+
+### Requirement: First setup works with environment credentials
+A missing or empty broker, or the shipped placeholder `192.168.x.x`, SHALL count as no saved broker, so that the lock does not apply.
+
+#### Scenario: Fresh install with MQTT_PASSWORD
+- **WHEN** `MQTT_PASSWORD` is set, the configuration is the shipped one, and the owner enters a broker in the form or the YAML editor
+- **THEN** it is saved, and the lock applies from then on
+
+### Requirement: Only MQTT variables are referenced
+References in the MQTT username and password SHALL only use names that start with `MQTT_`. Saving the MQTT form or the YAML editor and the connection test SHALL refuse other names with a message that states the rule. The service SHALL keep running with a configuration that was edited by hand and uses other names.
+
+#### Scenario: Another variable
+- **WHEN** the owner saves or tests the username or password `${HF_TOKEN}`
+- **THEN** the request is refused, the message names the rule, and nothing is saved or sent
+
+#### Scenario: Existing configuration with another name
+- **WHEN** the service starts with a hand-edited password `${BROKER_PW}`
+- **THEN** it runs as before, and the next save of the MQTT form or the YAML editor asks to rename the variable

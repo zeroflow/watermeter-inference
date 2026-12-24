@@ -131,6 +131,37 @@ const MqttConfig = (function () {
         btn.title = _clearPassword ? 'Keep the stored password' : 'Remove the stored password';
     }
 
+    // ============================================================
+    // Broker lock: a password from the environment only goes to the saved broker
+    // ============================================================
+
+    let _brokerLock = null;        // "environment", "reference" or null, from the server
+    let _savedBroker = {};         // values of the broker and port fields as loaded
+
+    // A typed password without a reference, or removing the password, ends a "reference" lock
+    function _brokerLocked() {
+        if (_brokerLock !== 'reference') return _brokerLock === 'environment';
+        const typed = _getVal('mqtt-password');
+        return !_passwordRemoved() && (typed === '' || /\$\{\w+\}/.test(typed));
+    }
+
+    function _renderBrokerLock() {
+        const locked = _brokerLocked();
+        ['mqtt-broker', 'mqtt-port'].forEach(function (id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            if (locked) el.value = _savedBroker[id];
+            el.readOnly = locked;
+        });
+        const reason = document.getElementById('mqtt-broker-lock');
+        if (!reason) return;
+        reason.hidden = !locked;
+        reason.textContent = 'Locked, because the password comes from ' +
+            (_brokerLock === 'environment' ? 'the variable MQTT_PASSWORD. ' : 'an environment variable. ') +
+            'Change the broker in config.yaml on the host and restart the container' +
+            (_brokerLock === 'reference' ? ', or enter a password here.' : '.');
+    }
+
     function _setupPasswordClear() {
         const input = document.getElementById('mqtt-password');
         const btn = document.getElementById('mqtt-password-clear');
@@ -141,11 +172,13 @@ const MqttConfig = (function () {
             input.value = '';
             input.classList.remove('error');
             _renderPassword();
+            _renderBrokerLock();
         });
         input.addEventListener('input', function () {
             input.classList.remove('error');
             _clearPassword = false;  // typing replaces the password instead
             _renderPassword();
+            _renderBrokerLock();
         });
     }
 
@@ -188,6 +221,9 @@ const MqttConfig = (function () {
             _clearPassword = false;
             _setVal('mqtt-password', _loadedReference);
             _renderPassword();
+            _brokerLock = data.broker_lock || null;
+            _savedBroker = { 'mqtt-broker': _getVal('mqtt-broker'), 'mqtt-port': _getVal('mqtt-port') };
+            _renderBrokerLock();
             _setVal('mqtt-client-id', mqtt.client_id);
 
             // Trigger mode
