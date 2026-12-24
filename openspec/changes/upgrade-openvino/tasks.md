@@ -2,8 +2,8 @@
 
 ## 1. Baseline
 
-- [ ] 1.1 Write the comparison script (D2) with tests for its limits; verify it runs in the current image and finds no difference between two runs
-- [ ] 1.2 Record predictions, totals, inference time and image size with the current image; verify the result file covers digits, all arrow modes in use and at least 200 frames
+- [x] 1.1 Write the comparison script (D2) with tests for its limits; verify it runs in the current image and finds no difference between two runs
+- [x] 1.2 Record predictions, totals, inference time and image size with the current image; verify the result file covers digits, all arrow modes in use and at least 200 frames
 - [ ] 1.3 Publish a permanent tag for the last image without the AVX2 requirement, after the maintainer agrees; verify it can be pulled
 
 ## 2. Switch
