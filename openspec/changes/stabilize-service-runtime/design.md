@@ -28,20 +28,37 @@ Stored as a list of value and time beside the existing keys, so older versions i
 Remove the own loop. `connect_async` plus `loop_start` retries the first connection and later ones, with the existing backoff of 5 to 120 seconds. This also removes the blocking connect at start.
 
 ### D6: One write path for the configuration
-`save_config` writes a temporary file in the same directory, syncs it and replaces the target. A symbolic link is resolved first, so the link stays. If the file itself is a bind mount and cannot be replaced, it writes in place after keeping a backup copy. A process-wide lock covers load, change and save; all routes use `update_config`.
+`save_config` writes a temporary file in the same directory, syncs it and replaces the target. A symbolic link is resolved first, so the link stays. Owner, mode and extended attributes are kept. A file without write permission is refused as before, although replacing it would be possible.
 
-The YAML editor receives a hash of the file and sends it back, which detects stale content.
+The file is written in place if it cannot be replaced: it is itself a bind mount, the directory is not writable, or the new file could not get the same owner. A full disk is an error, never a reason to write in place. Writing in place:
+
+1. Keep a synced backup, `.config.yaml.backup`, in the same directory. If this fails because the disk is full, nothing is touched.
+2. Set the first byte of the target to NUL, write the rest and sync. The first byte is written last.
+3. Remove the backup. After an error, the old content is written back.
+
+A target that is empty or starts with NUL is an interrupted write: the next read restores the backup. A file edited by hand never looks like that. Only in a directory that is not writable there is no backup; an error is still undone, but a power failure during the write is not. The log says so.
+
+A process-wide lock covers load, change and save. All routes use `update_config`, or `rewrite_config` if they build a new document from the stored one. `config_changes.change_config` runs this in a worker thread and then applies the result to the running service. A second, asynchronous lock around both steps keeps the reloads in the order of the saves. A save that has started is finished and applied even if its request is cancelled.
+
+Secrets are restored and checked inside the lock. The camera address check needs a name lookup, so it runs before; inside the lock the save is refused if the address to be written is not the checked one.
+
+The YAML editor receives a version of the file and sends it back. Another version is answered with 409, and the editor keeps its text. The version is an HMAC over content and modification time with a random key of the process. A plain hash would let a client guess a short password offline, because it knows the rest of the file. Without the modification time, saving guesses and comparing versions would do the same online. After a restart of the service an open editor has to reload. A save without a version is accepted, for scripts.
 
 ### D7: One function to load the runtime configuration
 `load_runtime_config(path)` loads and resolves references. The service, all reload paths and the one-shot mode use it. Edits continue to work on the unresolved file, so references are kept.
 
+**Only `mqtt.username` and `mqtt.password` resolve references.** These are the fields where the web UI offers them. Everywhere else `${NAME}` stays ordinary text, as today. The camera URL, topics and device names are shown in pages, logs and MQTT messages, so resolving them would let a logged-in user read any environment variable, such as `${HF_TOKEN}`.
+
 Resolving has to respect the rules of the `secret-protection` spec:
 
-- In the MQTT username and password, only names that start with `MQTT_` are resolved.
-- A resolved value is never shown, logged or written back to the file. That includes routes that return the running configuration.
+- In the MQTT username and password, only names that start with `MQTT_` are resolved. A value that also references another name is left as it is.
+- A resolved value is never shown, logged or written back to the file. That includes routes that return the running configuration: they return single sections without `mqtt`, and the MQTT page and the editor read the file.
+- The `mqtt` section is copied before resolving, so an alias of it elsewhere in the file keeps the reference.
 - Existing configs can use other names for the MQTT login, such as `${BROKER_PW}`. The service has never resolved them and still does not. The log and the MQTT page name the variable and the rule, like for a missing variable. The health result does not change: a refused login already shows there.
-- `MQTT_USERNAME` and `MQTT_PASSWORD` keep their precedence over the config.
+- An empty variable counts as missing for the warning, because Compose passes an unset one as empty.
+- `MQTT_USERNAME` and `MQTT_PASSWORD` keep their precedence over the config. The warning then says that they are used instead.
 - The notes that the service does not resolve references are removed then: in the README (Stored secrets, twice) and in the MQTT connection test (`unresolved_by_service` in `config_utils.py`).
+- A file that cannot be parsed is reported with the position only, because the message of the parser quotes lines.
 
 ### D8: Limits
 Request bodies: 10 MB for JSON, unchanged for the training ZIP upload, enforced while reading. Previews and scan results: 30 minutes and at most 4 entries.

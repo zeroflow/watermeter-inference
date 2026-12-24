@@ -16,10 +16,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-import yaml
-
 from .calibrated_arrows import analog_rois_from_config
 from .calibration_session import CalibrationSession
+from .config_utils import load_runtime_config
 from .confirmation import ConfirmationManager
 from .correction import CorrectionEngine
 from .data_collector import DataCollector
@@ -60,8 +59,7 @@ class WatermeterService:
         self._started_at = datetime.now()
 
         # Load configuration
-        with open(config_path, "r") as f:
-            self.config = yaml.safe_load(f)
+        self.config = load_runtime_config(config_path)
 
         # Update logging level from config
         log_level = getattr(logging, self.config["logging"]["level"])

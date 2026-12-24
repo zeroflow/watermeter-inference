@@ -7,11 +7,11 @@ import threading
 from pathlib import Path
 
 import timm
-import yaml
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse
 
 from .. import config_utils, watermeter_service
+from ..config_changes import change_config, replace_running_config
 from ..image_hash import compute_prune_preview, confirm_prune, purge_duplicates
 from ..inference import get_inference_service
 from ..job_guard import MISLABEL_SCAN, JobRefused, get_job_guard
@@ -22,6 +22,10 @@ from ..training_manager import get_training_manager
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+class _NotActivated(Exception):
+    """The model manager did not change the config, so nothing is reloaded."""
 
 
 class _SessionStore:
@@ -142,25 +146,19 @@ async def activate_model(model_type: str, model_id: str):
     """Activate a model (set it as the active model in config and reload)."""
     try:
         model_mgr = get_model_manager()
-        config_path = Path("config.yaml")
 
-        # Activate in config
-        success = model_mgr.activate_model(model_type, model_id, config_path)
+        def _activate(path):
+            if not model_mgr.activate_model(model_type, model_id, path):
+                raise _NotActivated
 
-        if not success:
+        def _reload(config):
+            get_inference_service().reload_models(config)
+            replace_running_config(config)
+
+        try:
+            await change_config(_activate, _reload)
+        except _NotActivated:
             return JSONResponse({"success": False, "message": "Failed to activate model"}, status_code=500)
-
-        # Reload config
-        with open(config_path, "r") as f:
-            new_config = yaml.safe_load(f)
-
-        # Hot-reload inference service
-        inference_svc = get_inference_service()
-        inference_svc.reload_models(new_config)
-
-        # Update watermeter service config
-        service = watermeter_service.get_service()
-        service.config = new_config
 
         logger.info(f"Model activated and reloaded: {model_type}/{model_id}")
 

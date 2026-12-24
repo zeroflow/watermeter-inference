@@ -1,14 +1,14 @@
 """Config management routes."""
 
+import asyncio
 import logging
-from pathlib import Path
 
-import yaml
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from .. import config_utils, watermeter_service
+from ..config_changes import CONFIG_PATH, change_config, update_running_config
 from ..url_guard import save_error
 
 logger = logging.getLogger(__name__)
@@ -21,6 +21,20 @@ class ConfigSaveSubmission(BaseModel):
 
     content: str
     save_option: str = "saveonly"  # "saveonly" or "restart"
+    version: str | None = None  # from GET /api/config; refuses the save if the file changed since
+
+
+class ConfigChanged(Exception):
+    """The file is not the one that the editor or the checks have seen."""
+
+
+def _check_version(version: str | None) -> None:
+    if version is not None and version != config_utils.config_version(CONFIG_PATH):
+        raise ConfigChanged
+
+
+def _camera(config) -> str:
+    return str((config.get("images") or {}).get("src") or "")
 
 
 @router.get(
@@ -32,14 +46,14 @@ class ConfigSaveSubmission(BaseModel):
 async def get_config():
     """Get the current config as YAML string (with comments preserved)."""
     try:
-        config_path = Path("config.yaml")
-        if not config_path.exists():
+        if not CONFIG_PATH.exists():
             return JSONResponse({"success": False, "message": "Config file not found"}, status_code=404)
 
         # Stored secrets never leave the server; ruamel keeps the comments
-        content = config_utils.redact_text(config_utils.load_config(config_path))
+        config, version = await asyncio.to_thread(config_utils.load_config_and_version, CONFIG_PATH)
+        content = config_utils.redact_text(config)
 
-        return JSONResponse({"success": True, "content": content})
+        return JSONResponse({"success": True, "content": content, "version": version})
 
     except Exception as e:
         logger.error(f"Error reading config: {e}")
@@ -50,18 +64,16 @@ async def get_config():
     "/api/config/save",
     tags=["Configuration"],
     summary="Save configuration",
-    description="Save modified config.yaml with validation and optional service restart",
+    description=(
+        "Save modified config.yaml with validation and optional service restart. With the version from GET /api/config "
+        "the answer is 409 if the file changed since"
+    ),
 )
 async def save_config(submission: ConfigSaveSubmission):
     """Save config with comment preservation."""
     try:
-        config_path = Path("config.yaml")
-        try:
-            stored = config_utils.load_config(config_path)
-        except FileNotFoundError:
-            stored = {}
-        except (OSError, ValueError):
-            stored = None  # damaged file: only a config that needs nothing from it can be saved
+        await asyncio.to_thread(_check_version, submission.version)
+        stored = await asyncio.to_thread(config_utils.load_stored, CONFIG_PATH)
 
         # Validate the YAML first
         validation = config_utils.validate_config(submission.content)
@@ -72,38 +84,48 @@ async def save_config(submission: ConfigSaveSubmission):
                 message += f". {hint}"
             return JSONResponse({"success": False, "message": message}, status_code=400)
 
-        # Parse to verify it's valid YAML (ruamel.yaml preserves comments)
-        config = config_utils.load_config_string(submission.content)
+        def _build(stored):
+            # Parse again each time (ruamel.yaml preserves comments), and put stored secrets back where the
+            # placeholder was left unchanged
+            return config_utils.prepare_save(config_utils.load_config_string(submission.content), stored)
 
-        # Put stored secrets back where the placeholder was left unchanged
-        try:
-            config = config_utils.prepare_save(config, stored)
-        except config_utils.SecretError as e:
-            return JSONResponse({"success": False, "message": str(e)}, status_code=400)
-
-        src = (config.get("images") or {}).get("src")
-        camera_error = await save_error(str(src)) if src else None
+        # The camera check looks up a name, so it cannot wait for the save
+        camera = _camera(_build(stored))
+        camera_error = await save_error(camera) if camera else None
         if camera_error:
             return JSONResponse({"success": False, "message": camera_error}, status_code=400)
 
-        # Save to file
-        config_utils.save_config(config, config_path)
+        def _save(path):
+            """Repeats every check under the lock: another save may have finished since."""
+            _check_version(submission.version)
 
-        logger.info(f"Config saved (option: {submission.save_option})")
+            def build(stored):
+                config = _build(stored)
+                if _camera(config) != camera:
+                    raise ConfigChanged
+                return config
 
-        # Reload config into running service
-        with open(config_path, "r") as f:
-            plain_config = yaml.safe_load(f)
+            config_utils.rewrite_config(path, build, repair=True)
+            return config_utils.config_version(path)
 
         service = watermeter_service.get_service()
-        reload_result = service.reload_config(plain_config)
+        version, reload_result = await change_config(_save, service.reload_config)
+        logger.info(f"Config saved (option: {submission.save_option})")
 
         message = "Config saved and applied"
         if reload_result.get("mqtt_reconnected"):
             message += " (MQTT reconnected)"
 
-        return JSONResponse({"success": True, "message": message})
+        return JSONResponse({"success": True, "message": message, "version": version})
 
+    except config_utils.SecretError as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=400)
+    except ConfigChanged:
+        message = (
+            "The configuration was changed somewhere else, so your text was not saved. It is still in the editor: "
+            "copy what you need, then press Reload to get the current configuration."
+        )
+        return JSONResponse({"success": False, "conflict": True, "message": message}, status_code=409)
     except Exception as e:
         logger.error(f"Error saving config: {e}")
         return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
@@ -142,15 +164,11 @@ async def set_arrows_mode(submission: ArrowsModeSubmission):
             {"success": False, "message": f"mode must be one of {', '.join(ARROWS_MODES)}"}, status_code=400
         )
     try:
-        config_path = Path("config.yaml")
 
         def _update(config):
             config.setdefault("inference", {})["arrows_mode"] = submission.mode
 
-        config_utils.update_config(config_path, _update)
-        with open(config_path, "r") as f:
-            plain_config = yaml.safe_load(f)
-        watermeter_service.get_service().reload_config(plain_config)
+        await update_running_config(_update, watermeter_service.get_service().reload_config)
         logger.info(f"Arrow reading mode set to {submission.mode}")
         return JSONResponse({"success": True, "mode": submission.mode})
     except Exception as e:
