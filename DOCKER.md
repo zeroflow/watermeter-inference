@@ -265,7 +265,7 @@ Highest use in GB, measured with OpenVINO 2026.5 on the CPU, batch size 16, and 
 | EfficientNetV2-RW Small | 3.0 | 6.5 |
 | ResNeXt-50 | 2.6 | 5.2 |
 | ConvNeXt-V2 Tiny | 3.4 | 7.0 |
-| EfficientNetV2-RW Medium | 5.0 | more than 10 |
+| EfficientNetV2-RW Medium | 5.3 | more than 10 |
 
 Other models from the search were not measured. The use can differ between runs and machines, so leave some room.
 
@@ -319,6 +319,10 @@ docker compose restart
 **Models not found:**
 - Use the `/training` page to train or import a model
 - Check mounted model directory: `docker exec watermeter ls /app/models/digits/`
+
+**The log says "Cannot write the path of the default model":**
+- `config.yaml` is mounted read-only or the disk is full, so the default models are not installed and there are no
+  readings. Make the file writable, or enter the two lines from the message yourself, then restart the container.
 
 **Forgot the admin password:**
 - Run `docker exec -it -u watermeter watermeter python3 -m watermeter set-password`

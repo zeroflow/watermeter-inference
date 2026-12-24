@@ -730,6 +730,8 @@ class TrainingManager:
         """Run the full training loop; returns best-model metrics dict, or None if cancelled."""
         import torch
 
+        from .training_core import copy_weights
+
         job.add_log(f"Starting training for {epochs} epochs...")
         train_losses = []
         val_accs = []
@@ -817,14 +819,14 @@ class TrainingManager:
                     best_val_mae = mae
                     best_val_rmse = rmse
                     best_epoch = epoch
-                    best_model_state = model.state_dict().copy()
+                    best_model_state = copy_weights(model)
             else:
                 val_accs.append(val_acc)
                 if val_acc > best_val_acc:
                     best_val_acc = val_acc
                     best_val_loss = avg_loss
                     best_epoch = epoch
-                    best_model_state = model.state_dict().copy()
+                    best_model_state = copy_weights(model)
 
             scheduler.step()
             epoch_time = time.time() - epoch_start
