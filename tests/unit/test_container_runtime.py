@@ -214,7 +214,7 @@ def test_interrupted_write_is_undone_first(config_file):
 def test_entrypoint_never_edits_the_config_itself_and_goes_on_after_a_failure():
     text = (ROOT / "docker-entrypoint.sh").read_text()
     assert "sed -i" not in text
-    assert len(re.findall(r"^    elif python3 /docker-set-model\.py ", text, re.M)) == 2
+    assert len(re.findall(r"^    elif gosu watermeter python3 /docker-set-model\.py ", text, re.M)) == 2
 
 
 def test_debug_container_mounts_the_model_cache_where_the_app_looks(tmp_path):

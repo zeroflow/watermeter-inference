@@ -31,13 +31,16 @@ echo "OK config"
 # Symlink config to /app for application to use
 ln -sf /config/config.yaml /app/config.yaml
 
+# docker-set-model.py below runs as watermeter: it imports code from /app, which that user can change. Root must not
+# execute it.
+
 # Copy default digits model if models directory is empty
 if [ -z "$(ls -A /app/models/digits 2>/dev/null)" ]; then
     MODEL_NAME=$(basename /app/digits/selected/*.xml .xml)
     # Update config first, and install the model only if that worked: otherwise the next start tries again
     if ! ls /app/digits/selected/*.xml >/dev/null 2>&1; then
         echo "INFO: No default digits model shipped. Train or import a model via the Training page."
-    elif python3 /docker-set-model.py digits_model "/app/models/digits/${MODEL_NAME}/${MODEL_NAME}.xml" /config/config.yaml; then
+    elif gosu watermeter python3 /docker-set-model.py digits_model "/app/models/digits/${MODEL_NAME}/${MODEL_NAME}.xml" /config/config.yaml; then
         mkdir -p "/app/models/digits/${MODEL_NAME}"
         cp /app/digits/selected/* "/app/models/digits/${MODEL_NAME}/"
 
@@ -66,7 +69,7 @@ if [ -z "$(ls -A /app/models/arrows 2>/dev/null)" ]; then
     # Update config first, and install the model only if that worked: otherwise the next start tries again
     if ! ls /app/arrows/selected/*.xml >/dev/null 2>&1; then
         echo "INFO: No default arrows model shipped. Train or import a model via the Training page."
-    elif python3 /docker-set-model.py arrows_model "/app/models/arrows/${MODEL_NAME}/${MODEL_NAME}.xml" /config/config.yaml; then
+    elif gosu watermeter python3 /docker-set-model.py arrows_model "/app/models/arrows/${MODEL_NAME}/${MODEL_NAME}.xml" /config/config.yaml; then
         mkdir -p "/app/models/arrows/${MODEL_NAME}"
         cp /app/arrows/selected/* "/app/models/arrows/${MODEL_NAME}/"
 
