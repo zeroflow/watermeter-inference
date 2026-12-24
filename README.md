@@ -213,6 +213,17 @@ Private addresses (`10.x`, `172.16.x` to `172.31.x`, `192.168.x`, `fd..`) and ca
 - **MQTT connection test.** The same ranges are refused, except for the broker that is already saved. For a broker on the same host, save the address first and test it afterwards.
 - **Upgrading.** If your camera URL uses a refused address or a redirect, readings stop and the dashboard shows "The camera address is not allowed" with the reason and a link to the setting. Previous values are kept. For a camera or image server on the same host, enter the LAN address of the host instead of `localhost`.
 
+### Size and time limits
+
+| What | Limit |
+|------|-------|
+| Request to the web UI or API, for example a submitted image or the configuration | 10 MB |
+| Training data ZIP | 200 MB |
+| Login and setup form | 16 KB |
+| Prune preview and mislabel scan waiting for confirmation | 30 minutes |
+
+A larger request is refused with HTTP 413 and nothing is stored. After 30 minutes, run the preview or scan again. The limits cannot be configured.
+
 ### Embedding in Home Assistant
 
 By default no other site may show the web UI in a frame, not even another port of the same host. To embed it, for example as a *Webpage* dashboard or card, list the address of Home Assistant exactly as it appears in the address bar of your browser, without a path:

@@ -23,8 +23,8 @@
 
 ## 4. Limits
 
-- [ ] 4.1 Limit request bodies (D8); verify 413 with and without a length header, and that a normal ZIP upload still works
-- [ ] 4.2 Expire previews and scan results; verify with a fixed clock
+- [x] 4.1 Limit request bodies (D8); verify 413 with and without a length header, and that a normal ZIP upload still works
+- [x] 4.2 Expire previews and scan results; verify with a fixed clock
 
 ## 5. Container
 

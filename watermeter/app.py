@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import auth
 from .auth_middleware import AuthMiddleware
+from .body_limit import BodyLimitMiddleware
 from .image_hash import purge_duplicates
 from .security_headers import SecurityHeadersMiddleware
 from .watermeter_service import get_service
@@ -194,6 +195,9 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+
+# Limits request bodies. Added first, so it is innermost: the login gate refuses anonymous requests without reading them.
+app.add_middleware(BodyLimitMiddleware)
 
 # Default-deny login gate for every HTTP request. Installed unconditionally: there is no setting that skips it.
 app.add_middleware(AuthMiddleware)
