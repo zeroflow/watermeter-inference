@@ -335,7 +335,7 @@ def test_a_broken_message_does_not_end_the_connection(broker, make_publisher, ca
     assert any(r.levelno == logging.ERROR for r in caplog.records)
 
 
-@pytest.mark.parametrize("address", [{"broker": "a..b"}, {"broker": ""}, {"broker": None}, {"port": 70000}])
+@pytest.mark.parametrize("address", [{"broker": "a..b"}, {"port": 70000}, {"port": 0}])
 def test_unusable_address_is_reported_and_can_be_corrected(broker, make_publisher, caplog, address):
     publisher = make_publisher(broker.port, **address)
     publisher.start()
@@ -361,6 +361,36 @@ def test_subscriptions_follow_the_configuration(broker, make_publisher):
     publisher.update_subscriptions()  # nothing left to change
     assert sorted(c.args[0] for c in client.subscribe.call_args_list) == ["reset2", "response"]
     assert [c.args[0] for c in client.unsubscribe.call_args_list] == ["reset"]
+
+
+@pytest.mark.parametrize("stage", ["placeholder", "no broker", "no section", "unreachable", "refused", "bad login"])
+def test_login_never_appears_outside_the_login(make_publisher, caplog, stage):
+    caplog.set_level(logging.DEBUG)
+    login = {"username": "user-7391", "password": "pass-7391"}
+    if stage == "bad login":
+        login["password"] += "\udcff"  # undecodable byte in an environment variable
+    broker = Broker(answer=5 if stage == "refused" else 0)
+    try:
+        address = {"placeholder": "192.168.x.x", "no broker": "", "unreachable": "7391..invalid"}.get(
+            stage, "127.0.0.1"
+        )
+        publisher = make_publisher(broker.port, **login, broker=address)
+        if stage == "no section":
+            del publisher.config["mqtt"]
+        publisher.start()
+        if stage == "refused":
+            wait_for(lambda: len(broker.connections) >= 2)
+            broker.answer = 0
+            wait_for(lambda: announced(broker.connections[-1]))
+            sent = str(broker.connections[-1].published())
+            assert "user-7391" not in sent and "pass-7391" not in sent
+        else:
+            assert any(r.levelno >= logging.WARNING and "MQTT" in r.message for r in caplog.records)
+            assert publisher.mqtt_client.is_connected() is False
+        publisher.stop()
+    finally:
+        broker.close()
+    assert "user-7391" not in caplog.text and "pass-7391" not in caplog.text
 
 
 @pytest.fixture
@@ -395,3 +425,23 @@ def test_reset_forgets_the_last_state(service):
     service.mqtt_client.is_connected.return_value = True
     service.on_mqtt_connect(service.mqtt_client, None, None, 0, None)
     assert states(service) == []
+
+
+@pytest.mark.parametrize(
+    "before", [None, {}, {"broker": "192.168.x.x", "port": 1883}, {"broker": "", "port": 1883}, {"broker": "a..b"}]
+)
+def test_first_broker_connects_without_a_restart(service, broker, before):
+    """First setup: the service runs with the shipped config until the owner saves a broker."""
+    service.mqtt_client = None
+    service.config.pop("mqtt")
+    if before is not None:
+        service.config["mqtt"] = before
+    service.start_mqtt()
+    try:
+        # Only the fields that the schema requires
+        new = {**service.config, "mqtt": {"broker": "127.0.0.1", "port": broker.port}}
+        assert service.reload_config(new)["mqtt_reconnected"] is True
+        wait_for(lambda: service.mqtt_client.is_connected())
+        assert len(broker.connections) == 1
+    finally:
+        service.stop_mqtt()

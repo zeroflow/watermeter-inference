@@ -34,6 +34,7 @@ Paho leaves gaps that the publisher has to close:
 - **Order.** The messages after a connect are sent from the event loop, like all others, so an older state cannot overtake a newer one.
 - **Stopping.** `loop_stop` waits for a running name lookup or connection attempt. The service waits 2 seconds at most. A connection that such an attempt still opens is closed before it sends anything, so two clients never use the same client id.
 - **Errors.** An exception in a callback, or a broker address that cannot be used, would end paho's thread for good. Callbacks are guarded, and the address is checked at start.
+- **First setup.** Without a broker, or with the placeholder of the shipped config, the service starts without a connection attempt and says so in the log. Saving a broker connects at once.
 - **Subscriptions.** All of them follow a changed configuration on the current connection, not only the trigger topic.
 
 ### D6: One write path for the configuration

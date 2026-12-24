@@ -18,6 +18,8 @@ from typing import Callable, Dict, List, Optional
 
 import paho.mqtt.client as mqtt
 
+from .config_utils import has_broker
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_DEVICE_ID = "watermeter_ai"  # identity of every install without homeassistant.device_id
@@ -282,12 +284,12 @@ _HA_ENTITIES = [
 
 def wanted_subscriptions(mqtt_config: dict, trigger_mode: str, confirmation: dict) -> Dict[str, int]:
     """Topics and their QoS that a configuration needs."""
-    topics = {mqtt_config["reset_topic"]: 2, "homeassistant/status": 1}
+    topics = {mqtt_config.get("reset_topic"): 2, "homeassistant/status": 1}
     if trigger_mode in ("mqtt", "both"):
-        topics[mqtt_config["trigger_topic"]] = 2
+        topics[mqtt_config.get("trigger_topic")] = 2
     if confirmation["enabled"]:
         topics[confirmation["response_topic"]] = 2
-    return topics
+    return {topic: qos for topic, qos in topics.items() if topic}
 
 
 class MqttPublisher:
@@ -650,8 +652,8 @@ class MqttPublisher:
 
         logger.info(f"MQTT message: {topic} = {payload}")
 
-        if topic == mqtt_config["trigger_topic"]:
-            if payload == mqtt_config["trigger_payload"]:
+        if topic == mqtt_config.get("trigger_topic"):
+            if payload == mqtt_config.get("trigger_payload"):
                 logger.info("Trigger received - starting processing")
                 # Start processing in background from MQTT thread
                 if self.loop:
@@ -659,7 +661,7 @@ class MqttPublisher:
                 else:
                     logger.error("Event loop not available - cannot process reading")
 
-        elif topic == mqtt_config["reset_topic"]:
+        elif topic == mqtt_config.get("reset_topic"):
             # On the event loop, where the reset waits for a running reading
             if self.loop:
                 asyncio.run_coroutine_threadsafe(self._on_reset(), self.loop)
@@ -703,19 +705,27 @@ class MqttPublisher:
         except RuntimeError:
             logger.warning("No running event loop - MQTT triggers may not work")
 
-        mqtt_config = self.config["mqtt"]
+        mqtt_config = self.config.get("mqtt") or {}
 
+        # Exists without a usable broker too: a reload replaces it once a broker is saved
         self.mqtt_client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-            client_id=mqtt_config["client_id"],
+            client_id=str(mqtt_config.get("client_id") or ""),
         )
+        if not has_broker(mqtt_config):
+            logger.warning("No MQTT broker is configured. MQTT starts when one is saved")
+            return
 
         # MQTT authentication: env vars override config
         username = os.environ.get("MQTT_USERNAME") or mqtt_config.get("username")
         password = os.environ.get("MQTT_PASSWORD") or mqtt_config.get("password")
         if username:
-            # An unquoted number in config.yaml is not a string
-            self.mqtt_client.username_pw_set(str(username), None if password is None else str(password))
+            try:
+                # An unquoted number in config.yaml is not a string
+                self.mqtt_client.username_pw_set(str(username), None if password is None else str(password))
+            except ValueError:  # not logged: its text can quote the login
+                logger.error("The MQTT username or password contains invalid characters. No MQTT until it is changed")
+                return
             logger.info("MQTT authentication configured")
 
         # Must be set before the connection. The broker sends it when the connection ends without a disconnect.
@@ -732,14 +742,14 @@ class MqttPublisher:
         self.mqtt_client.on_socket_open = self._close_if_stopped
         self.mqtt_client.reconnect_delay_set(min_delay=RECONNECT_MIN_S, max_delay=RECONNECT_MAX_S)
 
-        broker, port = mqtt_config["broker"], mqtt_config["port"]
+        broker, port = mqtt_config["broker"], mqtt_config.get("port", 1883)
         logger.info(f"Connecting to MQTT broker {broker}:{port}")
         try:
             # Paho's thread would end without a message on these
             str(broker).encode("idna")
             if not 0 < port < 65536:
                 raise ValueError("Invalid port number.")
-            self.mqtt_client.connect_async(broker, port, mqtt_config["keepalive"])
+            self.mqtt_client.connect_async(broker, port, mqtt_config.get("keepalive", 60))
         except (TypeError, ValueError) as e:
             logger.error(f"The address of the MQTT broker cannot be used ({e}). No MQTT until it is changed")
             return
