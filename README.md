@@ -270,6 +270,7 @@ The debug container keeps its state in `data_debug/`. To pick the admin password
 bash debug_clean.sh              # foreground; cleans up on exit
 bash debug_clean.sh --detach     # background; stop manually (see script output)
 bash debug_clean.sh --setup      # no seeded password: shows the real first-boot setup page at /setup
+bash debug_clean.sh --image=watermeter-test   # build and run another tag; watermeter-dashboard stays as it is
 ```
 
 By default the script seeds a fresh random admin password and prints it ("Admin password for this throwaway instance"); the container has no volumes, so the password disappears with it. With `--setup` nothing is seeded and you set the password on the setup page, exactly as a new user would.
