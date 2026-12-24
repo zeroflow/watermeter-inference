@@ -18,7 +18,7 @@ import yaml
 
 import watermeter.app as app_module
 from watermeter import config_utils
-from watermeter.scheduling import DEFAULT_CYCLIC_INTERVAL_S
+from watermeter.scheduling import DEFAULT_CYCLIC_INTERVAL_S, trigger_settings
 
 PACKAGE = Path(config_utils.__file__).parent
 CONFIG = """\
@@ -286,7 +286,7 @@ class TestConcurrentSaves:
         assert saved["detection"]["fisheye_correction"] == 0.1 and saved["detection"]["rotation"]
         assert saved["inference"]["arrows_mode"] == "opencv" and saved["trigger"]["cyclic_interval"] >= 100
         assert mock_service.config == saved
-        assert len(applied) == 10
+        assert len(applied) == 20
 
     def test_cancelled_request_is_still_applied(self, path, monkeypatch):
         """The browser went away while the file was written: file and running service must not differ."""
@@ -445,7 +445,10 @@ def test_editor_keeps_the_text_after_a_conflict():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_mqtt_page_shows_the_default_interval_of_the_service():
+def test_mqtt_page_shows_the_defaults_of_the_service():
     script = (PACKAGE / "static" / "mqtt-config.js").read_text()
     assert re.search(r"DEFAULT_CYCLIC_INTERVAL = (\d+);", script).group(1) == str(DEFAULT_CYCLIC_INTERVAL_S)
     assert "cyclic_interval : 60" not in script
+    default = trigger_settings({})[0]
+    assert re.search(r"DEFAULT_TRIGGER_MODE = '(\w+)';", script).group(1) == default
+    assert "|| 'cyclic'" not in script

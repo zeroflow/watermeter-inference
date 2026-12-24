@@ -11,7 +11,7 @@ from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse
 
 from .. import config_utils, watermeter_service
-from ..config_changes import change_config, replace_running_config
+from ..config_changes import change_config
 from ..image_hash import compute_prune_preview, confirm_prune, purge_duplicates
 from ..inference import get_inference_service
 from ..job_guard import MISLABEL_SCAN, JobRefused, get_job_guard
@@ -152,8 +152,9 @@ async def activate_model(model_type: str, model_id: str):
                 raise _NotActivated
 
         def _reload(config):
-            get_inference_service().reload_models(config)
-            replace_running_config(config)
+            result = watermeter_service.get_service().reload_config(config)
+            if not result.get("models_reloaded"):  # the active model again: its files can be new
+                get_inference_service().reload_models(config)
 
         try:
             await change_config(_activate, _reload)

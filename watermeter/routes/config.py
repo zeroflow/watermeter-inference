@@ -168,7 +168,7 @@ async def set_arrows_mode(submission: ArrowsModeSubmission):
         def _update(config):
             config.setdefault("inference", {})["arrows_mode"] = submission.mode
 
-        await update_running_config(_update, watermeter_service.get_service().reload_config)
+        await update_running_config(_update)
         logger.info(f"Arrow reading mode set to {submission.mode}")
         return JSONResponse({"success": True, "mode": submission.mode})
     except Exception as e:

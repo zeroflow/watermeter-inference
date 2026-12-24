@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .. import config_utils, watermeter_service
-from ..config_changes import CONFIG_PATH, replace_running_config, update_running_config
+from ..config_changes import CONFIG_PATH, update_running_config
 from ..image_pipeline import apply_fisheye_correction, rotate_image_full
 from ..inference import get_inference_service
 from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch
@@ -98,8 +98,9 @@ def _load_corrected_reference():
 
 
 def _apply_markers(config: dict) -> None:
-    replace_running_config(config)
-    watermeter_service.get_service().invalidate_marker_cache()
+    service = watermeter_service.get_service()
+    service.reload_config(config)
+    service.invalidate_marker_cache()
 
 
 # --- Routes ---

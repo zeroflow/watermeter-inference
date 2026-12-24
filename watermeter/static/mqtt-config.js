@@ -1,6 +1,8 @@
 const MqttConfig = (function () {
 
-    const DEFAULT_CYCLIC_INTERVAL = 300;  // as DEFAULT_CYCLIC_INTERVAL_S in scheduling.py
+    // As in scheduling.py
+    const DEFAULT_TRIGGER_MODE = 'mqtt';
+    const DEFAULT_CYCLIC_INTERVAL = 300;
 
     // ============================================================
     // Private helpers
@@ -250,7 +252,7 @@ const MqttConfig = (function () {
 
             // Trigger mode
             const trigger = data.trigger || {};
-            const triggerMode = trigger.mode || 'cyclic';
+            const triggerMode = trigger.mode || DEFAULT_TRIGGER_MODE;
             _setCheckedRadio('trigger-mode', triggerMode);
             _updateTriggerFields(triggerMode);
 
@@ -299,7 +301,7 @@ const MqttConfig = (function () {
             resultEl.className = '';
         }
 
-        const triggerMode = _getCheckedRadio('trigger-mode') || 'cyclic';
+        const triggerMode = _getCheckedRadio('trigger-mode') || DEFAULT_TRIGGER_MODE;
         const broker = _getVal('mqtt-broker').trim();
         const portStr = _getVal('mqtt-port').trim();
         const port = parseInt(portStr, 10);

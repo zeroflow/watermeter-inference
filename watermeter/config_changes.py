@@ -23,7 +23,8 @@ async def change_config(change: Callable[[Path], Any], apply: Callable[[dict], A
 
     Args:
         change: Gets the path and saves with config_utils. Runs in a worker thread, with the config lock held.
-        apply: Gets the config with resolved references. Runs on the event loop.
+        apply: Gets the config with resolved references and passes it to the service's reload_config(), the only way
+            into the service. Runs on the event loop.
 
     Returns:
         The results of both. If ``change`` raises, nothing is applied.
@@ -41,13 +42,7 @@ async def change_config(change: Callable[[Path], Any], apply: Callable[[dict], A
     return await asyncio.shield(task)
 
 
-def replace_running_config(config: dict) -> None:
-    """Enough for settings that are read from the config at each reading, such as the regions."""
-    watermeter_service.get_service().config = config
-
-
-async def update_running_config(
-    updater: Callable[[Any], None], apply: Callable[[dict], Any] = replace_running_config
-) -> None:
-    """update_config() for the running service, without a reload unless ``apply`` does one."""
+async def update_running_config(updater: Callable[[Any], None], apply: Callable[[dict], Any] | None = None) -> None:
+    """update_config() for the running service. ``apply`` replaces the plain reload_config()."""
+    apply = apply or watermeter_service.get_service().reload_config
     await change_config(lambda path: config_utils.update_config(path, updater), apply)

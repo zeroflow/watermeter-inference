@@ -331,7 +331,7 @@ class WatermeterService:
     # ── Image pipeline delegation ──────────────────────────────────────────
     # These methods delegate to ImagePipeline. Config is synced before each
     # call so that external code that sets `service.config = ...` directly
-    # (e.g. routes/roi.py) is picked up by the pipeline.
+    # (e.g. a test) is picked up by the pipeline.
 
     async def fetch_images(self) -> Dict[str, Tuple[bytes, str]]:
         """Fetch all images from AI-on-the-edge device."""
@@ -1471,21 +1471,24 @@ class WatermeterService:
             logger.warning(f"Calibration frame collection failed: {e}")
 
     @staticmethod
-    def _arrow_backend_settings(config: dict) -> tuple:
+    def _model_settings(config: dict) -> tuple:
+        """Settings that are read when the inference backends are built."""
         inference = config.get("inference", {}) or {}
-        return tuple(repr(inference.get(k)) for k in ("arrows_mode", "opencv_arrows", "calibrated_arrows"))
+        keys = ["device", "arrows_mode", "opencv_arrows", "calibrated_arrows"]
+        keys += [f"{kind}_{name}" for kind in ("digits", "arrows") for name in ("model", "classes", "resolution")]
+        return tuple(repr(inference.get(key)) for key in keys)
 
     def reload_config(self, new_config: dict) -> dict:
         """Hot-reload config into the running service.
 
-        Updates self.config, re-syncs cached scalars, and reconnects
-        MQTT if the connection or the identity in Home Assistant changed.
+        The only way a saved config gets into the service. Updates self.config and every part that uses it.
+        MQTT, the models and the cyclic loop are restarted only if their own settings changed.
 
         Args:
             new_config: The new config dict (already validated).
 
         Returns:
-            Dict with keys: config_updated (bool), mqtt_reconnected (bool).
+            Dict with keys: config_updated (bool), mqtt_reconnected (bool), models_reloaded (bool).
         """
         old_config = self.config
         old_mqtt = self.config.get("mqtt", {})
@@ -1499,6 +1502,8 @@ class WatermeterService:
         old_ha = old_config.get("homeassistant", {})
         new_ha = new_config.get("homeassistant", {})
         ha_enabled = new_ha.get("enabled", True)
+        if ha_enabled == old_ha.get("enabled", True):
+            ha_enabled = self.ha_publish_enabled  # the switch in the web UI stays until the setting changes
         mqtt_changed = (
             mqtt_changed
             or any(old_ha.get(k) != new_ha.get(k) for k in ("publish_topic", "device_id"))
@@ -1533,9 +1538,9 @@ class WatermeterService:
         self._confirmation_manager.config = new_config
         self._mqtt.config = new_config
 
-        # Arrow backend settings are read when the backend is built: rebuild it when they change
-        if self._arrow_backend_settings(old_config) != self._arrow_backend_settings(new_config):
-            logger.info("Arrow backend settings changed -- reloading inference backends")
+        models_changed = self._model_settings(old_config) != self._model_settings(new_config)
+        if models_changed:
+            logger.info("Model settings changed -- reloading inference backends")
             get_inference_service().reload_models(new_config)
 
         # Reconnect MQTT if connection params changed
@@ -1550,7 +1555,7 @@ class WatermeterService:
 
         self.update_health()  # the thresholds may have changed
         logger.info("Config reloaded successfully")
-        return {"config_updated": True, "mqtt_reconnected": mqtt_changed}
+        return {"config_updated": True, "mqtt_reconnected": mqtt_changed, "models_reloaded": models_changed}
 
     def stop_mqtt(self):
         """Delegate to MqttPublisher."""
