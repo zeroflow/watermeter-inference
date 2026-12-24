@@ -252,7 +252,7 @@ uv venv .venv && uv pip install -r requirements.txt -r requirements-dev.txt
 
 ### Debug Container
 
-The debug container mounts source code directly and runs on port 8002:
+`debug.sh` builds the image from the working tree and runs it on port 8002. Run it again after a code change:
 
 ```bash
 bash debug.sh --detach           # run in the background
@@ -417,7 +417,7 @@ If you do not have an existing MQTT broker, uncomment the `mosquitto` service bl
 
 | Script | Purpose |
 |--------|---------|
-| `debug.sh` | Launch the debug container on port 8002 with source volume mounts (`--detach`, `--purge-models`); passes `WATERMETER_ADMIN_PASSWORD` through |
+| `debug.sh` | Build the image and launch the debug container on port 8002 (`--detach`, `--purge-models`); passes `WATERMETER_ADMIN_PASSWORD` through |
 | `debug_clean.sh` | Ephemeral first-boot test container on port 8003 with an nginx stub image source; no volumes, cleaned up on exit; prints a throwaway admin password (`--setup` shows the real setup page instead) |
 | `scripts/auth_browser_check.py` | Drives Chrome through login, logout, session loss and password change on throwaway containers (usage in the file header) |
 | `scripts/dashboard_health_check.py` | Drives Chrome through connection loss, updates and the health banner on a throwaway container (usage in the file header) |
