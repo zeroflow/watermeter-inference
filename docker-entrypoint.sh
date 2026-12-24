@@ -3,6 +3,9 @@ set -e
 
 echo "=== Water Meter Dashboard Startup ==="
 
+# Stop here on a CPU that cannot run OpenVINO, before any mounted file is touched and before Python starts.
+/docker-check-cpu.sh /proc/cpuinfo
+
 # Allow runtime UID/GID override via PUID/PGID environment variables.
 # Default: 1000 (matches Dockerfile). Set to host user's UID/GID to avoid
 # permission issues with bind-mounted volumes.

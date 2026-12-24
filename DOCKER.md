@@ -32,6 +32,21 @@
       └── ground_truth/ - Labeled training data
 ```
 
+## Requirements
+
+- An x86-64 CPU with AVX2. OpenVINO 2026 in the image needs it, and there is no image for older CPUs.
+  Check it on the Docker host; `0` means not supported:
+  ```bash
+  grep -c -w avx2 /proc/cpuinfo
+  ```
+- In a virtual machine, a CPU type that passes AVX2 on, for example `host` in Proxmox.
+- About 1.1 GB to download and 3 to 4 GB of disk space for the image.
+
+The image is based on `openvino/ubuntu24_runtime:2026.5.1` (Ubuntu 24.04, Python 3.12).
+
+**Upgrading from an image with OpenVINO 2025:** no manual steps on a CPU with AVX2. Configuration, data
+and trained models keep working.
+
 ## Quick Start
 
 ### Option 1: Using docker compose (Recommended)
@@ -223,6 +238,12 @@ docker compose restart
 ```
 
 ## Troubleshooting
+
+**The log says "This CPU is not supported: it does not have AVX2":**
+- The container checks the CPU first and stops before it changes any file. With a restart policy it
+  tries again and again, so stop it with `docker compose down`.
+- In a virtual machine, set the CPU type to `host`, then shut the VM down and start it again.
+- A CPU that really lacks AVX2 is not supported, see [Requirements](#requirements).
 
 **Container fails to start:**
 - Check GPU access: `ls -l /dev/dri/renderD128`

@@ -1,5 +1,5 @@
 # PyTorch and Vision
-torch>=2.1.0,<3.0.0
+torch>=2.1.0,<2.16.0  # 2.16 removed torch.jit.trace, which the model export needs
 torchvision>=0.16.0,<1.0.0
 
 # Model Zoo
@@ -10,7 +10,7 @@ onnx>=1.15.0,<2.0.0
 onnxscript>=0.1.0,<1.0.0
 
 # OpenVINO
-openvino>=2025.0.0,<2026.0.0
+openvino>=2026.5.1,<2026.6.0
 
 # Computer Vision (headless version for Docker/servers without GUI)
 opencv-python-headless>=4.8.0,<5.0.0

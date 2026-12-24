@@ -4,6 +4,9 @@
 
 AI-powered water meter reader with live dashboard, built-in model training, and Home Assistant integration. Uses OpenVINO for fast inference on CPU/GPU.
 
+> [!IMPORTANT]
+> **Upgrading: the image now needs a CPU with AVX2.** It runs OpenVINO 2026, which no longer supports older CPUs. On a CPU without AVX2 the container stops at every start, and its log says why; configuration, data and models are not changed. These CPUs are not supported any more, and there is no separate image for them. In a virtual machine the CPU type may hide AVX2, see [Requirements](#requirements). On all other machines there is nothing to do: configuration, data and your own models keep working.
+
 ![Dashboard Screenshot](docs/screenshot.png)
 
 > [!WARNING]
@@ -34,6 +37,18 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 - **Synthetic Data Generation**: Augment training datasets with rendered digit and arrow images composited onto photo backgrounds
 - **Config Wizard**: Guided first-run setup via `/roi-config?setup=1`
 - **Pretrained Model Management**: Download and manage pretrained base models for training
+
+## Requirements
+
+- **CPU:** x86-64 with AVX2. Check it on the machine that runs Docker; `0` means not supported:
+
+  ```bash
+  grep -c -w avx2 /proc/cpuinfo
+  ```
+
+- **Virtual machine:** the VM must pass AVX2 on. If the command prints `0` in the VM but not on its host, set the CPU type of the VM to `host` (Proxmox: *Hardware > Processors > Type*), then shut the VM down and start it again.
+- **Disk:** about 1.1 GB to download and 3 to 4 GB for the unpacked image, plus your models and training images.
+- **Docker** with the compose plugin. The image brings everything else: Ubuntu 24.04, Python 3.12 and OpenVINO 2026.5.
 
 ## Quick Start
 
@@ -227,7 +242,7 @@ There are 45+ endpoints in total. The interactive API pages are disabled; the ro
 
 ### Local Environment
 
-The dev environment is a [uv](https://docs.astral.sh/uv/)-managed `.venv` (Python 3.10+):
+The dev environment is a [uv](https://docs.astral.sh/uv/)-managed `.venv` (Python 3.11 or newer, which OpenVINO 2026.5 needs; the image and CI use 3.12):
 
 ```bash
 ./setup.sh
@@ -237,7 +252,7 @@ uv venv .venv && uv pip install -r requirements.txt -r requirements-dev.txt
 
 ### Debug Container
 
-The debug container mounts source code directly and runs on port 8002:
+`debug.sh` builds the image from the working tree and runs it on port 8002. Run it again after a code change:
 
 ```bash
 bash debug.sh --detach           # run in the background
@@ -255,6 +270,7 @@ The debug container keeps its state in `data_debug/`. To pick the admin password
 bash debug_clean.sh              # foreground; cleans up on exit
 bash debug_clean.sh --detach     # background; stop manually (see script output)
 bash debug_clean.sh --setup      # no seeded password: shows the real first-boot setup page at /setup
+bash debug_clean.sh --image=watermeter-test   # build and run another tag; watermeter-dashboard stays as it is
 ```
 
 By default the script seeds a fresh random admin password and prints it ("Admin password for this throwaway instance"); the container has no volumes, so the password disappears with it. With `--setup` nothing is seeded and you set the password on the setup page, exactly as a new user would.
@@ -401,7 +417,7 @@ If you do not have an existing MQTT broker, uncomment the `mosquitto` service bl
 
 | Script | Purpose |
 |--------|---------|
-| `debug.sh` | Launch the debug container on port 8002 with source volume mounts (`--detach`, `--purge-models`); passes `WATERMETER_ADMIN_PASSWORD` through |
+| `debug.sh` | Build the image and launch the debug container on port 8002 (`--detach`, `--purge-models`); passes `WATERMETER_ADMIN_PASSWORD` through |
 | `debug_clean.sh` | Ephemeral first-boot test container on port 8003 with an nginx stub image source; no volumes, cleaned up on exit; prints a throwaway admin password (`--setup` shows the real setup page instead) |
 | `scripts/auth_browser_check.py` | Drives Chrome through login, logout, session loss and password change on throwaway containers (usage in the file header) |
 | `scripts/dashboard_health_check.py` | Drives Chrome through connection loss, updates and the health banner on a throwaway container (usage in the file header) |

@@ -9,7 +9,10 @@ set -e
 # Auth: by default the container is seeded with a fresh random admin password that this
 # script prints (the instance is throwaway and has no volumes). With --setup nothing is
 # seeded, so the real first-boot setup page appears at /setup.
+#
+# --image=<tag> builds and runs another image tag, so that the default one, which debug.sh also uses, stays as it is.
 
+IMAGE="watermeter-dashboard"
 CONTAINER_NAME="watermeter-dashboard-clean"
 STUB_CONTAINER="watermeter-stub"
 NETWORK_NAME="watermeter-clean-net"
@@ -21,7 +24,8 @@ for arg in "$@"; do
     case "$arg" in
         --detach) DETACH=1 ;;
         --setup) SETUP=1 ;;
-        *) echo "Unknown option: $arg"; echo "Usage: $0 [--detach] [--setup]"; exit 1 ;;
+        --image=?*) IMAGE="${arg#--image=}" ;;
+        *) echo "Unknown option: $arg"; echo "Usage: $0 [--detach] [--setup] [--image=<tag>]"; exit 1 ;;
     esac
 done
 
@@ -47,8 +51,8 @@ cleanup() {
 trap cleanup EXIT
 
 # --- Build the app image ---
-echo "Building watermeter-dashboard image..."
-docker build . -t watermeter-dashboard
+echo "Building $IMAGE image..."
+docker build . -t "$IMAGE"
 
 # Stop existing containers if present
 docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
@@ -121,7 +125,7 @@ if [[ $DETACH -eq 1 ]]; then
         -p ${PORT}:8001 \
         -e PUID=$(id -u) -e PGID=$(id -g) \
         ${ADMIN_PW:+-e WATERMETER_ADMIN_PASSWORD="$ADMIN_PW"} \
-        watermeter-dashboard
+        "$IMAGE"
 
     echo "Waiting for container to become ready..."
     for i in $(seq 1 60); do
@@ -158,5 +162,5 @@ else
         -p ${PORT}:8001 \
         -e PUID=$(id -u) -e PGID=$(id -g) \
         ${ADMIN_PW:+-e WATERMETER_ADMIN_PASSWORD="$ADMIN_PW"} \
-        watermeter-dashboard
+        "$IMAGE"
 fi
