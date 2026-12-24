@@ -53,7 +53,7 @@ On first run the container will:
 
 ## Configuration
 
-Configuration is managed through the web UI at `/config-editor` (Monaco YAML editor). On first run, the ROI wizard at `/roi-config?setup=1` guides through initial setup.
+Configuration is managed through the web UI at `/config-editor` (Monaco YAML editor, or a plain text field if the browser has no internet access; everything else in the web UI is served by the app). On first run, the ROI wizard at `/roi-config?setup=1` guides through initial setup.
 
 Changes saved through the UI apply immediately without a container restart (hot config reload).
 
@@ -64,6 +64,7 @@ Key configuration sections:
 - **MQTT** (`mqtt`, `homeassistant`): broker host, port, credentials, HA discovery prefix
 - **Plausibility** (`plausibility`): reverse-reading guard, rate limits, consistency checks, leak detection thresholds
 - **Health** (`health`): when the reading is reported as a problem, see [Reading Health](#reading-health-and-home-assistant-alerts)
+- **Security** (`security`): sites that may embed the web UI in a frame, see [Embedding in Home Assistant](#embedding-in-home-assistant)
 - **Training** (`inference`): confidence threshold, inference device, model paths, arrow backend (`arrows_mode`: `model`, `opencv` or `calibrated`)
 
 The full schema is available at `/api/config/schema.json`.
@@ -164,6 +165,27 @@ Private addresses (`10.x`, `172.16.x` to `172.31.x`, `192.168.x`, `fd..`) and ca
 - **Redirects are not followed.** If the camera answers with a redirect, enter the final address.
 - **MQTT connection test.** The same ranges are refused, except for the broker that is already saved. For a broker on the same host, save the address first and test it afterwards.
 - **Upgrading.** If your camera URL uses a refused address or a redirect, readings stop and the dashboard shows "The camera address is not allowed" with the reason and a link to the setting. Previous values are kept. For a camera or image server on the same host, enter the LAN address of the host instead of `localhost`.
+
+### Embedding in Home Assistant
+
+By default no other site may show the web UI in a frame, not even another port of the same host. To embed it, for example as a *Webpage* dashboard or card, list the address of Home Assistant exactly as it appears in the address bar of your browser, without a path:
+
+```yaml
+security:
+  frame_ancestors:
+    - "http://homeassistant.local:8123"
+```
+
+Saving this in the config editor applies at once; reload the Home Assistant page. If you open Home Assistant under several addresses, list each one. Wildcards are not supported. An entry that is not an address like the one above is ignored, and the log names it.
+
+**The login must also work inside the frame.** Browsers keep the session cookie from a frame that belongs to a different site, and then the frame shows the login page again and again, even with the correct password. It works if both addresses use the same scheme (`http` or `https`) and one of these applies:
+
+- They have the same host name or IP address and differ only in the port, for example `http://192.168.x.x:8123` and `http://192.168.x.x:8001`.
+- They are names under the same domain, for example `ha.example.org` and `meter.example.org` behind a reverse proxy. Names ending in `.local` do not count: `homeassistant.local` and `meter.local` are different sites.
+
+A Home Assistant opened over `https` cannot embed a page served over plain `http`. If none of this fits your setup, link to the web UI instead, or use the MQTT entities in Home Assistant, which need no login.
+
+**Upgrading.** Earlier versions could be embedded without a setting. After the update, an embedded dashboard stays empty or shows that the connection was refused until you add the address of Home Assistant to `security.frame_ancestors` as described above. Readings and the MQTT entities are not affected.
 
 ### Forgot the admin password
 

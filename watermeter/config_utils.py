@@ -550,6 +550,9 @@ def restore(submitted: Any, stored: Any) -> Any:
     return submitted
 
 
+# scheme://host[:port], also accepted with the slash that a copied address ends with
+ORIGIN_PATTERN = r"^https?://[A-Za-z0-9_.-]+(:[0-9]{1,5})?/?$"
+
 # JSON Schema for config validation
 CONFIG_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1040,6 +1043,18 @@ CONFIG_SCHEMA = {
                 "host": {"type": "string", "description": "Listen address"},
                 "port": {"type": "integer", "description": "Listen port"},
                 "auto_refresh_interval": {"type": "integer", "description": "Auto-refresh interval in seconds"},
+            },
+        },
+        "security": {
+            "type": "object",
+            "description": "Protection of the web UI",
+            "properties": {
+                "frame_ancestors": {
+                    "type": "array",
+                    "description": "Origins that may show the web UI in a frame, such as http://homeassistant.local:8123 "
+                    "(default: none)",
+                    "items": {"type": "string", "pattern": ORIGIN_PATTERN},
+                },
             },
         },
         "logging": {

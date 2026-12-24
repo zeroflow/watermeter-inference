@@ -25,10 +25,10 @@
 
 ## 4. Headers and offline use
 
-- [ ] 4.1 Add the headers middleware and `security.frame_ancestors` with its schema entry (D6); verify tests for pages, 401, 403, 404 and static files, with and without the setting
-- [ ] 4.2 Serve htmx from `static/` (D7); verify no template refers to unpkg and the dashboard refreshes with external hosts blocked
-- [ ] 4.3 Add the plain text fallback to the config editor; verify load, validate and save with the CDN blocked, and the normal editor with it reachable
-- [ ] 4.4 Document framing in Home Assistant in the README; verify with a page on another origin that is allowed, and one that is not
+- [x] 4.1 Add the headers middleware and `security.frame_ancestors` with its schema entry (D6); verify tests for pages, 401, 403, 404 and static files, with and without the setting
+- [x] 4.2 Serve htmx from `static/` (D7); verify no template refers to unpkg and the dashboard refreshes with external hosts blocked
+- [x] 4.3 Add the plain text fallback to the config editor; verify load, validate and save with the CDN blocked, and the normal editor with it reachable
+- [x] 4.4 Document framing in Home Assistant in the README; verify with a page on another origin that is allowed, and one that is not
 
 ## 5. Records and integration check
 

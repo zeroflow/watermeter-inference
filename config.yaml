@@ -172,6 +172,10 @@ dashboard:
   port: 8001
   auto_refresh_interval: 5  # seconds
 
+# Web UI protection
+security:
+  frame_ancestors: []  # Origins that may embed the web UI in a frame, e.g. ["http://homeassistant.local:8123"]
+
 # Logging
 logging:
   level: "INFO"  # DEBUG, INFO, WARNING, ERROR
