@@ -353,23 +353,17 @@ class TestReferencesInTheConnectionTest:
             assert HINT in response.json()["message"]
         client.connect.assert_not_called()
 
-    def test_success_does_not_promise_that_the_service_can_log_in(self, test_client, save, client, monkeypatch):
-        """The service sends a reference as it is written, unless MQTT_USERNAME and MQTT_PASSWORD replace it."""
+    def test_success_has_no_warning(self, test_client, save, client, monkeypatch):
+        """The service resolves the same references, so a successful test means that it can log in."""
         save.path.write_text(config(REFERENCE, username="${MQTT_USER}"))
         body = {"broker": "broker.example", "port": 1883, "username": "${MQTT_USER}", "password": REFERENCE}
 
-        answer = test_client.post("/api/mqtt/test", json=body).json()
-        assert "cannot log in" in answer["message"]
-        assert ["MQTT_USERNAME" in w for w in answer["warnings"]] == [True, False]
-        assert ["MQTT_PASSWORD" in w for w in answer["warnings"]] == [False, True]
-        assert "resolved-" not in str(answer)
+        success = {"success": True, "message": "Connection successful"}
+        assert test_client.post("/api/mqtt/test", json=body).json() == success
 
         monkeypatch.setenv("MQTT_USERNAME", "resolved-user")
         monkeypatch.setenv("MQTT_PASSWORD", "resolved-password")
-        assert test_client.post("/api/mqtt/test", json=body).json() == {
-            "success": True,
-            "message": "Connection successful",
-        }
+        assert test_client.post("/api/mqtt/test", json=body).json() == success
 
     def test_references_in_other_fields_do_not_count(self, test_client, save, client):
         save.path.write_text(config().replace("mqtt:\n", f"mqtt:\n  client_id: {REFERENCE}\n"))

@@ -159,7 +159,7 @@ class TestReloadConfigArrowBackend:
 
     def _service(self, config, monkeypatch):
         service = TestReloadConfig()._make_service(config)
-        service._arrow_backend_settings = WatermeterService._arrow_backend_settings
+        service._model_settings = WatermeterService._model_settings
         inference = MagicMock()
         monkeypatch.setitem(WatermeterService.reload_config.__globals__, "get_inference_service", lambda: inference)
         return service, inference

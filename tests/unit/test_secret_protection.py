@@ -689,9 +689,8 @@ class TestBrokerTest:
         config_file.write_text(CONFIG.replace("username: meter", "username: ${MQTT_TEST_BROKER_USER}${MQTT_TEST_UNSET}"))
         body = {"broker": "broker.example", "port": 1883, "username": "${MQTT_TEST_BROKER_USER}${MQTT_TEST_UNSET}"}
         response = test_client.post("/api/mqtt/test", json=body)
-        unresolved, service = response.json()["warnings"]
+        (unresolved,) = response.json()["warnings"]
         assert unresolved == "Unresolved env var in username: ${MQTT_TEST_BROKER_USER}${MQTT_TEST_UNSET}"
-        assert service.startswith("The service does not resolve the reference in the username yet.")
 
     def test_empty_password_means_none(self, test_client, config_file, broker):
         """After Clear the form tests without a password."""
