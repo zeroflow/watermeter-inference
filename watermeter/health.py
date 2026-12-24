@@ -47,6 +47,7 @@ class HealthSnapshot:
     started_at: datetime
     reset_at: datetime | None = None
     setup_missing: str | None = None
+    camera_refused: str | None = None  # why the configured camera address must not be contacted
     failure_stage: str | None = None
     failure_detail: str | None = None
     consecutive_failures: int = 0
@@ -131,6 +132,13 @@ def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> H
             "setup_incomplete",
             _with_detail("Setup is not finished", snapshot.setup_missing),
             "Finish the setup on the ROI and Training pages.",
+        )
+
+    if snapshot.camera_refused:
+        return result(
+            "camera_address_refused",
+            _with_detail("The camera address is not allowed", snapshot.camera_refused),
+            "Enter another address in the setup wizard or on the Config page. Trying again does not help.",
         )
 
     if snapshot.pipeline_status in ("STALE", "FAILED"):

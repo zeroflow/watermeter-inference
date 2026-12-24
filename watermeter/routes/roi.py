@@ -6,14 +6,14 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import cv2
-import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .. import config_utils, watermeter_service
-from ..image_pipeline import apply_fisheye_correction, describe_fetch_error, rotate_image_full
+from ..image_pipeline import apply_fisheye_correction, rotate_image_full
 from ..inference import get_inference_service
+from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch
 
 logger = logging.getLogger(__name__)
 
@@ -114,9 +114,7 @@ async def fetch_roi_reference_image():
             return JSONResponse({"success": False, "message": "No image source configured"}, status_code=400)
 
         # Fetch image from remote URL
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.get(image_src)
-            response.raise_for_status()
+        response = await fetch(image_src, 30.0)
 
         # Save to /data/reference_raw.jpg
         data_path = Path("/data")
@@ -130,7 +128,11 @@ async def fetch_roi_reference_image():
 
         return JSONResponse({"success": True, "message": "Image fetched successfully"})
 
-    except (httpx.HTTPError, httpx.InvalidURL) as e:
+    except UrlRefused as e:
+        reason = f"The camera address is not allowed: {e}."
+        logger.error(reason)
+        return JSONResponse({"success": False, "message": reason}, status_code=400)
+    except FETCH_ERRORS as e:
         reason = f"Could not fetch {config_utils.mask_url(image_src)}: {describe_fetch_error(e)}"
         logger.error(reason)
         return JSONResponse({"success": False, "message": reason}, status_code=502)
@@ -169,9 +171,11 @@ async def set_image_source(request: Request):
 
         # Try to fetch the image
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.get(url)
-                resp.raise_for_status()
+            resp = await fetch(url, 10.0)
+        except UrlRefused as e:
+            reason = f"The camera address is not allowed: {e}."
+            logger.warning(reason)
+            return JSONResponse({"success": False, "message": reason}, status_code=400)
         except Exception as e:
             reason = f"Could not fetch {config_utils.mask_url(url)}: {describe_fetch_error(e)}"
             logger.warning(reason)

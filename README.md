@@ -82,6 +82,7 @@ The app decides once a minute, and after every reading, whether the displayed va
 | `reason` | When | Setting |
 |----------|------|---------|
 | `setup_incomplete` | Camera address, digit regions or models are missing | |
+| `camera_address_refused` | The camera address is [not allowed](#addresses-the-server-contacts), so no reading can run until it is changed | `images.src` |
 | `pipeline_failed`, `pipeline_stale` | The camera, the alignment or the recognition failed; `stale` after many alignment failures in a row | `alignment.max_consecutive_failures` |
 | `rejected_repeatedly` | 10 readings in a row were rejected | `health.max_consecutive_rejections` |
 | `reading_too_old` | No reading was accepted for 3 reading intervals (at least 30 minutes), or for 12 hours if `trigger.mode` is `mqtt` | `health.max_reading_age_minutes` |
@@ -143,6 +144,24 @@ The MQTT password and credentials in the camera URL are write-only. The web UI a
 - **Environment references** such as `${MQTT_PASSWORD}` are not secret themselves and stay visible.
 - **Not covered.** Secrets in YAML comments or in the path of the camera URL are shown as they are, so do not keep any there. `config.yaml` itself is not encrypted.
 - **Upgrading.** Scripts that read secrets from `/api/config` or `/api/mqtt/config` now get the placeholder. Sending it back unchanged keeps the stored value.
+
+### Addresses the server contacts
+
+The camera URL has to start with `http://` or `https://`. The server refuses it if the host is, or resolves to, an address in one of these ranges, in any notation. One refused address is enough if a name has several.
+
+| Range | Networks |
+|-------|----------|
+| Loopback | `127.0.0.0/8`, `::1/128` |
+| Unspecified | `0.0.0.0/8`, `::/128` |
+| Link-local | `169.254.0.0/16`, `fe80::/10` |
+| Multicast | `224.0.0.0/4`, `ff00::/8` |
+| Reserved | `240.0.0.0/4`, `::/3`, `4000::/2`, `8000::/2`, `c000::/3`, `e000::/4`, `f000::/5`, `f800::/6`, `fe00::/9` |
+
+Private addresses (`10.x`, `172.16.x` to `172.31.x`, `192.168.x`, `fd..`) and carrier-grade NAT (`100.64.0.0/10`) are allowed, so a camera on your network needs no extra settings.
+
+- **Redirects are not followed.** If the camera answers with a redirect, enter the final address.
+- **MQTT connection test.** The same ranges are refused, except for the broker that is already saved. For a broker on the same host, save the address first and test it afterwards.
+- **Upgrading.** If your camera URL uses a refused address or a redirect, readings stop and the dashboard shows "The camera address is not allowed" with the reason and a link to the setting. Previous values are kept. For a camera or image server on the same host, enter the LAN address of the host instead of `localhost`.
 
 ### Forgot the admin password
 

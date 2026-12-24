@@ -15,7 +15,8 @@ import watermeter.routes.pages as pages_module
 from watermeter import config_utils
 from watermeter.config_utils import SECRET_PLACEHOLDER as P
 from watermeter.config_utils import SecretError, mask_url, redact, redact_url, restore, restore_url
-from watermeter.image_pipeline import ImagePipeline, describe_fetch_error
+from watermeter.image_pipeline import ImagePipeline
+from watermeter.url_guard import describe_fetch_error
 
 PASSWORD = "Mqtt#Hidden:1"
 CAM_USER = "camowner"
