@@ -56,13 +56,20 @@ COPY config.yaml /config_default/config.yaml
 
 # Copy and configure entrypoint
 COPY docker-entrypoint.sh docker-check-cpu.sh /
-RUN chmod +x /docker-entrypoint.sh /docker-check-cpu.sh
+# curl (health check) and prlimit (entrypoint) come from the base image: fail the build if a new one lacks them.
+RUN chmod +x /docker-entrypoint.sh /docker-check-cpu.sh && command -v curl && command -v prlimit
 
 # Fix ownership of copied files
 RUN chown -R watermeter:watermeter /app /config_default
 
 # Expose port
 EXPOSE 8001
+
+# The only definition of the health check, docker-compose.yml has none. It tells whether the web UI answers, not
+# whether readings succeed. curl, because starting Python every 30 seconds costs several times the CPU time.
+# Failures in the start period do not count: the first start copies models and can be slow.
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=120s \
+    CMD ["curl", "-fsS", "--noproxy", "*", "-o", "/dev/null", "http://127.0.0.1:8001/health"]
 
 # Entrypoint runs as root to fix volume permissions, then drops to watermeter via gosu.
 # Set entrypoint and default command
