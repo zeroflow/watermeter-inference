@@ -206,15 +206,31 @@ async function saveConfig() {
     }
 }
 
-function showMessage(text, type) {
+let hideMessageTimer = null;
+function showMessage(text, type, keep = false) {
     const toast = document.getElementById('message-toast');
     toast.textContent = text;
     toast.className = 'message-toast ' + type;
 
-    // Auto-hide after 4 seconds
-    setTimeout(() => {
+    // Auto-hide after 4 seconds, unless the message stands until the next one
+    clearTimeout(hideMessageTimer);
+    if (keep) return;
+    hideMessageTimer = setTimeout(() => {
         toast.className = 'message-toast';
     }, 4000);
+}
+
+// Reset and manual value are applied after a running reading, and only then does the server answer
+async function postAfterReading(url, options = {}) {
+    const waiting = setTimeout(
+        () => showMessage('Waiting for the running reading to finish…', 'info', true), 1000);
+    try {
+        const response = await fetch(url, {method: 'POST', ...options});
+        if (!response.ok) throw new Error(`Status ${response.status}`);
+        return await response.json();
+    } finally {
+        clearTimeout(waiting);
+    }
 }
 
 function toggleHaPublish() {
@@ -263,19 +279,22 @@ function setMeterValue() {
         return;
     }
     if (!confirm(`Set meter to ${value.toFixed(4)} m³?`)) return;
-    fetch('/api/set-value', {
-        method: 'POST',
+    postAfterReading('/api/set-value', {
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({value: value})
-    })
-    .then(response => {
-        if (!response.ok) throw new Error(`Status ${response.status}`);
-        return response.json();
     })
     .then(data => {
         showMessage(data.message || `Meter set to ${value.toFixed(4)} m³`, 'success');
         input.value = '';
     })
+    .catch(error => showMessage('Error: ' + error.message, 'error'));
+}
+
+// Forget the previous value
+function resetReadings() {
+    if (!confirm('Reset previous value to unknown? The next reading will be accepted without plausibility check.')) return;
+    postAfterReading('/api/reset')
+    .then(data => showMessage(data.message || 'Reset complete', 'success'))
     .catch(error => showMessage('Error: ' + error.message, 'error'));
 }
 

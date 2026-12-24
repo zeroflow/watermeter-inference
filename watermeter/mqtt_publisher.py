@@ -284,9 +284,9 @@ class MqttPublisher:
         rate_tracker: RateTracker instance for average_rate_per_hour.
         confirmation_manager: ConfirmationManager instance for get_config() / handle_response().
         on_trigger: Callback invoked when a trigger MQTT message arrives.
-            Signature: ``() -> None`` (fires process_reading via the service).
+            Coroutine function without arguments (process_reading of the service).
         on_reset: Callback invoked when a reset MQTT message arrives.
-            Signature: ``() -> None`` (fires reset_previous_value via the service).
+            Coroutine function without arguments (reset_previous_value of the service).
         get_active_model_fn: Optional callable(model_type: str) -> Optional[str].
         get_inference_duration_fn: Optional callable() -> Optional[int].
         get_processing_duration_fn: Optional callable() -> Optional[float].
@@ -324,6 +324,7 @@ class MqttPublisher:
 
         self.mqtt_client = None
         self.loop = None
+        self._trigger_subscription: Optional[str] = None  # trigger topic subscribed on the current connection
         self._reconnecting = False  # guard against concurrent reconnect loops
         # Availability topic of the current connection. None while publishing is off: such an instance must not
         # mark a publishing instance with the same topics as offline.
@@ -563,8 +564,10 @@ class MqttPublisher:
             # Subscribe to trigger topic only in mqtt/both mode
             if self.trigger_mode in ("mqtt", "both"):
                 client.subscribe(mqtt_config["trigger_topic"], qos=2)
+                self._trigger_subscription = mqtt_config["trigger_topic"]
                 logger.info(f"Subscribed to {mqtt_config['trigger_topic']}")
             else:
+                self._trigger_subscription = None
                 logger.info("Cyclic-only mode — skipping trigger topic subscription")
 
             # Always subscribe to reset and HA status
@@ -585,6 +588,26 @@ class MqttPublisher:
             self.publish_training_stats()
         else:
             logger.error(f"MQTT connection failed: {reason_code}")
+
+    def update_trigger_subscription(self) -> None:
+        """Follow a changed trigger mode or topic on the current connection. A later connection does it by itself."""
+        client = self.mqtt_client
+        if not client or not client.is_connected():
+            return
+        try:
+            wanted = self.config["mqtt"]["trigger_topic"] if self.trigger_mode in ("mqtt", "both") else None
+            current = self._trigger_subscription
+            if wanted == current:
+                return
+            self._trigger_subscription = wanted
+            if current:
+                client.unsubscribe(current)
+                logger.info(f"Unsubscribed from {current}")
+            if wanted:
+                client.subscribe(wanted, qos=2)
+                logger.info(f"Subscribed to {wanted}")
+        except Exception as e:
+            logger.error(f"Could not change the subscription to the trigger topic: {e}")
 
     def on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties):
         """MQTT disconnect callback (paho v2 API)."""
@@ -642,11 +665,11 @@ class MqttPublisher:
                     logger.error("Event loop not available - cannot process reading")
 
         elif topic == mqtt_config["reset_topic"]:
-            # Route through event loop to avoid mutating shared state from MQTT thread
+            # On the event loop, where the reset waits for a running reading
             if self.loop:
-                self.loop.call_soon_threadsafe(self._on_reset)
+                asyncio.run_coroutine_threadsafe(self._on_reset(), self.loop)
             else:
-                self._on_reset()
+                logger.error("Event loop not available - cannot reset")
 
         elif topic == self._confirmation_manager.get_config()["response_topic"]:
             # Replies publish through the service wrapper so HA never sees water_usage decrease.

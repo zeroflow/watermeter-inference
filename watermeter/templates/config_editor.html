@@ -167,6 +167,13 @@
             display: block;
         }
 
+        .message-toast.info {
+            background: var(--info-bg);
+            border: 1px solid var(--info-text);
+            color: var(--info-text);
+            display: block;
+        }
+
         .loading-overlay {
             position: absolute;
             top: 0;
@@ -368,8 +375,7 @@
                         <strong>Reset Previous Value</strong>
                         <p>Clear the stored previous meter reading and all historical state. The next reading will be accepted without plausibility checks.</p>
                     </div>
-                    <button class="btn-danger"
-                            onclick="if(confirm('Reset previous value to unknown? The next reading will be accepted without plausibility check.')) { fetch('/api/reset', {method:'POST'}).then(r=>r.json()).then(d=>{ showMessage(d.message || 'Reset complete', 'success'); }); }">
+                    <button class="btn-danger" onclick="resetReadings()">
                         Reset Readings
                     </button>
                 </div>

@@ -81,7 +81,6 @@ async def lifespan(app: FastAPI):
     logger.info("Starting Water Meter Dashboard...")
     await _auth_startup()
     service = get_service()
-    trigger_mode = service.trigger_mode
 
     # Initialize inference service (tolerates missing models)
     from .inference import get_inference_service
@@ -102,11 +101,10 @@ async def lifespan(app: FastAPI):
     # Evaluate the health every minute, so a missing reading is noticed too
     service.start_health_loop()
 
-    # Start cyclic loop if configured
-    if trigger_mode in ("cyclic", "both"):
-        service.start_cyclic_loop()
+    # Cyclic readings, if configured now or later
+    service.start_cyclic_loop()
 
-    logger.info(f"Water Meter Dashboard started (trigger_mode={trigger_mode})")
+    logger.info(f"Water Meter Dashboard started (trigger_mode={service.trigger_mode})")
 
     # Purge duplicate images from input folders on startup
     lc_config = service.config.get("low_confidence", {})
