@@ -1,5 +1,7 @@
 const MqttConfig = (function () {
 
+    const DEFAULT_CYCLIC_INTERVAL = 300;  // as DEFAULT_CYCLIC_INTERVAL_S in scheduling.py
+
     // ============================================================
     // Private helpers
     // ============================================================
@@ -164,6 +166,14 @@ const MqttConfig = (function () {
             (variable ? '.' : ', or replace the ${...} reference by a value here.');
     }
 
+    // References in the login that the service cannot use, for example because the variable is not set
+    function _renderLoginNotes(notes) {
+        const el = document.getElementById('mqtt-login-notes');
+        if (!el) return;
+        el.textContent = notes.join(' ');
+        el.hidden = notes.length === 0;
+    }
+
     // New references are accepted on the first setup only, so do not suggest them afterwards
     function _hideReferenceHints(broker) {
         if (!broker || broker === '192.168.x.x') return;
@@ -235,6 +245,7 @@ const MqttConfig = (function () {
             _brokerLock = data.broker_lock || [];
             _savedBroker = { 'mqtt-broker': _getVal('mqtt-broker'), 'mqtt-port': _getVal('mqtt-port') };
             _renderBrokerLock();
+            _renderLoginNotes(data.login_notes || []);
             _setVal('mqtt-client-id', mqtt.client_id);
 
             // Trigger mode
@@ -247,7 +258,8 @@ const MqttConfig = (function () {
             const triggerTopic = mqtt.trigger_topic || trigger.mqtt_topic || '';
             _setVal('trigger-topic', triggerTopic);
             _setVal('trigger-payload', mqtt.trigger_payload || trigger.trigger_payload || '');
-            _setVal('cyclic-interval', trigger.cyclic_interval !== undefined ? trigger.cyclic_interval : 60);
+            _setVal('cyclic-interval',
+                trigger.cyclic_interval !== undefined ? trigger.cyclic_interval : DEFAULT_CYCLIC_INTERVAL);
 
             // Home Assistant settings
             const ha = data.homeassistant || {};
@@ -334,7 +346,7 @@ const MqttConfig = (function () {
             },
             trigger: {
                 mode: triggerMode,
-                cyclic_interval: parseInt(_getVal('cyclic-interval'), 10) || 60
+                cyclic_interval: parseInt(_getVal('cyclic-interval'), 10) || DEFAULT_CYCLIC_INTERVAL
             },
             homeassistant: {
                 enabled: haEnabled,
