@@ -108,7 +108,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Persona**: Jordan (Data Scientist), Alex (ML Engineer)
   - **Effort**: M
 
-- **BL-58** `idea` — **Docker resource limits**: training and inference share one container with no memory ceiling. A training job can OOM the host and take down inference.
+- **BL-58** `done` — **Docker resource limits**: training and inference share one container with no memory ceiling. A training job can OOM the host and take down inference. Done 2026-12-24: tested memory limits per model size in `DOCKER.md`, and a commented `mem_limit` in the compose file. It is not on by default, because it could stop trainings that work today.
   - Add `mem_limit` and `cpus` to docker-compose; document recommended values
   - **Persona**: Marcus (DevOps), Dave (Security)
   - **Effort**: S
@@ -124,7 +124,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Persona**: Klaus, Priya, Linda, Maya (4 personas)
   - **Effort**: M
 
-- **BL-61** `idea` — **Add HEALTHCHECK to Dockerfile**: only compose deployments get health checks. Raw `docker run`, Kubernetes, and other orchestrators see no health metadata.
+- **BL-61** `done` — **Add HEALTHCHECK to Dockerfile**: only compose deployments get health checks. Raw `docker run`, Kubernetes, and other orchestrators see no health metadata. Done 2026-12-24: the image has the only definition, the one in the compose file is gone. Kubernetes ignores it and needs its own probe on `/health`.
   - Add `HEALTHCHECK CMD curl -f http://localhost:5000/health || exit 1`
   - **Persona**: Marcus (DevOps)
   - **Effort**: S
@@ -134,7 +134,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Persona**: Dave (Security)
   - **Effort**: S
 
-- **BL-63** `idea` — **Log rotation in docker-compose**: long-running instances accumulate unbounded stdout logs. `json-file` driver with `max-size`/`max-file` should be the default.
+- **BL-63** `done` — **Log rotation in docker-compose**: long-running instances accumulate unbounded stdout logs. `json-file` driver with `max-size`/`max-file` should be the default. Done 2026-12-24: 3 files of 10 MB.
   - **Persona**: Marcus (DevOps)
   - **Effort**: S
 
@@ -301,7 +301,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `training_manager.py` (`_persist_failure_metadata` vs. the success metadata)
   - **Effort**: S
 - **BL-86** `idea` — **Config page does not fit a phone**: at 360 px the "Set Value" button sticks out of its card and the description is squeezed into a narrow column.
-- **BL-87** `idea` — **Rare crash on stop**: on 2026-12-24 the process ended with a segfault (exit 139) right after SIGTERM, without the shutdown log lines; the other 8 recorded stops were clean and 6 test stops did not reproduce it. No data was lost, and the MQTT Will marks the entities unavailable. The core dump shows the main thread idle in `epoll_pwait2` and the other threads waiting, so the cause is still open. Side effect: a crash writes a 5 GB core dump into the container, which can contain passwords; disable core dumps. Do both with `stabilize-service-runtime`.
+- **BL-87** `idea` — **Rare crash on stop**: on 2026-12-24 the process ended with a segfault (exit 139) right after SIGTERM, without the shutdown log lines; the other 8 recorded stops were clean and 6 test stops did not reproduce it. No data was lost, and the MQTT Will marks the entities unavailable. The core dump shows the main thread idle in `epoll_pwait2` and the other threads waiting, so the cause is still open. Side effect, fixed 2026-12-24: a crash wrote a 5 GB core dump into the container, which can contain passwords; the entrypoint now disables core dumps. Finding the cause is still to do; it needs a dump from a test container that starts without this limit.
 - **BL-88** `idea` — **MQTT connection test ignores the login answer**: `/api/mqtt/test` does not wait for the broker's CONNACK, so a wrong password can still be reported as success (found by reading the code, not reproduced).
 - **BL-89** `done` — **MQTT connection test resolves any typed `${VAR}` for any broker**: references are resolved only for the saved broker, and only variables that the saved `mqtt` section already uses.
 - **BL-90** `done` — **The config editor could save a file the service cannot load**: the text is now read back the way the service does before it is written, and refused if that fails.

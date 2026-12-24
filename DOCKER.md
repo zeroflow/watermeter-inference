@@ -94,6 +94,7 @@ mkdir -p ./config ./data ./models ./training/digits ./training/arrows
 # Run (CPU only)
 docker run -d \
   --name watermeter \
+  --restart unless-stopped \
   -p 8001:8001 \
   -v $(pwd)/config:/config \
   -v $(pwd)/data:/data \
@@ -106,6 +107,9 @@ docker run -d \
 #   --device /dev/dri/renderD128:/dev/dri/renderD128 \
 #   --group-add=$(stat -c "%g" /dev/dri/renderD128) \
 ```
+
+Without `--restart unless-stopped` the readings stay off after a crash or a reboot of the host. The compose
+file and `./debug.sh --detach` set it as well.
 
 ## Web UI Pages
 
@@ -216,11 +220,70 @@ See the README section "Authentication" for how these fit together.
 
 ## Health Check
 
-The service includes a health endpoint. It stays reachable without a login, so container
-health checks and monitoring keep working:
+The image contains a health check, so `docker ps` shows `healthy` once the web UI answers, also without
+a compose file. A `healthcheck` in your own compose file replaces it; an older copy of `docker-compose.yml`
+that has one keeps working.
+
+It asks the health endpoint every 30 seconds, which stays reachable without a login:
 ```bash
 curl http://localhost:8001/health
 ```
+
+`healthy` means that the web UI answers, not that readings succeed. For that, see
+[Reading Health](README.md#reading-health-and-home-assistant-alerts). Docker does not restart an unhealthy
+container by itself.
+
+## Memory
+
+Readings need about 0.4 GB with the shipped models, and more with larger ones. Training needs much more and
+runs in the same container. Without a limit, a large model can use up the memory of the host, so set a limit if
+other services run there:
+
+```yaml
+# docker-compose.yml
+    mem_limit: 4g
+    memswap_limit: 4g   # the same value, otherwise the container also uses swap
+```
+
+With `docker run`, use `--memory 4g --memory-swap 4g`.
+
+| Limit | Trainings that completed with it |
+|-------|----------------------------------|
+| `4g` | *Lightweight* models at every resolution; *Medium* models, ResNeXt-50 and ConvNeXt-V2 Tiny at 128px |
+| `8g` | also *Medium* models, ResNeXt-50 and ConvNeXt-V2 Tiny at 224px, and EfficientNetV2-RW Medium at 128px |
+| above `10g` | EfficientNetV2-RW Medium at 224px (it ran out of memory with 10 GB) |
+
+Highest use in GB, measured with OpenVINO 2026.5 on the CPU, batch size 16, and readings every 10 seconds:
+
+| Model | 128px | 224px |
+|-------|-------|-------|
+| ResNet-18 (default) | 1.3 | 1.9 |
+| EfficientNet-Lite0 | 1.6 | 3.2 |
+| MobileNetV3 Small | not measured | 1.2 |
+| ConvNeXt Nano | 1.8 | 3.5 |
+| EfficientNetV2-RW Tiny | 2.3 | 5.1 |
+| EfficientNetV2-RW Small | 3.0 | 6.5 |
+| ResNeXt-50 | 2.6 | 5.2 |
+| ConvNeXt-V2 Tiny | 3.4 | 7.0 |
+| EfficientNetV2-RW Medium | 5.0 | more than 10 |
+
+Other models from the search were not measured. The use can differ between runs and machines, so leave some room.
+
+**When the limit is reached,** the kernel ends the largest process, normally the app itself. The container then stops
+with exit code 137, the restart policy starts it again, and readings continue with the last value after a few
+seconds. The training and its queue are lost: the Training page shows no job and no error. Check
+for it with `docker inspect -f '{{.RestartCount}}' watermeter-dashboard`, then use a smaller model, a lower
+resolution or a higher limit. If only a helper process of the training is ended, readings go on and the training
+is shown as failed.
+
+## Logs and Core Dumps
+
+- **Logs:** the compose file keeps at most 3 log files of 10 MB. With `docker run`, add
+  `--log-opt max-size=10m --log-opt max-file=3`.
+- **Core dumps** are switched off for the app, because they take several GB and can contain passwords. This also
+  covers hosts that pass dumps to a crash handler such as `systemd-coredump` or `apport`. Commands that you
+  start with `docker exec` are only covered by the setting in the compose file (`ulimits`), or by
+  `--ulimit core=1` with `docker run`.
 
 ## Ports
 
