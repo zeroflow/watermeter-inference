@@ -30,4 +30,4 @@
 
 - [x] 5.1 Replay the October outage on a throwaway instance: endless rejections, then a killed service; verify that the broker messages show a problem and then `offline`
 - [x] 5.2 Run unit, regression and integration tests and `ruff`; verify all pass
-- [ ] 5.3 Maintainer: update the instance that feeds Home Assistant and confirm existing entities kept their history and the new ones appear
+- [x] 5.3 Maintainer: update the instance that feeds Home Assistant and confirm existing entities kept their history and the new ones appear
