@@ -96,6 +96,11 @@ class RateTracker:
         self._history.clear()
         self._history.append((value, timestamp))
 
+    def restore(self, history: List[Tuple[float, datetime]]) -> None:
+        """Replace the history with stored entries, oldest first (after a restart)."""
+        self._history = list(history)
+        self._trim()
+
     # -- Dunder methods ------------------------------------------------------
 
     def __len__(self) -> int:
