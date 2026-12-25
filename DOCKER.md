@@ -315,6 +315,17 @@ docker compose restart
 - Check GPU access: `ls -l /dev/dri/renderD128`
 - Verify config syntax: `docker compose config`
 
+**The log says "ERROR: config.yaml is not valid YAML", "is empty" or "cannot be read":**
+- The app cannot start, and with a restart policy it tries again and again. The message has the line and column where
+  the error was noticed; the cause can be a line above, such as a missing quote or a wrong indentation.
+- Correct `./config/config.yaml` on the host, then run `docker compose restart`. The config editor never writes such a
+  file. To start over with the default configuration, move the file away: the next start creates a new one, and camera,
+  regions and MQTT have to be set again.
+
+**The log says that a setting "cannot be used":**
+- The value has the wrong type, for example text instead of a number. The message says what is expected and what happens
+  until then. Correct it at `/config-editor`, which shows the same list.
+
 **Config not persisting:**
 - Ensure `./config` directory has correct permissions
 - Check volume mounts: `docker inspect watermeter`

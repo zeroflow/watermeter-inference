@@ -14,7 +14,7 @@ If the recognition hangs after it has worked since the start, the service SHALL 
 - **THEN** the service stays up, the problem stays on, and the web UI can still be opened
 
 ### Requirement: Clear message for an unreadable configuration
-If `config.yaml` cannot be read, the service SHALL end with a message that names the file, the position of the error and the repair. The message MUST NOT quote the content.
+If `config.yaml` cannot be read or is empty, the service SHALL end with a message that names the file, the position of the error and the repair. The message MUST NOT quote the content.
 
 #### Scenario: Syntax error
 - **WHEN** the container starts with a `config.yaml` that is not valid YAML

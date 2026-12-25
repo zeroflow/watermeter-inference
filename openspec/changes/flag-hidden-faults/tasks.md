@@ -12,12 +12,12 @@ Each group is for one fresh agent and lands with its tests and docs. Do them in 
 
 ## 2. Configuration (F5, D6) — can start now
 
-- [ ] 2.1 Turn the prototype run into a test: every setting of the schema missing, empty, text, list, section, negative, zero, fraction and NaN; each time start, health, Home, MQTT start with a fake client, one reading and a reload; verify that it fails today in the 25 known places. A log file or directory that cannot be used stays an expected failure until group 4
-- [ ] 2.2 `config_check.py` and its use in `load_runtime_config`; verify that 2.1 passes, that all committed versions of `config.yaml` and the test configs give the same runtime config as before and no finding, and that no message contains a value
-- [ ] 2.3 Refuse unusable settings in the editor; verify the cases of `reliability_config_editor.py`, that numbers as text and small letters are accepted, that other pages can save with an old bad value in the file, and that a restart works after every accepted save
-- [ ] 2.4 Name unusable settings on the Config page and in the log, once per load; verify page test and log
-- [ ] 2.5 End with one message if `config.yaml` is not valid YAML; verify in a container that the last log lines name line and column without a traceback or content
-- [ ] 2.6 README and `DOCKER.md`: what counts as default, what is refused, how to repair an unreadable file; verify the texts against the behaviour
+- [x] 2.1 Turn the prototype run into a test: every setting of the schema missing, empty, text, list, section, negative, zero, fraction and NaN; each time start, health, Home, MQTT start with a fake client, one reading and a reload; verify that it fails today in the 25 known places (it found 88 settings). A log file or directory that cannot be used stays an expected failure until group 4
+- [x] 2.2 `config_check.py` and its use in `load_runtime_config`; verify that 2.1 passes, that all committed versions of `config.yaml` and the test configs give the same runtime config as before and no finding (done with a script over the git history: 36 of 46 identical, the 10 oldest only gain settings without which the code fails; the test covers the current files), and that no message contains a value
+- [x] 2.3 Refuse unusable settings in the editor; verify the cases of `reliability_config_editor.py`, that numbers as text and small letters are accepted, that other pages can save with an old bad value in the file, and that a restart works after every accepted save
+- [x] 2.4 Name unusable settings on the Config page and in the log, once per load; verify page test and log
+- [x] 2.5 End with one message if `config.yaml` is not valid YAML; verify in a container that the last log lines name line and column without a traceback or content
+- [x] 2.6 README and `DOCKER.md`: what counts as default, what is refused, how to repair an unreadable file; verify the texts against the behaviour
 
 ## 3. Repeated images and age (F3, F8, D2, D3)
 

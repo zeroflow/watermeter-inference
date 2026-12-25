@@ -118,14 +118,17 @@ A new module `config_check.py` has one function: it takes the loaded config and 
 1. **Missing or empty is the default.** That covers whole sections. Where the code has a default today, that one stays; where it has none, the value of the shipped `config.yaml` counts.
 2. **Usable is what the code can work with,** judged by the type in `CONFIG_SCHEMA`: numbers, lists and sections. A number written as text counts as a number, and the log level may be in any case. Limits, unknown keys, choices, switches and numbers in text fields are not judged, because such values work today, for example `cyclic_interval: 5` or `device: GPU.0`. A few numbers need a lower limit because the code fails below it; the test of task 2.1 finds them.
 3. **Unusable:** the editor refuses it with name and expected type. At the start and at a reload it counts as missing and is named in the log and on the Config page. Values are never quoted, because of secrets.
+   **Exception: where the digits are.** An unusable value in `detection`, an unusable `alignment` section, or unusable image names with separate images have no safe default: without its dials a meter would still give a value, but a wrong one. All regions then count as missing, so no reading starts and the existing problem "Setup is not finished" is on. Markers are only judged without `method: features`, which does not need them.
 4. **Only the editor refuses.** Other pages change single, checked settings and must work with an old bad value elsewhere in the file.
+
+**Empty with a meaning.** Some empty values work today and keep their meaning instead of the default: a switch is off, a trigger, reset or response topic is none, `images.timeout` is no limit. The default of `homeassistant.device.name` is "Water meter", which Home shows today without a name, not the shipped one. A missing `count` of regions stays as it is; an empty one means all regions.
 
 The two places that work on the file itself, the editor and the comments, keep seeing the original. The check never writes.
 
-**Evidence:** a prototype set every known setting to six bad values. 14 settings stopped the start, 7 more the health result, 4 more Home. That run becomes the test (task 2.1). None of the 45 configs checked has an unusable value; the full schema would have refused four of them for unknown keys.
+**Evidence:** a prototype set every known setting to six bad values. 14 settings stopped the start, 7 more the health result, 4 more Home. That run becomes the test (task 2.1). With readings, broker and more values it found 88 settings. None of the 45 configs checked has an unusable value; the full schema would have refused four of them for unknown keys.
 
 - **Log file:** if it cannot be opened, the service logs to the container log and says so. This is in `watermeter_service.py` and therefore done in group 4.
-- **Not valid YAML:** the service cannot start; the editor never writes such a file. It ends with one message: file, line, column, "correct the file on the host and restart". No traceback.
+- **Not valid YAML, not UTF-8, not readable or empty:** the service cannot start; the editor never writes such a file. An empty file is damage, not a wish for all defaults, which would switch Home Assistant off. It ends with one message: file, line, column, "correct the file on the host and restart". No traceback.
 
 | Alternative | Why not |
 |---|---|
