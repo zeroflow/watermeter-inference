@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-109
+Next ID: BL-115
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -315,7 +315,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 - **BL-95** `idea` — **Some settings still need a restart**: `alignment.marker_confidence_threshold`, `inference.data_collection`, `logging` and `persistence` are read only at the start, although saving says "applied" (found by reading the code).
 - **BL-96** `idea` — **ZIP upload can fill the disk and delay readings**: there is no limit on the unpacked size, and the upload is read into memory (up to 200 MB) and unpacked on the event loop. Limit the unpacked size and move the work into a thread; the prune preview, its confirmation and the deduplication run on the event loop too.
 - **BL-97** `idea` — **Interrupted training vanishes after a restart**: if the container runs out of memory during a training, it restarts and readings continue, but the running job and the queue are lost without a message. The Training page should say that the job was interrupted.
-- **BL-98** `idea` — **Rate history after a declined reading**: a declined first value stays in the rate history once, and declining after the baseline was moved loses the earlier history. Only installations with `confirmation.enabled` are affected (found by reading the code).
+- **BL-98** `idea` — **Rate history after a declined reading** (review R13): the first value is stored twice in the rate history, so one copy of a declined first value stays and the next flow is measured against it. Declining after the baseline was moved loses the earlier history. Only installations with `confirmation.enabled` are affected (reproduced for the first value, the rest found by reading the code).
 - **BL-99** `idea` — **Benchmark of discrete arrow models with a missing class**: it stops with "Unsupported num_classes" (found by reading the code).
 - **BL-100** `idea` — **Crops sent to labelling**: `/api/submit-training` stores every call as a new file, so the same image can be sent twice after a reload of Home, and two calls for one position in the same second overwrite each other (found by reading the code). Refuse identical images and never overwrite.
 - **BL-101** `idea` — **Cancelled training stored as failed**: a training cancelled during its last seed is recorded as failed, and its `_failed_` entry stays in the model list. The Training page corrects the wording only until a reload.
@@ -326,3 +326,14 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 - **BL-106** `done` — **"Reload image" stores any answer of the camera**: `/api/roi/fetch-image` does not check that it got an image, so an error page of the camera replaces the reference image. The camera step already checks this. Done 2026-12-25: both store the image through one function, which accepts only a complete image and keeps the old one if storing fails.
 - **BL-107** `idea` — **Failed calibration shows raw data**: the message contains a Python dict instead of a sentence per dial.
 - **BL-108** `idea` — **Markers are not needed for `alignment.method: features`**: without them the ROI page still opens the Markers step on every visit. Make the step optional for that method.
+- **BL-109** `idea` — **A restart ends the alarm of endless rejections** (review R11): the number of rejections in a row is not stored. If the meter value is still refused after a restart, the problem sensor goes off until 10 more readings are refused or the value reaches the age limit (30 minutes, 12 hours with MQTT triggers). Store the count with the state.
+  - **Ref**: `meter_state.py`, `persistence.py`
+- **BL-110** `idea` — **`/api/status` keeps a declined value** (review R12): after a declined or timed-out confirmation, `total_value` and `last_published_value` still hold the declined value, so a script that reads the API gets a wrong value. Home and Home Assistant are right.
+  - **Ref**: `confirmation.py`
+- **BL-111** `idea` — **Small scenarios without an automated test** (review R14): a mistake there passes the test suite. "Not read yet" on the ROI page and the default user id of the entrypoint are in no test (removing the code was not noticed). Only scripts started by hand cover the login after a container restart and a killed service in Home Assistant. No test covers running out of memory, a host reboot, an update with own models, use by keyboard and on a phone, and the page side of "Send to labelling".
+- **BL-112** `idea` — **The raw archive does not say what was read** (review R15): `archive_raw_images` stores only the image. A replay (`scripts/replay_archive.py`) therefore cannot be compared with what the service accepted and sent at that time. Store total, status and published value next to each frame.
+  - **Ref**: `_archive_raw_image` in `watermeter_service.py`
+- **BL-113** `idea` — **Rare readings refuse normal use**: `max_rate_per_reading` (0.15 m³) does not depend on the time between two readings. Every 15 minutes, a flow above 0.6 m³/h is refused until it ends; once an hour, normal use often is; with one reading a day almost everything is refused, because a larger step needs six agreeing readings. Let the limit grow with the time since the last accepted reading, without accepting misread digits.
+  - **Ref**: `plausibility.py`, "Out of Scope" and "Measured effect" of the change `publish-correct-readings`
+- **BL-114** `idea` — **Meters without digit regions are never read**: a reading is skipped when `detection.digits.rois` is empty, and the health result then asks for the setup. A meter with dials only therefore works in no image mode, unless separate images are used and digit regions are left in the config. Skip a reading only if there are no regions at all.
+  - **Ref**: `_read_once` and `_setup_missing` in `watermeter_service.py`
