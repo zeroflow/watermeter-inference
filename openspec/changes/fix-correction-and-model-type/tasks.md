@@ -20,4 +20,4 @@ All values are invented. Containers use names starting with `fix-`, ports 8003 t
 
 - [x] 3.1 Throwaway container with copies of real models: a cut-off file of a regression dial model, an empty one of a digit model with a wrong class list
 - [x] 3.2 Unit, regression and export tests with both package sets, ruff, `openspec validate --all --strict`
-- [ ] 3.3 Report: R16 and F21 fixed; new minor findings in `backlog.md`
+- [x] 3.3 Report: R16 and F21 fixed; new minor findings in `backlog.md`
