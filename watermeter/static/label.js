@@ -140,7 +140,7 @@ async function submitLabel(label) {
         const data = await response.json();
 
         if (data.success) {
-            showMessage(`✓ Labeled as ${data.label}`, 'success');
+            showMessage(`Labeled as ${data.label}`, 'success');
             // Load next image after a short delay
             setTimeout(() => {
                 loadNextImage();

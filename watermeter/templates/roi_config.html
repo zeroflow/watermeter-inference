@@ -1,11 +1,10 @@
+{% import '_icons.html' as icons %}
 <!DOCTYPE html>
 <html lang="en" data-theme="auto">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ROI Configuration</title>
-    <link rel="stylesheet" href="/static/style.css">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💧</text></svg>">
     {% include '_theme.html' %}
 </head>
 <body>
@@ -312,9 +311,7 @@
                     <label for="mqtt-password">Password <span class="optional-hint">(optional)</span></label>
                     <div class="password-wrapper">
                         <input type="password" id="mqtt-password" placeholder="${MQTT_PASSWORD} or plain text" />
-                        <button type="button" class="btn-icon" id="mqtt-password-toggle" title="Show/hide password">
-                            <span id="mqtt-password-eye">&#128065;</span>
-                        </button>
+                        <button type="button" class="btn-icon" id="mqtt-password-toggle" title="Show/hide password">Show</button>
                         <button type="button" class="btn-icon" id="mqtt-password-clear" title="Remove the stored password" hidden>Clear</button>
                     </div>
                     <p id="mqtt-login-notes" class="mqtt-login-notes" role="status" hidden></p>
@@ -415,7 +412,7 @@
 
         <div id="mqtt-saved" style="display: none;">
             <div class="saved-indicator">
-                <span class="saved-check">&#10003;</span> MQTT & Home Assistant configured
+                {{ icons.icon('check') }} MQTT & Home Assistant configured
             </div>
             <button class="btn btn-secondary" onclick="MqttConfig.edit()">Change Settings</button>
         </div>
@@ -434,7 +431,7 @@
     <script>
         window.setupMode = {{ "true" if setup_mode else "false" }};
     </script>
-    <script src="/static/roi-config.js"></script>
-    <script src="/static/mqtt-config.js"></script>
+    <script src="/static/roi-config.js?v={{ build_id() }}"></script>
+    <script src="/static/mqtt-config.js?v={{ build_id() }}"></script>
 </body>
 </html>

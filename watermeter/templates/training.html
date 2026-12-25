@@ -4,21 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Training - AI Water Meter</title>
-    <link rel="stylesheet" href="/static/style.css">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💧</text></svg>">
     {% include '_theme.html' %}
     <style>
-        .back-button {
-            color: white;
-            text-decoration: none;
-            font-size: 14px;
-            opacity: 0.9;
-            transition: opacity 0.2s;
-        }
-        .back-button:hover {
-            opacity: 1;
-        }
-
         .training-content {
             padding: 24px 12px;
             display: grid;
@@ -29,7 +16,6 @@
             background: var(--bg-surface-raised);
             border-radius: 12px;
             padding: 20px 16px;
-            box-shadow: 0 2px 8px var(--shadow-color);
         }
 
         .section h2 {
@@ -111,17 +97,16 @@
         .queue-item .btn-remove {
             padding: 4px 10px;
             font-size: 11px;
-            background: var(--danger-bg);
-            color: var(--danger);
-            border: none;
+            background: var(--bg-surface);
+            color: var(--text-dark);
+            border: 1px solid var(--border-input);
             border-radius: 4px;
             cursor: pointer;
             flex-shrink: 0;
         }
 
         .queue-item .btn-remove:hover {
-            background: var(--danger-bg);
-            filter: brightness(0.95);
+            background: var(--bg-inset);
         }
 
         /* Log section at bottom */
@@ -141,8 +126,8 @@
         }
 
         .badge-running {
-            background: var(--warning);
-            color: white;
+            background: var(--success);
+            color: var(--text-on-success);
             animation: pulse 2s infinite;
         }
 
@@ -153,19 +138,13 @@
 
         .badge-idle {
             background: transparent;
-            border: 1px solid rgba(255, 255, 255, 0.3);
-            color: rgba(255, 255, 255, 0.7);
-        }
-
-        /* The colors above are for the dark page header; the queue count sits on the section background */
-        .section h2 .badge-idle {
-            border-color: var(--border);
+            border: 1px solid var(--border);
             color: var(--text-dark);
         }
 
         .badge-completed {
             background: var(--success);
-            color: white;
+            color: var(--text-on-success);
         }
 
         /* Training Data Stats */
@@ -206,25 +185,17 @@
         .class-bar .bar-container {
             flex: 1;
             height: 20px;
-            background: var(--bg-light);
+            background: var(--bg-inset);
             border-radius: 4px;
             overflow: hidden;
         }
 
         .class-bar .bar-fill {
             height: 100%;
-            background: var(--primary);
+            background: var(--success);
             border-radius: 4px;
             transition: width 0.3s ease;
             min-width: 2px;
-        }
-
-        .class-bar .bar-fill.digits {
-            background: var(--success);
-        }
-
-        .class-bar .bar-fill.arrows {
-            background: var(--primary);
         }
 
         .class-bar .count {
@@ -273,14 +244,14 @@
         .arrow-group summary .bar-container {
             flex: 1;
             height: 20px;
-            background: var(--bg-light);
+            background: var(--bg-inset);
             border-radius: 4px;
             overflow: hidden;
         }
 
         .arrow-group summary .bar-fill {
             height: 100%;
-            background: var(--primary);
+            background: var(--success);
             border-radius: 4px;
             transition: width 0.3s ease;
             min-width: 2px;
@@ -408,7 +379,6 @@
             border-top: none;
             border-radius: 0 0 8px 8px;
             z-index: 100;
-            box-shadow: 0 4px 12px var(--shadow-color);
         }
         .arch-dropdown.open {
             display: block;
@@ -429,7 +399,7 @@
         }
         .arch-option:hover {
             background: var(--primary);
-            color: white;
+            color: var(--text-on-primary);
         }
         .arch-option .arch-label {
             font-size: 13px;
@@ -439,7 +409,7 @@
             color: var(--text-light);
         }
         .arch-option:hover .arch-sub {
-            color: rgba(255,255,255,0.7);
+            color: inherit;
         }
         .arch-search-info {
             padding: 6px 12px;
@@ -462,16 +432,16 @@
         }
 
         .btn-danger {
-            background: var(--red);
-            color: white;
-            border: none;
+            background: var(--bg-surface);
+            color: var(--text-dark);
+            border: 1px solid var(--border-input);
             padding: 10px 20px;
             border-radius: 8px;
             cursor: pointer;
             font-size: 14px;
         }
         .btn-danger:hover {
-            opacity: 0.9;
+            background: var(--bg-inset);
         }
 
         /* Training Progress */
@@ -531,7 +501,7 @@
 
         .progress-bar-container {
             height: 8px;
-            background: var(--bg-light);
+            background: var(--bg-inset);
             border-radius: 4px;
             overflow: hidden;
         }
@@ -576,7 +546,7 @@
             padding: 12px;
             max-height: 200px;
             overflow-y: auto;
-            font-family: monospace;
+            font-family: var(--font-mono);
             font-size: 12px;
             color: var(--text-dark);
         }
@@ -624,7 +594,7 @@
         .model-table th .sort-icon {
             font-size: 10px;
             margin-left: 4px;
-            opacity: 0.3;
+            opacity: 0.75;
         }
 
         .model-table th.sorted .sort-icon {
@@ -699,7 +669,6 @@
             max-height: 80vh;
             display: flex;
             flex-direction: column;
-            box-shadow: 0 20px 60px var(--shadow-color);
         }
 
         .log-modal-header {
@@ -732,7 +701,7 @@
             padding: 16px 20px;
             overflow-y: auto;
             flex: 1;
-            font-family: monospace;
+            font-family: var(--font-mono);
             font-size: 12px;
             line-height: 1.6;
             background: var(--bg-inset);
@@ -764,7 +733,7 @@
 
         .model-actions .btn-activate {
             background: var(--primary);
-            color: white;
+            color: var(--text-on-primary);
         }
 
         .model-actions .btn-activate:hover {
@@ -778,13 +747,13 @@
         }
 
         .model-actions .btn-delete {
-            background: var(--danger-bg);
-            color: var(--danger);
+            background: var(--bg-surface);
+            color: var(--text-dark);
+            border: 1px solid var(--border-input);
         }
 
         .model-actions .btn-delete:hover:not(:disabled) {
-            background: var(--danger-bg);
-            filter: brightness(0.95);
+            background: var(--bg-inset);
         }
 
         .model-actions .btn-delete:disabled {
@@ -797,14 +766,14 @@
             padding: 4px 10px;
             font-size: 0.8rem;
             border-radius: 4px;
-            border: 1px solid var(--border-input, #cbd5e1);
-            background: var(--bg-surface, #fff);
+            border: 1px solid var(--border-input);
+            background: var(--bg-surface);
             color: var(--text-light);
             cursor: pointer;
         }
 
         .btn-archive:hover {
-            background: var(--bg-alt, #f1f5f9);
+            background: var(--bg-alt);
         }
 
         .btn-archive:disabled {
@@ -813,23 +782,19 @@
         }
 
         .model-actions .btn-benchmark {
-            background: var(--warning);
-            color: white;
+            background: var(--bg-surface);
+            color: var(--text-dark);
+            border: 1px solid var(--border-input);
         }
 
         .model-actions .btn-benchmark:hover {
-            filter: brightness(0.85);
+            background: var(--bg-inset);
         }
 
         .model-actions .btn-benchmark:disabled {
             background: var(--bg-light);
             color: var(--text-light);
             cursor: not-allowed;
-        }
-
-        .model-actions .btn-benchmark.benchmarked {
-            background: var(--success);
-            font-weight: 700;
         }
 
         /* Benchmark Progress */
@@ -860,7 +825,7 @@
         .accuracy-detail {
             font-size: 0.78em;
             font-weight: 400;
-            color: var(--text-secondary, #999);
+            color: var(--text-light);
             white-space: nowrap;
         }
 
@@ -920,7 +885,7 @@
             font-weight: bold;
         }
         .arch-tag-remove:hover {
-            color: var(--danger, #e74c3c);
+            color: var(--text-dark);
         }
         .quick-add {
             display: flex;
@@ -933,13 +898,13 @@
             font-size: 11px;
             border: 1px solid var(--border);
             background: var(--bg-alt);
-            color: var(--text);
+            color: var(--text-dark);
             border-radius: 4px;
             cursor: pointer;
         }
         .quick-add button:hover {
             background: var(--primary);
-            color: white;
+            color: var(--text-on-primary);
             border-color: var(--primary);
         }
         .matrix-summary {
@@ -967,7 +932,6 @@
             padding: 16px 24px;
             border-radius: 8px;
             font-weight: 500;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
             z-index: 1000;
             display: none;
             animation: slideIn 0.3s ease;
@@ -1189,14 +1153,14 @@
             padding: 4px 10px;
             font-size: 0.8rem;
             border-radius: 4px;
-            border: 1px solid var(--border-input, #cbd5e1);
-            background: var(--bg-surface, #fff);
+            border: 1px solid var(--border-input);
+            background: var(--bg-surface);
             color: var(--text-dark);
             cursor: pointer;
         }
 
         .btn-sm:hover {
-            background: var(--bg-alt, #f1f5f9);
+            background: var(--bg-alt);
         }
 
         .stats-actions {
@@ -1205,7 +1169,7 @@
             gap: 12px;
             margin-top: 12px;
             padding-top: 12px;
-            border-top: 1px solid var(--border, #e2e8f0);
+            border-top: 1px solid var(--border);
         }
 
         .dedup-status {
@@ -1327,8 +1291,8 @@
 
                         <h4 style="margin: 16px 0 8px 0; color: var(--primary);">Option D: Import a pre-trained model</h4>
                         <p style="margin-bottom: 12px;">If someone shares an exported model (.xml + .bin + metadata.json),
-                           place the files in <code style="background: var(--bg-light); padding: 2px 6px; border-radius: 3px; font-family: monospace;">/app/models/digits/&lt;model_id&gt;/</code> or
-                           <code style="background: var(--bg-light); padding: 2px 6px; border-radius: 3px; font-family: monospace;">/app/models/arrows/&lt;model_id&gt;/</code> and activate it
+                           place the files in <code style="background: var(--bg-light); padding: 2px 6px; border-radius: 3px; font-family: var(--font-mono);">/app/models/digits/&lt;model_id&gt;/</code> or
+                           <code style="background: var(--bg-light); padding: 2px 6px; border-radius: 3px; font-family: var(--font-mono);">/app/models/arrows/&lt;model_id&gt;/</code> and activate it
                            in the Models section below.</p>
                     </div>
                 </details>
@@ -1642,6 +1606,6 @@
         </div>
     </div>
 
-    <script src="/static/training.js?v=4"></script>
+    <script src="/static/training.js?v={{ build_id() }}"></script>
 </body>
 </html>

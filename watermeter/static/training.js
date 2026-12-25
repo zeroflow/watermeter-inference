@@ -569,7 +569,7 @@ async function loadTrainingStats() {
             arrowsHtml += `
                 <details class="arrow-group">
                     <summary>
-                        <span class="expand-icon">▶</span>
+                        <span class="expand-icon">›</span>
                         <span class="label">${i}.x</span>
                         <div class="bar-container">
                             <div class="bar-fill" style="width: ${width}%"></div>
@@ -1404,7 +1404,7 @@ function renderModels() {
             const currentTotal = getCurrentDatasetTotal(model.model_type);
             if (currentTotal > 0) {
                 const pct = Math.round((samples / currentTotal) * 100);
-                const color = pct >= 100 ? 'var(--success)' : pct >= 80 ? 'var(--warning)' : 'var(--error, #e74c3c)';
+                const color = pct >= 100 ? 'var(--success)' : pct >= 80 ? 'var(--warning)' : 'var(--danger)';
                 samplesHtml += ` <span style="color:${color};font-size:0.85em">(${pct}%)</span>`;
             }
         }

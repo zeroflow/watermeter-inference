@@ -1,0 +1,191 @@
+/* Zählwerk: tokens + components. The guide is docs/design/zaehlwerk.md; styles of a single page are in pages.css.
+   The fonts are B612 and B612 Mono (SIL OFL), see fonts/README.md. Their file names carry the package version. */
+@font-face {
+  font-family: "B612";
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/b612-5.3.1-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "B612";
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/b612-5.3.1-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "B612 Mono";
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/b612-mono-5.3.1-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "B612 Mono";
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/b612-mono-5.3.1-latin-700-normal.woff2") format("woff2");
+}
+:root {
+  color-scheme: light;
+  --panel: #dde1df;
+  --plate: #f5f6f4;
+  --well: #c5cbc8;
+  --ink: #15191a;
+  --ink-2: #4a5355;
+  --line: #b4bcb9;
+  --line-strong: #69736f;
+  --roller: #15181a;
+  --roller-ink: #f4f4ee;
+  --roller-dim: #8d9490;
+  --pointer: #a81b27;
+  --on-pointer: #ffffff;
+  --cabinet: #1c5862;
+  --cabinet-hover: #13434b;
+  --on-cabinet: #ffffff;
+  --check: #8a4b00;
+  --on-check: #ffffff;
+  --check-tint: #f3dfb4;
+  --check-line: #8a4b00;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --radius-1: 2px;
+  --radius-2: 4px;
+  --recess: inset 0 2px 3px rgba(0,0,0,0.55);
+  --font-sans: "B612", "DejaVu Sans", Verdana, sans-serif;
+  --font-mono: "B612 Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --panel: #1a1e1f;
+  --plate: #252a2b;
+  --well: #0f1213;
+  --ink: #eceeea;
+  --ink-2: #a9b2af;
+  --line: #3b4344;
+  --line-strong: #7f8a88;
+  --roller: #070909;
+  --roller-ink: #f4f4ee;
+  --roller-dim: #8d9490;
+  --pointer: #ad1f2a;
+  --on-pointer: #ffffff;
+  --cabinet: #86c8d1;
+  --cabinet-hover: #a3d8df;
+  --on-cabinet: #0c2024;
+  --check: #f0b545;
+  --on-check: #1f1400;
+  --check-tint: #3d3218;
+  --check-line: #f0b545;
+}
+@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --panel: #1a1e1f;
+  --plate: #252a2b;
+  --well: #0f1213;
+  --ink: #eceeea;
+  --ink-2: #a9b2af;
+  --line: #3b4344;
+  --line-strong: #7f8a88;
+  --roller: #070909;
+  --roller-ink: #f4f4ee;
+  --roller-dim: #8d9490;
+  --pointer: #ad1f2a;
+  --on-pointer: #ffffff;
+  --cabinet: #86c8d1;
+  --cabinet-hover: #a3d8df;
+  --on-cabinet: #0c2024;
+  --check: #f0b545;
+  --on-check: #1f1400;
+  --check-tint: #3d3218;
+  --check-line: #f0b545;
+}
+}
+
+/* Zählwerk components. Needs the tokens. No framework, no build step. */
+.wm, .wm * { box-sizing: border-box; min-width: 0; }
+.wm { background: var(--panel); color: var(--ink); font: 400 15px/22px var(--font-sans); }
+.wm h1, .wm h2, .wm p, .wm dl, .wm dd { margin: 0; }
+.wm h1 { font-size: 24px; line-height: 30px; font-weight: 700; letter-spacing: -.01em; }
+.wm h2 { font-size: 17px; line-height: 24px; font-weight: 700; }
+.wm-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.wm-muted { color: var(--ink-2); font-size: 13px; line-height: 18px; }
+.wm :focus-visible { outline: 2px solid var(--cabinet); outline-offset: 2px; }
+.wm-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* Button */
+.wm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-2); background: var(--plate); color: var(--ink); font: 700 15px/20px var(--font-sans); cursor: pointer; }
+.wm-btn:hover { background: var(--well); }
+.wm-btn.primary { background: var(--cabinet); border-color: var(--cabinet); color: var(--on-cabinet); }
+.wm-btn.primary:hover { background: var(--cabinet-hover); border-color: var(--cabinet-hover); }
+.wm-btn:disabled { background: transparent; border-color: var(--line); color: var(--ink-2); cursor: not-allowed; }
+
+/* Register: one column per digit; its evidence sits directly below */
+.wm-reg { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)) 12px repeat(4, minmax(0,1fr)); column-gap: 6px; }
+.wm-reg > .col { display: grid; row-gap: 8px; align-content: start; text-align: center; }
+.wm-reg .drum { display: grid; place-items: center; aspect-ratio: 4 / 5; background: var(--roller); color: var(--roller-ink); border-radius: var(--radius-1); box-shadow: var(--recess); font: 700 clamp(26px, 8.4vw, 84px)/1 var(--font-sans); }
+.wm-reg .lead .drum { color: var(--roller-dim); }
+.wm-reg .dec .drum { background: var(--pointer); color: var(--on-pointer); }
+.wm-reg .unit .drum { position: relative; }
+.wm-reg .unit .drum::after { content: ""; position: absolute; right: -16px; bottom: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+.wm-reg img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-1); background: var(--well); }
+.wm-reg .digit img { filter: grayscale(1) brightness(2.6) contrast(1.15); }
+.wm-reg .raw { font: 400 clamp(13px, 2.2vw, 15px)/20px var(--font-mono); padding-block: 2px; }
+.wm-reg .place { color: var(--ink-2); font: 400 13px/18px var(--font-mono); }
+.wm-reg .place b, .wm-reg .place span { display: block; }
+.wm-reg .check .raw { background: var(--check); color: var(--on-check); font-weight: 700; border-radius: var(--radius-1); }
+
+/* Status: one line, one state */
+.wm-status { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; border-radius: var(--radius-2); background: var(--plate); border: 1px solid var(--line); }
+.wm-status > div { flex: 1; }
+.wm-status b { display: block; }
+.wm-status.check { background: var(--check-tint); border-color: var(--check-line); }
+.wm-status.fault { background: var(--ink); border-color: var(--ink); color: var(--plate); }
+.wm-status.fault .wm-muted { color: inherit; }
+
+/* Rail */
+.wm-rail { display: flex; flex-direction: column; gap: 4px; width: 88px; padding: 12px 8px; background: var(--plate); border-right: 1px solid var(--line); }
+.wm-rail a { display: grid; justify-items: center; gap: 4px; padding: 8px 4px; border-radius: var(--radius-2); color: var(--ink-2); text-decoration: none; font: 400 13px/18px var(--font-sans); }
+.wm-rail a:hover { color: var(--ink); background: var(--panel); }
+.wm-rail a[aria-current] { background: var(--ink); color: var(--plate); font-weight: 700; }
+.wm-rail .end { margin-top: auto; }
+
+/* Data bars */
+.wm-bars { display: grid; gap: 4px; }
+.wm-bars > div { display: grid; grid-template-columns: 48px minmax(0,1fr) 56px; gap: 12px; align-items: center; font: 400 14px/22px var(--font-mono); }
+.wm-bars > div > :last-child { text-align: right; }
+.wm-bars .track { height: 14px; background: var(--well); }
+.wm-bars .track i { display: block; height: 100%; background: var(--ink-2); }
+.wm-bars .low .track i { background: var(--check); }
+.wm-bars .low { font-weight: 700; }
+
+/* Field */
+.wm-field { display: grid; gap: 4px; }
+.wm-field label { font-weight: 700; font-size: 13px; line-height: 18px; }
+.wm-field input, .wm-field select { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-2); background: var(--plate); color: var(--ink); font: 400 16px/22px var(--font-mono); }
+.wm-field [aria-invalid=true] { border: 2px solid var(--ink); }
+.wm-error { margin: 4px 0 0; color: var(--ink); font: 700 13px/18px var(--font-sans); } /* added by number.js */
+
+/* Keypad for labelling */
+.wm-keys { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
+.wm-keys button { min-height: 56px; border: 1px solid var(--line-strong); border-radius: var(--radius-2); background: var(--plate); color: var(--ink); font: 700 22px/28px var(--font-sans); cursor: pointer; }
+.wm-keys button:hover { background: var(--well); }
+.wm-keys .wide { grid-column: span 2; font-size: 15px; }
+
+/* Page frame */
+.wm-app { display: flex; min-height: 100%; }
+.wm-main { flex: 1; padding: 24px 32px 32px; display: grid; gap: 24px; align-content: start; max-width: 1040px; }
+.wm-head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+.wm-head > :first-child { flex: 1 1 220px; }
+@media (max-width: 640px) {
+  .wm-app { flex-direction: column-reverse; }
+  .wm-rail { flex-direction: row; width: auto; padding: 4px; border-right: 0; border-top: 1px solid var(--line); overflow-x: auto; }
+  .wm-rail a { flex: 1 0 60px; }
+  .wm-rail .end { margin-top: 0; }
+  .wm-main { padding: 16px; }
+  .wm-reg { column-gap: 4px; grid-template-columns: repeat(3, minmax(0,1fr)) 8px repeat(4, minmax(0,1fr)); }
+  .wm-reg .unit .drum::after { right: -11px; width: 6px; height: 6px; }
+  .wm-reg .place span { display: none; }
+}

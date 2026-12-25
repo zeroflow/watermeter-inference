@@ -1,0 +1,16 @@
+{#- Lucide icons (ISC licence, static/vendor/lucide-LICENSE.txt), copied from npm `lucide-static@1.96.0`, `icons/<name>.svg`.
+    Use: import this file as `icons`, then {{ icons.icon('tag') }}. The icon is hidden from screen readers: a button
+    without visible text needs an aria-label. Only icons in use are listed.
+
+    SHA-256 of the published files, compared by a unit test:
+    check f67152c462edce2d844111dff32d290136c30c7e8b7ce5d3db3b5edea9105734
+    refresh-cw 0985f94eba2cfda5dc9eca3bb90563a55aa7bc22c79e0a65d69627a5eb955038
+    tag a22baa762b43d9356129152880010e3341ad76651e46bd938ff2faf142a0e028 -#}
+{%- set paths = {
+    'check': '<path d="M20 6 9 17l-5-5" />',
+    'refresh-cw': '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" />',
+    'tag': '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" /><circle cx="7.5" cy="7.5" r=".5" fill="currentColor" />',
+} -%}
+{%- macro icon(name) -%}
+<svg class="wm-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{{ paths[name] | safe }}</svg>
+{%- endmacro -%}

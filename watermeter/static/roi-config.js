@@ -1531,7 +1531,7 @@
             reloadBtn.textContent = 'Loading...';
             loadingIndicator.style.display = 'block';
             loadingIndicator.textContent = 'Fetching image from remote...';
-            loadingIndicator.style.color = 'white';
+            loadingIndicator.style.color = '';
 
             try {
                 const response = await fetch('/api/roi/fetch-image', { method: 'POST' });
@@ -1555,7 +1555,7 @@
         function loadImage() {
             loadingIndicator.style.display = 'block';
             loadingIndicator.textContent = 'Loading image...';
-            loadingIndicator.style.color = 'white';
+            loadingIndicator.style.color = '';
 
             // Keep the shown image until the new one is ready: an unloaded image has no size to draw with
             const newImage = new Image();

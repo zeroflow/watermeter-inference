@@ -4,13 +4,13 @@ Start after `harden-behind-auth` is finished. Order follows the style guide.
 
 ## 1. Foundation
 
-- [ ] 1.1 Move the style guide to `docs/design/zaehlwerk.md`, replace its real meter readings with neutral examples and record the deviations D4, D7, D8 and D13; verify no private data is in the file
-- [ ] 1.2 Add `zaehlwerk.css`, `pages.css` and the B612 files with licence and checksums (D1, D3); verify a test that every font file referenced in the CSS exists and is served without login
-- [ ] 1.3 Load styles, favicon and fonts through `_theme.html` and version all page scripts (D2); verify a test that no template links an unversioned local asset or a third-party style, font or icon
-- [ ] 1.4 Map the old variables in `style.css` to the new tokens, remove gradients; verify with screenshots of all pages in both themes that nothing is unreadable
-- [ ] 1.5 Add the icon macros and remove all emoji from templates and scripts; verify a test that scans both for emoji
-- [ ] 1.6 Add the shared time and number scripts (D11, D14); verify tests for point, comma, invalid input and a time from another zone
-- [ ] 1.7 Add a contrast test for all token pairs in use, in both themes; verify it passes at 4.5:1 and 3:1
+- [x] 1.1 Move the style guide to `docs/design/zaehlwerk.md`, replace its real meter readings with neutral examples and record the deviations D4, D7, D8 and D13; verify no private data is in the file
+- [x] 1.2 Add `zaehlwerk.css`, `pages.css` and the B612 files with licence and checksums (D1, D3); verify a test that every font file referenced in the CSS exists and is served without login
+- [x] 1.3 Load styles, favicon and fonts through `_theme.html` and version all page scripts (D2); verify a test that no template links an unversioned local asset or a third-party style, font or icon
+- [x] 1.4 Map the old variables in `style.css` to the new tokens, remove gradients; verify with screenshots of all pages in both themes that nothing is unreadable
+- [x] 1.5 Add the icon macros and remove all emoji from templates and scripts; verify a test that scans both for emoji
+- [x] 1.6 Add the shared time and number scripts (D11, D14); verify tests for point, comma, invalid input and a time from another zone
+- [x] 1.7 Add a contrast test for all token pairs in use, in both themes; verify it passes at 4.5:1 and 3:1
 
 ## 2. Home
 
