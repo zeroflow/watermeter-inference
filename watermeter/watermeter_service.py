@@ -22,6 +22,7 @@ from .config_utils import load_runtime_config
 from .confirmation import ConfirmationManager
 from .correction import CorrectionEngine
 from .data_collector import DataCollector
+from .findings import note, set_warnings
 from .health import HealthResult, HealthSnapshot, evaluate, limits_from_config
 from .image_pipeline import AlignmentResult, BrokenImage, ImagePipeline
 from .inference import get_inference_service
@@ -35,6 +36,7 @@ from .plausibility import PlausibilityChecker, PlausibilityResult
 from .position_utils import calculate_total as _calculate_total_impl
 from .position_utils import get_position_ids
 from .rate_tracker import RateTracker
+from .reading_view import ReadingView, build_view
 from .scheduling import SchedulingManager, trigger_settings
 from .url_guard import UrlRefused
 
@@ -664,6 +666,19 @@ class WatermeterService:
         state["is_live"] = state["is_live"] and not health.problem
         return health
 
+    def reading_view(self) -> ReadingView:
+        """What Home shows right now, with a fresh health result."""
+        health = self.refresh_health()
+        return build_view(
+            self.current_state,
+            self.previous_value,
+            self.config,
+            health,
+            mqtt_connected=bool(self.mqtt_client and self.mqtt_client.is_connected()),
+            published_value=self._state.published_high_water,
+            confirmation=self.get_confirmation_status(),
+        )
+
     def update_health(self) -> None:
         """Evaluate and publish the health. Never raises: it runs in the reading loop and on a timer."""
         try:
@@ -796,9 +811,8 @@ class WatermeterService:
             # If no inference models are loaded, exit early
             if not get_inference_service().models_loaded:
                 self.current_state["status"] = "no_models"
-                self.current_state["warnings"] = [
-                    "No inference models loaded. Train or import models via the Training page."
-                ]
+                message = "No inference models loaded. Train or import models via the Training page."
+                set_warnings(self.current_state, [note(message, "no_models")])
                 return self.current_state
 
             # If no digit ROIs are configured, skip processing (fresh install)
@@ -864,6 +878,7 @@ class WatermeterService:
                         self._metrics.record_reading(status="alignment_failed")
                         self.consecutive_alignment_failures += 1
                         self.current_state["status"] = "alignment_failed"
+                        set_warnings(self.current_state, [])
                         self._set_failure("alignment", alignment.error_reason)
                         self.current_state["last_alignment_error"] = alignment.error_reason
                         self.current_state["last_alignment_timestamp"] = datetime.now().isoformat()
@@ -903,7 +918,7 @@ class WatermeterService:
                     self.current_state["status"] = "inference_failed"
                     self._set_failure("recognition", str(inf_err))
                     self.current_state["last_inference_error"] = str(inf_err)
-                    self.current_state["warnings"] = [str(inf_err)]
+                    set_warnings(self.current_state, [str(inf_err)])
                     try:
                         self._metrics.record_reading(status="inference_failed")
                     except Exception:
@@ -993,7 +1008,13 @@ class WatermeterService:
                         # Add warning if enabled
                         if low_conf_config.get("warn_enabled", True):
                             all_warnings.append(
-                                f"Low confidence: {pred['id']} = {pred['class']} ({pred['confidence']*100:.1f}%)"
+                                note(
+                                    f"Low confidence: {pred['id']} = {pred['class']} ({pred['confidence']*100:.1f}%)",
+                                    "low_confidence",
+                                    position=pred["id"],
+                                    value=str(pred["class"]),
+                                    confidence=pred["confidence"],
+                                )
                             )
 
                 # 7. Update state
@@ -1041,7 +1062,7 @@ class WatermeterService:
                     self.current_state["total_value"] = accepted_value
                     self.current_state["last_update"] = self.last_update_time.isoformat()
                     self.current_state["status"] = "warning" if all_warnings else "ok"
-                    self.current_state["warnings"] = all_warnings
+                    set_warnings(self.current_state, all_warnings)
 
                     # Track last-published / clear last-rejected (BL-14)
                     self.current_state["last_published_value"] = accepted_value
@@ -1102,7 +1123,7 @@ class WatermeterService:
                 else:
                     self.consecutive_rejections += 1
                     self.current_state["status"] = "rejected"
-                    self.current_state["warnings"] = all_warnings
+                    set_warnings(self.current_state, all_warnings)
                     if total_value is not None:
                         # Unresolvable readings keep the last displayed total (dashboard
                         # would otherwise show "No data available" instead of the rejection).
@@ -1119,13 +1140,15 @@ class WatermeterService:
                     # Check for stuck state
                     if self.consecutive_rejections >= self.max_consecutive_rejections:
                         prev_shown = f"{self.previous_value:.4f}" if self.previous_value is not None else "none"
-                        stuck_msg = (
+                        stuck_msg = note(
                             f"STUCK: {self.consecutive_rejections} consecutive rejections. "
                             f"Previous value: {prev_shown}, Current: {shown}. "
-                            f"Consider using /reset if previous value is incorrect."
+                            f"Consider using /reset if previous value is incorrect.",
+                            "rejected_in_a_row",
+                            count=self.consecutive_rejections,
                         )
                         all_warnings.append(stuck_msg)
-                        self.current_state["warnings"] = all_warnings
+                        set_warnings(self.current_state, all_warnings)
                         logger.error(stuck_msg)
 
                     # Publish diagnostic state update so HA sees rejection
@@ -1152,14 +1175,14 @@ class WatermeterService:
                     logger.error(f"{message}. No readings until images.src is changed")
                 self._camera_refusal = refusal
                 self.current_state["status"] = "error"
-                self.current_state["warnings"] = [message]
+                set_warnings(self.current_state, [message])
                 self._set_failure("camera")
             except Exception as e:
                 logger.error(f"Error during processing: {e}", exc_info=True)
                 if not camera_answered:
                     self._camera_refusal = None  # allowed, but not reachable
                 self.current_state["status"] = "error"
-                self.current_state["warnings"] = [str(e)]
+                set_warnings(self.current_state, [str(e)])
                 if isinstance(e, BrokenImage):
                     self._set_failure("camera", str(e))
                 elif camera_answered:
@@ -1270,6 +1293,8 @@ class WatermeterService:
         self._reset_reanchor_candidates()
         self.leak_warning = False
         self.current_state["leak_warning"] = False
+        # Status and warnings stay as they are for the API; the findings belonged to the value that is gone
+        self.current_state["findings"] = [{"kind": "value_reset"}]
 
         # Clear last-published and last-rejected tracking (BL-14)
         self.current_state["last_published_value"] = None
@@ -1342,7 +1367,7 @@ class WatermeterService:
         self.current_state["total_value"] = value
         self.current_state["last_update"] = now.isoformat()
         self.current_state["status"] = "ok"
-        self.current_state["warnings"] = []
+        set_warnings(self.current_state, [], extra=[{"kind": "manual_value", "value": value}])
 
         # Update last-published / clear last-rejected (BL-14)
         self.current_state["last_published_value"] = value

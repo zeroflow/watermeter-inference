@@ -14,6 +14,8 @@ import threading
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from .findings import note, set_warnings
+
 logger = logging.getLogger(__name__)
 
 
@@ -226,9 +228,10 @@ class ConfirmationManager:
         self._pending_confirmation = None
         self._confirmation_timer = None
         state.current_state["status"] = "timeout"
-        state.current_state["warnings"] = [
-            "Confirmation timed out -- reading discarded"
-        ]
+        timed_out = note(
+            "Confirmation timed out -- reading discarded", "confirmation_timed_out", value=pending.get("value")
+        )
+        set_warnings(state.current_state, [timed_out])
 
         # Publish diagnostic state update so HA reflects the timeout
         if state.previous_value is not None and loop:
@@ -299,7 +302,7 @@ class ConfirmationManager:
                     loop,
                 )
             state.current_state["status"] = "ok"
-            state.current_state["warnings"] = pending["warnings"]
+            set_warnings(state.current_state, pending["warnings"])
 
         elif payload == "reject":
             self._logger.info("User rejected the reading")
@@ -319,7 +322,8 @@ class ConfirmationManager:
                 else:
                     self._state_store.clear()
             state.current_state["status"] = "rejected"
-            state.current_state["warnings"] = ["Reading rejected by user"]
+            declined = note("Reading rejected by user", "declined", value=pending.get("value"))
+            set_warnings(state.current_state, [declined])
 
             # Publish diagnostic state update so HA reflects the rejection
             if state.previous_value is not None and loop:
@@ -365,9 +369,13 @@ class ConfirmationManager:
             state.current_state["total_value"] = corrected_value
             state.current_state["last_update"] = state.last_update_time.isoformat()
             state.current_state["status"] = "ok"
-            state.current_state["warnings"] = [
-                f"User corrected: {pending['value']:.4f} -> {corrected_value:.4f}"
-            ]
+            by_user = note(
+                f"User corrected: {pending['value']:.4f} -> {corrected_value:.4f}",
+                "corrected_by_user",
+                value=corrected_value,
+                previous=pending["value"],
+            )
+            set_warnings(state.current_state, [by_user])
 
             # Publish the corrected value to HA
             if loop:
