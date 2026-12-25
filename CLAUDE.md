@@ -16,19 +16,19 @@ AI water meter reader. A FastAPI service fetches camera images (AI-on-the-edge E
 .venv/bin/python -m pytest                          # default: excludes `integration` marker (pytest.ini)
 .venv/bin/python -m pytest tests/unit/test_foo.py::test_bar
 .venv/bin/python -m pytest tests/unit tests/regression -q   # what to run after changes
-.venv/bin/python -m pytest tests/integration --base-url=http://localhost:8002
-#   without --base-url (or WATERMETER_TEST_URL) the integration fixture builds the image and starts its own container
+.venv/bin/python -m pytest tests/integration -m integration --base-url=http://localhost:8002
+#   without `-m integration` every test is deselected; without --base-url (or WATERMETER_TEST_URL) the integration fixture builds the image and starts its own container
 
 uvx ruff check watermeter/ tests/                   # CI runs this
-uvx black watermeter/ tests/                        # line length 120, py310
+uvx black watermeter/ tests/                        # line length 120, py311; only on files you change, never repo-wide
 ```
 
-CI (`.github/workflows/ci.yml`, mirrored in `.gitea/`) runs ruff plus `pytest tests/unit` on push/PR to `main`.
+CI (`.github/workflows/ci.yml`, mirrored in `.gitea/`) runs ruff plus `pytest tests/unit tests/regression` and `pytest tests/export` on push/PR to `main`.
 
 Running the app:
 - `./debug.sh --detach [--purge-models]`: builds the image and runs `watermeter-dashboard-debug` on **:8002**. It persists state in `config_debug/`, `data_debug/`, and `models_debug/`, and mounts `./digits` and `./arrows` as `/training/*`. Logs: `docker logs watermeter-dashboard-debug`.
-- `./debug_clean.sh`: an ephemeral first-boot test on **:8003**. An nginx sidecar serves `tests/fixtures/meter_snapshot.jpg` as the camera, and the container has no persistent volumes.
-- `./oneshot_test.sh`: tests the one-shot CLI (`python -m watermeter --one-shot --config <cfg>`, exit 0 = success) against the same stub.
+- `./debug_clean.sh`: an ephemeral first-boot test on **:8003**. An nginx sidecar serves `tests/fixtures/meter_snapshot.jpg` as the camera, and the container has no persistent volumes. It builds the image tag that `debug.sh` uses; `--image=<tag>` keeps that one untouched.
+- `./oneshot_test.sh`: tests the one-shot CLI (`python -m watermeter --one-shot --config <cfg>`, exit 0 = success) against the same stub. Also takes `--image=<tag>`.
 - Inside the container the app always listens on 8001 (`uvicorn watermeter.app:app`).
 
 ## Architecture
@@ -62,7 +62,9 @@ Running the app:
 
 **Config:**
 - All config reads and writes go through `config_utils.py`, which uses ruamel.yaml so comments survive. New config fields must be added to its validation schema.
-- The repo-root `config.yaml` is the shipped default. The Dockerfile copies it to `/config_default`, and `docker-entrypoint.sh` copies it to `/config` on first run.
+- The running service gets its config from `load_runtime_config()`, which resolves the `${VAR}` references of the MQTT login. Never save its result.
+- Routes save through `config_changes.py` (`change_config()`, `update_running_config()`), which saves and applies one change after the other.
+- The repo-root `config.yaml` is the shipped default. The Dockerfile copies it to `/config_default`, and `docker-init.sh` copies it to `/config` on first run.
 - The entrypoint also:
   - remaps the user to `PUID`/`PGID`;
   - installs `pretrained/` models when `/app/models` is empty;
@@ -80,7 +82,7 @@ Running the app:
 - `HF_TOKEN` is needed only to download pretrained weights.
 - `train_*.py`, `benchmark_*.py`, and the notebooks are legacy standalone scripts.
 
-**Frontend:** Jinja2 templates plus HTMX polling plus vanilla JS per page (`watermeter/static/`), with no framework. Theming uses CSS variables in `style.css` (light/dark); avoid inline styles.
+**Frontend:** Jinja2 templates plus HTMX polling plus vanilla JS per page (`watermeter/static/`), with no framework. Theming uses CSS variables in `zaehlwerk.css` (light/dark), page styles are in `pages.css`. No inline scripts or `<style>` blocks: the content security policy (`security_headers.py`) blocks inline scripts, and a test forbids the style blocks. Avoid inline styles.
 
 ## Conventions
 
