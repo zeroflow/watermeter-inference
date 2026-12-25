@@ -40,11 +40,13 @@ New module `watermeter/reading_view.py`: `build_view(state, accepted_value, conf
 - **Roller:** digits of `previous_value`, the accepted baseline. While a confirmation is pending this is already the new value; the status then says that it does not count yet. A value with more digits than the meter gets extra rollers, so it is never cut.
 - **Not always the value in Home Assistant:** the published value never goes down by itself (high-water mark). After the baseline moved down, Home Assistant keeps the higher value; the view reports that as a finding.
 - **Evidence:** crop and class from `current_state["predictions"]`. If a value was corrected, the raw value is `corrected_from`. After a manual value, a reset or a failed reading the images can be older than the value; a note says so.
-- **Status order:** health problem, then check, then reading in progress, then accepted. Order within "check": rejected or timed out, waiting for confirmation, confirmation not sent, no value or not read since the start, age unknown, MQTT disconnected, Home Assistant shows another value, possible leak, degraded pipeline, position findings, low confidence, other warnings.
+- **Status order:** health problem, then check, then reading in progress, then accepted. Order within "check": rejected or timed out, waiting for confirmation, no value or not read since the start, age unknown, MQTT disconnected, Home Assistant shows another value, possible leak, degraded pipeline, position findings, low confidence, other warnings.
+- **Confirmation not sent yet:** `get_confirmation_status()` has a new field `sent`. While it is false the status says that the request goes out with the next connection (D17), instead of asking for an answer.
 - **Reading in progress:** `processing` clears the warnings, but not the findings, because they still describe the value on show. A check therefore stays visible while the next reading runs, as the spec orders it; `view.reading` says that one runs. "No value yet" and "not read since the start" give way to "Reading now".
 - **After a restart** the stored value is shown as "check" until the first reading. The health result has a grace period then and does not flag it.
 - **MQTT disconnected** counts only if something depends on it: publishing is on, or readings are triggered over MQTT.
 - **Manual value and reset** leave the status and warnings of the reading before. The service marks them as findings, so the view neither calls a typed value "read" nor shows warnings of a value that is gone.
+- **Notes** need no action and are not findings: "A small step back was ignored" stands as the text under "Accepted". If something else needs a look, the note comes last in its list.
 - **Accepted** needs a known good status. Any status the view does not know is a check.
 - **No ages in the status texts,** because D7 announces every change. The view has the age as its own field, and `status.key` changes only when the state changes.
 
@@ -108,6 +110,14 @@ The rail has the pages plus Account. Theme (Auto, Light, Dark) and logout are on
 
 ### D16: Destructive actions
 Red is reserved for decimals, so delete buttons are neutral and always ask first, naming what is deleted. The label page is the exception: it has undo instead.
+
+### D17: A value that waits for a confirmation
+- **Broker offline:** the reading stays pending, and the request is kept and sent once after the next connect, after the subscription for the answers. The time limit runs from the reading, not from the reconnect, so an outage blocks new readings no longer than a missing answer does. Before, the value was accepted while the status said that it waited. An installation that asks for confirmation but never has a broker now discards uncertain readings instead of accepting them.
+- **Restart:** `state.json` keeps the last confirmed value until the waiting one is confirmed or corrected. After a restart the waiting value is gone, and the next reading is checked and asked again. Alternative: storing the waiting value too. Rejected, because the next reading replaces it anyway. The file keeps its shape, so older versions read it and older files stay valid.
+- **Answers that are not understood** no longer stop the time limit. Before, a typing error such as `correct:12,4` made the reading wait forever.
+
+### D18: Classes without images
+Moving or deleting the last image of a class leaves an empty folder, and `ImageFolder` refuses it, so digit training failed. Training leaves such classes out and names them in the log. That also covers folders emptied by hand or by an older version, which removing the folder in the bulk actions would not. Skipping is safe: the class order is stored in the metadata of the model and used for recognition. The benchmark used a fixed list of digits and now uses the list of the model too.
 
 ## Risks / Trade-offs
 

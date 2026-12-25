@@ -202,7 +202,6 @@ def _small_step_back(f: dict, c: _Context) -> Item:
         "A small step back was ignored",
         f"The camera read {c.number(f['value'])}, slightly less than {c.number(f['previous'])}. "
         "The higher value stays, because small steps back come from reading the dials.",
-        "Nothing to do.",
     )
 
 
@@ -340,6 +339,8 @@ _LOW_CONFIDENCE = ("low_confidence",)
 _PREVENTS = ("digit_unresolved", "digit_contradicts", "not_read", "below_previous", "jump_too_high", "flow_too_high")
 # The user decided about the value: this does not need a look
 _BY_HAND = ("manual_value", "corrected_by_user")
+# Worth knowing, but nothing to do: a note does not need a look either
+_NOTES = ("small_step_back",)
 
 
 def _sentence(finding: dict, context: _Context) -> Item:
@@ -409,21 +410,28 @@ def _pending(state: dict, confirmation: dict, published_value: float | None, con
         sent = f"Home Assistant still shows {context.amount(published_value)}."
     else:
         sent = "It was not sent to Home Assistant."
+    minutes = confirmation.get("timeout_minutes", 5)
+    if confirmation.get("sent", True):
+        action = f"Confirm, correct or decline it in Home Assistant within {minutes} min. After that it is discarded."
+    else:
+        action = (
+            "The request goes to Home Assistant as soon as MQTT is connected. "
+            f"Without an answer within {minutes} min of the reading the value is discarded."
+        )
     return Item(
         "Waiting for your confirmation",
         f"{context.value} {context.unit} does not count yet. Reason: {reason}. {sent}",
-        f"Confirm, correct or decline it in Home Assistant within {confirmation.get('timeout_minutes', 5)} min. "
-        "After that it is discarded.",
+        action,
     )
 
 
-def _connection(state: dict, config: dict) -> Item | None:
+def _connection(state: dict, config: dict, confirmation: dict | None) -> Item | None:
     """The missing MQTT connection, if anything depends on it."""
     sends = bool(state.get("ha_publish_enabled"))
     triggers = (config.get("trigger") or {}).get("mode", "mqtt") in ("mqtt", "both")
     if not sends and not triggers:
         return None
-    parts = ["The value shown here is not affected."]
+    parts = [] if confirmation else ["The value shown here is not affected."]
     if sends:
         parts.append("Home Assistant gets no new values until the connection is back.")
     if triggers:
@@ -472,15 +480,6 @@ def _checks(
             items.append(Item("No value yet", "The meter was not read so far.", "Select Read now to read it."))
     elif confirmation:
         items.append(_pending(state, confirmation, published_value, context))
-    elif status == "pending_confirmation":
-        items.append(
-            Item(
-                "The value was not sent",
-                "It needed a confirmation, but MQTT was not connected. It counts here. "
-                "Home Assistant gets the next reading.",
-                "Compare it with the meter, then select Read now.",
-            )
-        )
     elif status == "idle" and not reading:
         items.append(
             Item(
@@ -523,8 +522,10 @@ def _checks(
             )
         )
     items += _of_kind(findings, _POSITIONS + _LOW_CONFIDENCE, context)
-    placed = (*_FIRST, *_LEAK, *_POSITIONS, *_LOW_CONFIDENCE, *_BY_HAND, "value_reset")
+    placed = (*_FIRST, *_LEAK, *_POSITIONS, *_LOW_CONFIDENCE, *_BY_HAND, *_NOTES, "value_reset")
     items += [_sentence(f, context) for f in findings if f.get("kind") not in placed]
+    if items:  # alone they stand under "Accepted"
+        items += _of_kind(findings, _NOTES, context)
     return items
 
 
@@ -583,7 +584,8 @@ def _status(
     if by_hand:
         title, text = by_hand[0].title, by_hand[0].text
     else:
-        title, text = "Accepted", "Nothing to do."
+        notes = [f"{i.title}. {i.text}" for i in _of_kind(findings, _NOTES, context)]
+        title, text = "Accepted", " ".join(notes) or "Nothing to do."
     if not state.get("ha_publish_enabled"):
         text += " Sending to Home Assistant is switched off."
     return Status(ACCEPTED, _key(ACCEPTED, title), title, text, "", None, None)
@@ -693,7 +695,7 @@ def build_view(
     context = _Context(labels, len(dial_ids), unit, value_text)
 
     findings = _findings(state, health)
-    mqtt = None if mqtt_connected else _connection(state, config)
+    mqtt = None if mqtt_connected else _connection(state, config, confirmation)
     checks = _checks(state, accepted_value, findings, health, mqtt, published_value, confirmation, context)
     status = _status(state, accepted_value, findings, checks, health, confirmation, context)
 
