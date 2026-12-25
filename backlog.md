@@ -75,7 +75,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `inference.py:108-115`, deferred in `docs/tasks/2026_02_14_BL08_ArrowRegression.md:1246-1249`
   - **Effort**: M
 
-- **BL-33** `idea` — **Regression confidence heuristic is semantically incorrect**: `abs(sigmoid_val - 0.5) * 2.0` conflates output magnitude with uncertainty; position 5.0 always reports low confidence regardless of actual model certainty. Affects every regression prediction.
+- **BL-33** `done` — **Regression confidence heuristic is semantically incorrect**: `abs(sigmoid_val - 0.5) * 2.0` conflates output magnitude with uncertainty; position 5.0 always reports low confidence regardless of actual model certainty. Affects every regression prediction. Done 2026-12-25: the confidence is how little the result moves between slightly shifted copies of the image (`dial_confidence.py`), without retraining.
   - Better approaches: MC Dropout, learned calibration, or ensemble variance
   - **Persona**: Alex (ML Engineer), Yuki (Edge Engineer) — flagged as Must-Fix
   - **Ref**: `inference.py:100-104`, noted in `docs/tasks/2026_02_14_BL08_ArrowRegression.md:1240`

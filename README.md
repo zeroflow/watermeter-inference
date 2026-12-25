@@ -110,7 +110,9 @@ Home marks a position as uncertain, and its image is saved for labeling, if its 
 
 The four extra runs per dial make a reading slower, by 0.1 to 0.8 seconds for four dials with the three models tested on 4 CPU cores. Larger models take longer. The benchmark on the Training page measures the error of a regression model and reports no confidence.
 
-**Upgrading.** Regression models need no new training. Earlier versions showed the position of the needle instead of a confidence: 0 % at 5.0 and 100 % at 0. Fewer dials are marked now, and fewer but more useful images are saved for labeling. If you lowered the threshold because of the old values, set it back.
+With `confirmation.enabled: true`, a question is sent from `confirmation.min_low_confidence_positions` (default 2) uncertain positions on, digits and dials together. One alone asks nothing by default. Uncertain positions no longer count for `confirmation.min_warnings`; every other warning still does.
+
+**Upgrading.** Regression models need no new training. Earlier versions showed the position of the needle instead of a confidence: 0 % at 5.0 and 100 % at 0. Fewer dials are marked now, and fewer but more useful images are saved for labeling. If you lowered the threshold because of the old values, set it back. To be asked about every single uncertain position as before, set `confirmation.min_low_confidence_positions` to 1.
 
 ## Reading Health and Home Assistant Alerts
 
