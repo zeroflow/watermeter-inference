@@ -178,6 +178,7 @@ async function loadConfig() {
             loadedVersion = data.version;
             hideMessage(); // a conflict is solved now
             showRefreshInterval(data.refresh);
+            showUnusable(data.unusable);
             hasUnsavedChanges = false;
             updateStatus();
         } else {
@@ -222,9 +223,11 @@ async function saveConfig() {
             trackChanges(); // typing goes on during the request
             showMessage(data.message, 'success');
             showRefreshInterval(data.refresh);
+            showUnusable(data.unusable);
             loadHaPublishState();
         } else {
-            showMessage('Not saved. ' + data.message, 'error', data.conflict); // a conflict stays until Reload
+            // Until Reload or the next save, because there is something to do first
+            showMessage('Not saved. ' + data.message, 'error', data.conflict || data.unusable);
             setStatus('Not saved', true);
         }
     } catch (error) {
@@ -319,6 +322,17 @@ function showRefreshInterval(refresh) {
     select.value = refresh.seconds;
     select.dataset.saved = refresh.seconds;
     document.getElementById('refresh-unusable').hidden = refresh.usable;
+}
+
+// Settings in the file that the service cannot use. The editor does not save any, but the file can be edited elsewhere
+function showUnusable(messages) {
+    const items = (messages || []).map((message) => {
+        const item = document.createElement('li');
+        item.textContent = message;
+        return item;
+    });
+    document.getElementById('unusable-settings-list').replaceChildren(...items);
+    document.getElementById('unusable-settings').hidden = !items.length;
 }
 
 async function setRefreshInterval() {

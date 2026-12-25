@@ -93,6 +93,13 @@ Key configuration sections:
 
 The full schema is available at `/api/config/schema.json`.
 
+**Missing, empty and unusable settings:**
+
+- A missing or empty setting or section has its default. Exceptions: an empty switch is off, and an empty `trigger_topic`, `reset_topic` or `response_topic` means no topic.
+- The config editor refuses a value that the service cannot use, such as text instead of a number, and names the setting and what is expected. A number in quotes and a log level in small letters are fine. Unknown settings and values outside the limits of the schema are accepted as long as they work.
+- If the file already has an unusable value, the service starts with the default. The Config page and the log name the setting, never its value. An unusable region or alignment has no default: no reading starts and Home shows a problem until it is corrected.
+- If `config.yaml` is empty or not valid YAML, the container stops. See [Troubleshooting](DOCKER.md#troubleshooting).
+
 ## Reading Health and Home Assistant Alerts
 
 The app decides once a minute, and after every reading, whether the displayed value can be trusted. While it cannot, the status line on Home shows the reason, and Home Assistant gets the same result.

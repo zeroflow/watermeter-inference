@@ -582,7 +582,7 @@ async def delete_markers():
 
         def _update(config):
             nonlocal marker_count  # for the images to delete
-            marker_count = len(config.get("detection", {}).get("markers", []))
+            marker_count = len(config.get("detection", {}).get("markers") or [])
             if "detection" in config and "markers" in config["detection"]:
                 del config["detection"]["markers"]
 

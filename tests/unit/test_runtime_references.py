@@ -84,6 +84,7 @@ class TestLoadRuntimeConfig:
                     node[key] = "${HF_TOKEN}${MQTT_USER}"
 
         poison(config)
+        config["logging"]["level"] = "INFO"  # no other text would be used
         (tmp_path / "config.yaml").write_text(yaml.safe_dump(config))
         assert config_utils.load_runtime_config(tmp_path / "config.yaml") == config
 

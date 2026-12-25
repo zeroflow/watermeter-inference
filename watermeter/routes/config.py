@@ -34,6 +34,14 @@ def _check_version(version: str | None) -> None:
         raise ConfigChanged
 
 
+def _unusable(config) -> list[str]:
+    """What the page says about settings that the service cannot use."""
+    try:
+        return [entry.message for entry in config_utils.unusable_settings(config)]
+    except config_utils.SecretError:
+        return []  # the service cannot read the file at all, but the owner can still correct it here
+
+
 def _camera(config) -> str:
     return str((config.get("images") or {}).get("src") or "")
 
@@ -55,7 +63,8 @@ async def get_config():
         content = config_utils.redact_text(config)
 
         refresh = config_utils.refresh_setting(config)
-        return JSONResponse({"success": True, "content": content, "version": version, "refresh": refresh})
+        answer = {"success": True, "content": content, "version": version, "refresh": refresh}
+        return JSONResponse({**answer, "unusable": _unusable(config)})
 
     except Exception as e:
         reason = config_utils.describe_error(e)
@@ -90,7 +99,9 @@ async def save_config(submission: ConfigSaveSubmission):
         def _build(stored):
             # Parse again each time (ruamel.yaml preserves comments), and put stored secrets back where the
             # placeholder was left unchanged
-            return config_utils.prepare_save(config_utils.load_config_string(submission.content), stored)
+            config = config_utils.prepare_save(config_utils.load_config_string(submission.content), stored)
+            config_utils.refuse_unusable_settings(config)
+            return config
 
         # The camera check looks up a name, so it cannot wait for the save
         camera = _camera(_build(stored))
@@ -120,10 +131,13 @@ async def save_config(submission: ConfigSaveSubmission):
             message += " (MQTT reconnected)"
 
         refresh = config_utils.refresh_setting(service.config)
-        return JSONResponse({"success": True, "message": message, "version": version, "refresh": refresh})
+        answer = {"success": True, "message": message, "version": version, "refresh": refresh}
+        return JSONResponse({**answer, "unusable": []})  # otherwise it would not have been saved
 
     except config_utils.SecretError as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=400)
+    except config_utils.UnusableSettings as e:
+        return JSONResponse({"success": False, "unusable": True, "message": str(e)}, status_code=400)
     except ConfigChanged:
         message = (
             "The configuration was changed somewhere else, so your text was not saved. It is still in the editor: "

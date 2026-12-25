@@ -8,6 +8,7 @@ Route handlers are organized in watermeter/routes/.
 import asyncio
 import logging
 import os
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from . import auth
 from .auth_middleware import AuthMiddleware
 from .body_limit import BodyLimitMiddleware
+from .config_utils import ConfigUnreadable
 from .image_hash import purge_duplicates
 from .security_headers import SecurityHeadersMiddleware
 from .watermeter_service import get_service
@@ -75,13 +77,28 @@ async def _auth_startup() -> None:
         logger.error(f"Auth startup checks failed: {e}; readings and MQTT continue")
 
 
+def _unreadable_text(error: ConfigUnreadable) -> str:
+    return f"ERROR: {error}. Correct the file on the host, then restart the container."
+
+
+def _start_service():
+    """The service, or the end of the process with one message if config.yaml cannot be read."""
+    try:
+        return get_service()
+    except ConfigUnreadable as e:
+        # Not an exception: the web server would log a traceback after it, and the message is the last thing to read.
+        # Nothing that needs a clean end runs yet.
+        print(_unreadable_text(e), file=sys.stderr, flush=True)
+        os._exit(1)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle manager for FastAPI app."""
     # Startup
     logger.info("Starting Water Meter Dashboard...")
     await _auth_startup()
-    service = get_service()
+    service = _start_service()
 
     # Initialize inference service (tolerates missing models)
     from .inference import get_inference_service
@@ -247,7 +264,10 @@ def main():
     from .config_utils import load_runtime_config
 
     # Load config for port
-    _config = load_runtime_config("config.yaml")
+    try:
+        _config = load_runtime_config("config.yaml")
+    except ConfigUnreadable as e:
+        sys.exit(_unreadable_text(e))
 
     host = _config["dashboard"]["host"]
     port = _config["dashboard"]["port"]
