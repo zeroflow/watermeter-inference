@@ -1,0 +1,169 @@
+# Design
+
+## Context
+
+See proposal.md for motivation. The rules of today come from `docs/plans/2026-10-04-reading-plausibility-cascade-design.md`. The dial cascade in it stays as it is; this change replaces the digit rules (part B2), the high-water mark (A3) and what happens to a step up.
+
+Two things were found while planning:
+
+- **R4 on real data is R3.** The log shows a value 4 m³ too low for hours. The digit was not misread. The wheel stood between two digits (NAN), and the carry rule filled in the digit of the stuck baseline. R4 itself holds only on invented data. No confident wrong digit was seen in the log.
+- **The six readings of a re-anchor are not the weak point.** The weak point is what counts as a digit, and that a gap is not considered.
+
+### What Home Assistant does with a falling value
+
+The developer docs say a fall of a `total_increasing` sensor adds nothing. The recorder does something else. Its loop was run on invented series; the numbers are the change of the statistics sum:
+
+| Published values | `total_increasing` (today) | `total` |
+|---|---|---|
+| 500, 500.1, 500 (error corrected) | +0.1, then −0.1: right | right |
+| 0.5, 0.6, 0.5 (same, new meter) | +0.1, then **+0.5** | right |
+| 13, 18, 13 (error of 5 corrected) | +5, then **+13** | right |
+| 999.9, 0.01 (rollover) | +0.01: right | **−999.89**; right with a new `last_reset` |
+| 512, 0.3 (new meter) | +0.3: right | **−511.7**; right with a new `last_reset` |
+
+- `total_increasing`: a fall below 90 % is a new cycle and the whole new value is added. A smaller fall adds its negative difference and logs a warning that asks for a bug report.
+- `total`: every difference is added. A changed `last_reset` starts a new cycle at 0.
+- **`last_reset` sent for the first time on an existing sensor adds the whole meter value.** It must therefore be absent until the first real cycle.
+- The energy dashboard uses the same sum, and accepts both classes. Its cost sensor compares `last_reset` for `total`. The MQTT integration ignores an empty `last_reset`, and allows the template only with `total`.
+- A `utility_meter` ignores negative steps unless "net consumption" is on. It keeps a corrected error for its period.
+
+## Goals / Non-Goals
+
+**Goals:** few rules that can be told in one sentence each; every refusal has a reason and ends by itself where the image allows it; today's operation at rest and in use does not get worse.
+
+**Non-Goals:** guessing better after a gap; making rare readings (hourly or less) work better.
+
+## Decisions
+
+### D1: Publish the accepted value, as `total` with `last_reset`
+The clamp in `publish_to_mqtt` and `allow_decrease` go. `water_usage` becomes `total`, with `last_reset_value_template: "{{ value_json.last_reset or '' }}"`. `water_usage_raw` is `total` already and gets the same template.
+
+A new cycle is detected at the moment of publishing, from the last published value:
+
+- it falls by more than half of the meter's range (10 to the number of digits), or
+- the owner has reset the value and the new one is below 90 % of the last published.
+
+Then `last_reset` becomes the current time with its offset. It is stored and sent with every message from then on, never before the first cycle. Any other fall is a correction. The first rule also works for meters with dials only, whose range is 1, and repairs an install that is stuck at its maximum since a rollover.
+
+| Alternative | Why not |
+|---|---|
+| Keep the high-water mark and flag the difference | Simple and never negative, but the value stays wrong for days or, after a rollover, for good |
+| `total_increasing` and allow a fall down to 90 % | No change in Home Assistant for most, but wrong for new meters and large errors, and logs warnings |
+| `total` without `last_reset` | A rollover or a new meter subtracts the whole meter value |
+| Hold back every value until it is certain | The value would always lag |
+
+As the published value equals the accepted one, no flag for a difference is needed. The finding "Home Assistant shows another value" is removed. The question that waits for a confirmation keeps its own text.
+
+### D2: A doubtful step waits for two more readings
+In `PlausibilityChecker.evaluate`, for steps within `max_rate_per_reading`. A step is doubtful if
+
+- its flow is above `max_rate_per_hour`, or
+- it is within `reverse_tolerance` of a multiple of 0.1 m³, and the meter has at least two dials.
+
+It is accepted when three readings in a row agree: none falls by more than the tolerance, and none rises by more than `max_rate_per_reading`. Any other reading ends the wait. The existing check of the average flow stays. The new finding is `step_waits`.
+
+- **Alternatives:** the flow limit alone misses the error at a 5-minute interval (0.1 m³ is 1.2 m³/h); two readings instead of three let one of 20 errors of the archive through; holding every step delays normal use.
+- **Not covered:** an error of 0.1 m³ while water flows. It is corrected by the re-anchor, today never.
+
+### D3: What counts as a read digit
+The digits classifier returns, besides class and confidence, the digit it has read or none. It takes the most likely class except NAN. This digit counts if its share of all digits, without NAN, is at least 0.8 and its own probability at least 0.1. Class, confidence, saved crops and warnings stay as they are.
+
+| Alternative | Why not |
+|---|---|
+| Confidence of the class ≥ 0.8 | In the log the right digit reached it in 5 % of the readings of two days. In the replay the value then stays refused for almost three days after the gap instead of minutes |
+| Require confidence only for a re-anchor | A second rule for the same question |
+| Use the two most likely digits of a NAN wheel | A confident NAN leaves only noise for the rest |
+
+A prediction without this field (a corrected one, or a test) counts with a confidence of at least 0.8, or below that if `inference.confidence_threshold` is lower. Meters without dials keep today's digit rule, but an unclear digit does not count for a re-anchor.
+
+### D4: One function decides the whole number
+`resolve_digits` is replaced. It takes the read digits (none is a wildcard), the dial fraction `f`, the previous value and the time since then. A whole number `k` *fits* if the digits show `k`, or `k+1` with `f ≥ 0.8`, or `k−1` with `f < 0.2` (`ROLL_WINDOW`, unchanged). Digits are compared modulo the range, so 999 to 000 is an ordinary step.
+
+`possible_use = max(max_rate_per_reading, max_rate_per_hour / 10 × hours)`: with the defaults 0.15 m³ per reading and 3.6 m³ per day. Another whole m³ is thus possible after about six hours.
+
+1. If nothing has moved (within `reverse_tolerance`) and the digits fit, the value is the same.
+2. Collect every `k` that fits and lies between the previous value and `possible_use` above it.
+3. **One:** take it.
+4. **Several:** if all digits are read and `f` lies between 0.1 and 0.9, take the number they show. Otherwise refuse, reason `digit_ambiguous`.
+5. **None:** take the number just below the previous value if it fits and the step back is at most `max_rate_per_reading`. Otherwise take the next one above it if it fits. The plausibility check judges both.
+6. **Still none:** the digits as shown, if all are read and `f` lies between 0.1 and 0.9. Otherwise refuse, reason `digit_contradicts`.
+
+An accepted value at or above the range is reduced by it. A meter with dials only takes the first candidate, because it cannot show more.
+
+The time is unknown without a stored time, or if that lies in the future (wrong clock). It then counts as one day.
+
+- **R7:** a wheel that rests between two digits after a gap stays refused and reported. The image does not say which of several values is right. What changes: it recovers when the wheel is clear, and unresolved frames no longer clear the run of agreeing readings.
+- **Alternative: accept the lowest candidate and flag it.** The value would follow the use, but could be wrong by 1 m³ or more and jump later, and it needs a new state "accepted, but uncertain" everywhere. Rejected; the owner can enter the value at any time.
+- **Alternative: `max_rate_per_hour` without the tenth.** An hourly reading would then be refused at every turn of the wheel.
+- **Alternative: learn whether the wheel turns early or late.** Best result, but new stored state that can itself be wrong.
+
+### D5: First value
+Without a previous value, `calculate_total` works as today, so the one-shot mode and the correction engine do not change. The service refuses the result if the meter has digits and dials and a digit is unclear or `f` is below 0.1 or at least 0.9. Finding: `first_value_unclear`, with the hint to enter the value on the Config page. About one install in five meets this.
+
+Alternative: accept and correct later. That gives a wrong step of 1 m³ in the statistics right at the start.
+
+### D6: Confidence of regression dial models
+`Regressor` runs the image and four copies shifted by 3 % of its size (left, right, up, down). Confidence is 1 minus the largest circular distance to the first result, at least 0, from unrounded values. The result itself stays the one of the original image.
+
+Measured on 700 dial images of the archive, against the calibrated reading:
+
+| | today | shifted copies |
+|---|---|---|
+| Dials below the threshold of 0.8 | 68 % | 12 % |
+| Readings with such a dial | 100 % | 42 % |
+| Readings with two or more | 99.8 % | 7 % |
+| Errors above 0.5 units that are flagged | position only | 26 of 27 |
+
+- **Cost:** four more runs per dial, 16 per reading, in the reading thread.
+- **Alternatives:** agreement with the finer dial (finds errors clearly worse, and the last dial has none); a constant 1 (no signal at all); training on uncertainty (needs retraining).
+- **Confirmation:** `min_warnings` no longer counts `low_confidence` findings. `min_low_confidence_positions` exists for them, and is never reached today because one warning is enough.
+
+### D7: State file
+`published_value` keeps its name and becomes the last value sent. `last_reset` is new and optional. A reset clears value, time and history but keeps these two, because Home Assistant still has them. That the owner has reset is known from `previous_value` being null while `published_value` is set. A confirmed, corrected or manual value goes through the same publish function.
+
+### D8: Browser test in CI
+The existing `scripts/dashboard_health_check.py` runs in `docker.yml` after the smoke test, against the image that was just built. It took 34 s locally. The runner has Chrome and Docker; Playwright is installed with `uv` or `pip` in a pinned version and downloads no browser. A failure stops the image from being pushed. The script gets the case that `/health` answers while the refresh of Home fails.
+
+Alternatives: a simulated page in Node costs no time and runs in the unit tests, but does not see that the old status is hidden, which is done in CSS. A browser job of its own would build the image again.
+
+## Measured effect
+
+Archive of 875 frames, 15 hours, 0.06 m³ of use, one frame per minute:
+
+| Dials | Refused or waiting | Longest wait | Frames with a wrong published value (over 0.015 m³) |
+|---|---|---|---|
+| calibrated | 5 → 1 | 5 → 1 readings | 868 → 0 |
+| model | 112 → 55, plus 20 waiting steps counted in it | 5 → 5 readings | 870 → 0 |
+| opencv | 0 → 0 | 0 → 0 | 0 → 0 |
+
+Every fifth frame, model mode: 37 → 22 refused, 174 → 10 of 175 wrong.
+
+Debug log, 18 days with a gap of 38 days before it, as far as it can be replayed (dials of unresolved readings were not logged): the value was about 4 m³ too low for 7 hours, 1.6 of them without a problem reported. With the new rules the right value is accepted after the first agreeing readings. This assumes that a wheel read as NAN with less than 0.8 still shows its digit, as it did on all saved crops of those days.
+
+Invented household (0.45 m³ a day, misreads in 1.4 % of the readings, four kinds of wheel):
+
+| | Refused | Off by more than 0.5 m³ without a problem reported |
+|---|---|---|
+| every minute, normal | 3.0–3.8 % → 0.4 % | 0–40 % → 0 % |
+| every 5 minutes, normal | 3.3–3.4 % → 0.6 % | 0–11 % → 0.01 % |
+| every 5 minutes, with gaps of 2 h to 10 days | 3.4–3.7 % → 0.9–1.9 % | 0.5–14 % → 0.07–0.22 % |
+| every hour, normal | 11.2–11.4 % → 11.9–12.0 % | 2.0–2.4 % → 1.8–2.0 % |
+
+After a gap the longest refusal was 21 hours at 5 minutes, at most 18 hours before. The remaining wrong cases are gaps with fast flow and wheels that turn earlier than 0.9.
+
+## Risks / Trade-offs
+
+- [A correction shows as a negative bar in the energy dashboard] → Intended; the sum is right. README explains it.
+- [A `utility_meter` keeps a corrected error] → Rare because of D2. README names the option "net consumption".
+- [Automations expect a value that never falls] → Upgrade note.
+- [After a gap the value can be refused for a day or longer if little water is used] → The problem sensor is on, the reason names the digit, and entering the value ends it.
+- [A wheel that turns before 0.9 or after 0.1 gives an error of 1 m³ after a gap] → Accepted. It is corrected once the wheel is clear, and now also in Home Assistant.
+- [A new meter without a reset subtracts the old meter value] → README and the text next to Reset say when to use it.
+- [The share of 0.8 was measured with one model] → Task 2.1 repeats it with the pretrained model on the test images; the constants stand in one place.
+- [Regression models take longer per reading] → Task 4.1 measures it.
+
+## Migration Plan
+
+The update needs no action. The first accepted reading publishes the accepted value; an install with a held value sees one correction. Home Assistant updates the state class through discovery and keeps ids and history.
+
+After a rollback, the old version reads the state file, ignores `last_reset` and announces `total_increasing` again. If it writes the file, `last_reset` is lost; in the next update it stays absent until the next cycle, which was checked to be harmless.

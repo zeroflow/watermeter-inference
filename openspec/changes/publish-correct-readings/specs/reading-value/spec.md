@@ -1,0 +1,142 @@
+# Spec Delta
+
+## Purpose
+
+Defines how a meter value is formed from digits and dials, when it is accepted, how a wrong baseline is corrected and what Home Assistant gets, so that a value is right or visibly refused.
+
+## ADDED Requirements
+
+### Requirement: Home Assistant gets the accepted value
+The published water usage SHALL be the last accepted value. It SHALL follow a correction downwards. A refused reading and a value that waits for a confirmation SHALL NOT change it.
+
+#### Scenario: Correction downwards
+- **WHEN** 12.4400 was accepted by mistake and the baseline is then corrected to 12.3400
+- **THEN** Home Assistant gets 12.3400
+
+#### Scenario: Reverse flow
+- **WHEN** the meter runs back from 12.3500 to 12.3000 and stays there
+- **THEN** Home Assistant gets 12.3000 as soon as the lower value is accepted
+
+#### Scenario: Update of an install with a held value
+- **WHEN** the version before held 12.4400 in Home Assistant while 12.3400 was accepted
+- **THEN** the first accepted reading after the update publishes the accepted value
+
+### Requirement: Long-term statistics stay right
+A correction SHALL count in the long-term statistics of Home Assistant as its difference. A rollover of the meter SHALL be recognised as consumption and announced as a new meter cycle. After a reset, a first value below 90 % of the last published one SHALL be announced as a new meter cycle, and a higher one SHALL NOT.
+
+#### Scenario: Rollover
+- **WHEN** a meter with three digits goes from 999.9000 to 0.0100
+- **THEN** the reading is accepted, 0.0100 is published with a new cycle, and the statistics grow by no more than the water used
+
+#### Scenario: Rollover, then restart
+- **WHEN** the service restarts after a rollover
+- **THEN** no further cycle is announced
+
+#### Scenario: Correction
+- **WHEN** the published value falls from 18.5000 to 13.5000 without a reset
+- **THEN** no new cycle is announced and the statistics fall by 5
+
+#### Scenario: New meter
+- **WHEN** the owner resets the value and the new meter shows 0.3000 after 512.0000
+- **THEN** a new cycle is announced
+
+#### Scenario: Reset without a new meter
+- **WHEN** the owner resets the value and the next reading is close to the one before
+- **THEN** no new cycle is announced
+
+### Requirement: Doubtful steps need three readings
+A step up SHALL be doubtful if its flow since the last accepted reading is above the hourly limit, or if it is a multiple of 0.1 m³ while all finer dials stand still. A doubtful step SHALL be accepted only when three readings in a row agree. Until then the accepted value stays, and the status names the waiting value.
+
+#### Scenario: First dial misread once
+- **WHEN** no water flows and the first dial is read one tenth too far in one frame
+- **THEN** the accepted and the published value do not change
+
+#### Scenario: Real fast flow
+- **WHEN** three readings in a row show a flow above the limit and fit each other
+- **THEN** the third one is accepted with a warning
+
+#### Scenario: Normal use
+- **WHEN** the value rises by 0.0200 within five minutes
+- **THEN** it is accepted at once
+
+### Requirement: Only clear digits count
+A digit SHALL count as read only if the model clearly prefers it to every other digit; the possibility "between two digits" does not make it unclear. An unclear digit SHALL be treated like a wheel between two digits. It SHALL NOT move the baseline.
+
+#### Scenario: Digit misread with low confidence for hours
+- **WHEN** the meter stands at 13.5000 and the last digit is read as 8 with other digits almost as likely, for eight hours
+- **THEN** 13.5000 stays the accepted value
+
+#### Scenario: Digit blurred by a turning wheel
+- **WHEN** the model gives 3 a probability of 0.41, "between two digits" 0.58 and all other digits together 0.01
+- **THEN** the digit counts as 3
+
+### Requirement: The whole number comes from the dials in normal operation
+While the time since the last accepted reading is too short for another whole m³, the integer SHALL follow from the previous value and the dials. A wheel that turns early or late, or cannot be read, SHALL NOT change it. This SHALL hold in both directions across a whole m³.
+
+#### Scenario: Standstill at a whole number
+- **WHEN** 13.0000 was accepted, the last wheel stands between 2 and 3, and the dials then read 0.9999
+- **THEN** the value is 12.9999 or stays 13.0000, never 13.9999
+
+#### Scenario: Wheel turns early
+- **WHEN** 12.9000 was accepted five minutes ago, the digits show 013 and the dials 0.9500
+- **THEN** the value is 12.9500
+
+### Requirement: No guess after a long gap
+When more than one whole number is possible for the time since the last accepted reading, the shown digits SHALL decide if they are clear and the last wheel cannot be turning. Otherwise the reading SHALL be refused, with a reason that names the digit. The service SHALL recover without user action once the digits are clear.
+
+#### Scenario: About one m³ during a downtime
+- **WHEN** 12.9000 was accepted five days ago, and the meter now shows 013 with the dials at 0.9500
+- **THEN** neither 12.9500 nor 13.9500 is published, and the reason says that both are possible
+
+#### Scenario: Wheel between two digits after a downtime
+- **WHEN** 12.3000 was accepted three weeks ago and the last wheel of a meter at 17.9500 stands between two digits
+- **THEN** the readings are refused, and the health result becomes a problem after the usual number of rejections
+
+#### Scenario: Recovery
+- **WHEN** the same meter has moved on to 18.2000 and the digits are clear
+- **THEN** 18.2000 is accepted after the usual number of agreeing readings
+
+#### Scenario: Gap without use
+- **WHEN** the dials stand exactly where they stood before the gap
+- **THEN** the reading is accepted
+
+### Requirement: The first value is certain
+Without a previous value, a reading SHALL be accepted only if all digits are clear and the last wheel cannot be turning. The refusal SHALL say that the meter value can be entered by hand. Meters without dials and meters without digits are exempt from the check of the wheel.
+
+#### Scenario: Install while the wheel turns
+- **WHEN** the first reading shows 013 with the dials at 0.9500
+- **THEN** nothing is published and the message asks for the meter value
+
+#### Scenario: Install at rest
+- **WHEN** the first reading shows clear digits with the dials at 0.3400
+- **THEN** it is accepted at once
+
+#### Scenario: One-shot mode
+- **WHEN** the one-shot mode reads the same images as before the update
+- **THEN** its output and exit code are unchanged
+
+### Requirement: A wrong baseline is corrected
+The accepted value SHALL move to a lower value, or to a higher one beyond the limit per reading, only after the configured number of agreeing readings. A move up SHALL also fit the hourly limit over the time since the last accepted reading, and SHALL take the lowest value of the run. A reading that could not be resolved SHALL neither support nor end the run. The setting 0 SHALL switch these moves off.
+
+#### Scenario: Higher after a downtime
+- **WHEN** six readings from 14.5000 to 14.5050 follow 12.3000 after two days
+- **THEN** 14.5000 is accepted
+
+#### Scenario: Unreadable frame in between
+- **WHEN** a frame that cannot be resolved lies between agreeing readings
+- **THEN** the agreeing readings before it still count
+
+### Requirement: Dial confidence says how sure the reading is
+The confidence of a dial SHALL NOT depend on where the needle points. This SHALL also hold for regression models trained with earlier versions, without retraining. For the confirmation flow, a single position with low confidence SHALL NOT be enough for a question; the configured number of positions decides.
+
+#### Scenario: Stable reading in the middle of the dial
+- **WHEN** a regression model reads 5.0 and gives nearly the same result for slightly shifted copies of the image
+- **THEN** the confidence is high
+
+#### Scenario: Unstable reading
+- **WHEN** the result changes by half a unit between slightly shifted copies
+- **THEN** the confidence is below the default threshold
+
+#### Scenario: Across zero
+- **WHEN** the copies give 9.9 and 0.0
+- **THEN** they count as 0.1 apart
