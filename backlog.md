@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-101
+Next ID: BL-105
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -318,3 +318,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 - **BL-98** `idea` — **Rate history after a declined reading**: a declined first value stays in the rate history once, and declining after the baseline was moved loses the earlier history. Only installations with `confirmation.enabled` are affected (found by reading the code).
 - **BL-99** `idea` — **Benchmark of discrete arrow models with a missing class**: it stops with "Unsupported num_classes" (found by reading the code).
 - **BL-100** `idea` — **Crops sent to labelling**: `/api/submit-training` stores every call as a new file, so the same image can be sent twice after a reload of Home, and two calls for one position in the same second overwrite each other (found by reading the code). Refuse identical images and never overwrite.
+- **BL-101** `idea` — **Cancelled training stored as failed**: a training cancelled during its last seed is recorded as failed, and its `_failed_` entry stays in the model list. The Training page corrects the wording only until a reload.
+- **BL-102** `idea` — **Benchmarks after a matrix**: only the last job of a matrix is benchmarked automatically, and "Benchmark all" returns a count of 0 or one too few. Benchmark every job and return the right count.
+- **BL-103** `idea` — **Imported images other than .jpg are ignored**: the ZIP upload accepts `.png`, `.bmp` and `.jpeg`, but the statistics and the Explore page read only `.jpg`. Convert them on import or refuse them with a message, and check whether training uses them.
+- **BL-104** `idea` — **Import models from Hugging Face**: the app has only instructions for copying model files. Offer a download in the UI.
