@@ -116,11 +116,13 @@ file and `./debug.sh --detach` set it as well.
 - `/setup` — First-boot page where the admin password is chosen (only answers while no password is set)
 - `/login` — Login page
 - `/account` — Choose the theme, change the admin password (logs out every other session), log out
-- `/` — Dashboard (live meter reading)
+- `/` — Home (the reading, its camera images and its status)
 - `/training` — Model training, benchmarking, and model management
-- `/label` — Interactive labeling of training data
-- `/roi-config` — Visual ROI editor
-- `/config-editor` — Configuration editor
+- `/training/explore` — Browse labelled images, find wrong labels and near-duplicates
+- `/label` — Label images by keypad or keyboard, with undo
+- `/roi-config` — Camera, regions and MQTT, step by step
+- `/calibration` — Calibrate the dials (in the navigation only with `arrows_mode: calibrated`)
+- `/config-editor` — Settings, `config.yaml`, and correcting the reading
 
 All pages except `/setup`, `/login` and `/health` need a login. The interactive API pages
 are disabled.
@@ -168,6 +170,7 @@ Persistent data is stored in separate volume mounts:
 - `digits/ground_truth/` - Labeled digit training data
 - `arrows/input/` - Auto-saved low-confidence arrow captures
 - `arrows/ground_truth/` - Labeled arrow training data
+- `digits/undo/`, `arrows/undo/` - Images of the last labelling step, so that it can be undone
 
 **`hf_cache` named volume:**
 - Hugging Face model weight cache (`/app/.cache/huggingface` inside container)

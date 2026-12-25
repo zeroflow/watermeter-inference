@@ -7,7 +7,7 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 > [!IMPORTANT]
 > **Upgrading: the image now needs a CPU with AVX2.** It runs OpenVINO 2026, which no longer supports older CPUs. On a CPU without AVX2 the container stops at every start, and its log says why; configuration, data and models are not changed. These CPUs are not supported any more, and there is no separate image for them. In a virtual machine the CPU type may hide AVX2, see [Requirements](#requirements). On all other machines there is nothing to do: configuration, data and your own models keep working.
 
-![Dashboard Screenshot](docs/screenshot.png)
+![Home page: the reading as meter rollers, below each roller its camera image, and one status line](docs/screenshot.png)
 
 > [!WARNING]
 > **AI-assisted hobby project — not production software.**
@@ -24,7 +24,7 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 
 - **AI-Powered Reading**: Digit classification and analog arrow regression using OpenVINO inference; supports CPU and Intel GPU
 - **Calibrated Arrow Reading** (`inference.arrows_mode: calibrated`, switchable on the ROI page): geometric needle reading around the calibrated pivot (parallax-corrected), interpolated between the detected scale ticks. The **Calib** tab collects frames (duration or frame target), calibrates automatically, shows a per-dial overlay preview and lets you correct the centre of a needle
-- **Live Dashboard**: Real-time meter readings via HTMX polling, confidence color-coding, and per-position image previews
+- **Live Dashboard**: The accepted reading as meter rollers with the camera image and raw value below each digit and dial. One status line says whether the value counts, what is unusual and what to do. Light and dark theme, usable on a phone
 - **Model Training**: Built-in web UI backed by PyTorch and timm; 16 architectures across 3 tiers; training queue with auto-benchmark after each job
 - **Smart Validation**: Multi-stage correction engine — spatial consistency checks, cross-arrow validation, temporal plausibility limits
 - **MQTT Integration**: Publishes readings and status to Home Assistant via paho-mqtt v2; supports MQTT Discovery (20 entities auto-configured)
@@ -36,7 +36,7 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 - **One-Shot CLI Mode**: Single-image inference without running the full service (`python -m watermeter --one-shot`)
 - **Synthetic Data Generation**: Augment training datasets with rendered digit and arrow images composited onto photo backgrounds
 - **Config Wizard**: Guided first-run setup via `/roi-config?setup=1`
-- **Pretrained Model Management**: Download and manage pretrained base models for training
+- **Model Management**: Default models are included. Compare, activate, archive and delete models on the Training page
 
 ## Requirements
 
@@ -80,6 +80,7 @@ Key configuration sections:
 - **ROI** (`detection`): digit and arrow regions, alignment markers, rotation — configure via `/roi-config`
 - **MQTT** (`mqtt`, `homeassistant`): broker host, port, credentials, HA discovery prefix
 - **Plausibility** (`plausibility`): reverse-reading guard, rate limits, consistency checks, leak detection thresholds
+- **Home** (`dashboard.auto_refresh_interval`): seconds between two refreshes of Home, 2 to 60, default 5. Also a setting on the Config page
 - **Health** (`health`): when the reading is reported as a problem, see [Reading Health](#reading-health-and-home-assistant-alerts)
 - **Security** (`security`): sites that may embed the web UI in a frame, see [Embedding in Home Assistant](#embedding-in-home-assistant)
 - **Training** (`inference`): confidence threshold, inference device, model paths, arrow backend (`arrows_mode`: `model`, `opencv` or `calibrated`)
@@ -88,7 +89,7 @@ The full schema is available at `/api/config/schema.json`.
 
 ## Reading Health and Home Assistant Alerts
 
-The app decides once a minute, and after every reading, whether the displayed value can be trusted. The dashboard shows a banner with the reason while it cannot, and Home Assistant gets the same result.
+The app decides once a minute, and after every reading, whether the displayed value can be trusted. While it cannot, the status line on Home shows the reason, and Home Assistant gets the same result.
 
 | Entity | Meaning |
 |--------|---------|
@@ -290,6 +291,7 @@ GET  /api/calibration/status              Calibration tab: collection, job and p
 POST /api/calibration/collect/start       Start collecting calibration frames {type: hours|frames, value}
 POST /api/calibration/run                 Calibrate from the collected frames
 POST /api/config/arrows-mode              Switch the arrow reading mode {mode}
+POST /api/config/refresh-interval         Set how often Home refreshes {seconds}, 2 to 60
 POST /api/set-value                       Manually override the meter value (applied after a running reading)
 POST /api/reset                           Forget the previous value (applied after a running reading)
 POST /api/training/start                  Enqueue a training job
@@ -458,8 +460,8 @@ tests/
 | `./config` | `/config` | Configuration files (`config.yaml` — auto-created on first run) |
 | `./data` | `/data` | Persistent state (`state.json`, readings history, `auth.json` with the admin password hash and session secret) |
 | `./models` | `/app/models` | Trained model binaries and metadata |
-| `./training/digits` | `/training/digits` | Digit training data (`input/`, `ground_truth/`) |
-| `./training/arrows` | `/training/arrows` | Arrow training data (`input/`, `ground_truth/`) |
+| `./training/digits` | `/training/digits` | Digit training data (`input/`, `ground_truth/`, `undo/` for the last labelling step) |
+| `./training/arrows` | `/training/arrows` | Arrow training data (`input/`, `ground_truth/`, `undo/`) |
 | `hf_cache` (named) | `/app/.cache/huggingface` | Hugging Face pretrained weight cache |
 
 ## Optional: Intel GPU Acceleration
@@ -485,7 +487,7 @@ If you do not have an existing MQTT broker, uncomment the `mosquitto` service bl
 | `debug.sh` | Build the image and launch the debug container on port 8002 (`--detach`, `--purge-models`); passes `WATERMETER_ADMIN_PASSWORD` through |
 | `debug_clean.sh` | Ephemeral first-boot test container on port 8003 with an nginx stub image source; no volumes, cleaned up on exit; prints a throwaway admin password (`--setup` shows the real setup page instead) |
 | `scripts/auth_browser_check.py` | Drives Chrome through login, logout, session loss and password change on throwaway containers (usage in the file header) |
-| `scripts/dashboard_health_check.py` | Drives Chrome through connection loss, updates and the health banner on a throwaway container (usage in the file header) |
+| `scripts/dashboard_health_check.py` | Drives Chrome through connection loss, updates and the fault state of Home on a throwaway container (usage in the file header) |
 | `scripts/health_check.py` | Replays camera, broker and service outages against a throwaway broker and Home Assistant |
 | `setup.sh` | Create `.venv` and install `requirements.txt` + `requirements-dev.txt` via `uv` |
 | `scripts/fetch_upstream_data.sh` | Download upstream training data from jomjol/AI-on-the-edge-device (see `DATA_PROVENANCE.md`) |

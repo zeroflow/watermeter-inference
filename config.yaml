@@ -80,7 +80,7 @@ homeassistant:
     manufacturer: "with Claude Code"
     model: "OpenVINO Inference"
 
-# Health: when the reading is reported as a problem (dashboard banner, Home Assistant "Problem" sensor)
+# Health: when the reading is reported as a problem (status on Home, Home Assistant "Problem" sensor)
 # health:
 #   max_reading_age_minutes: 30     # default: 3 reading intervals, at least 30; 720 with trigger.mode "mqtt"
 #   max_consecutive_rejections: 10
