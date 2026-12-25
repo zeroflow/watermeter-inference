@@ -166,15 +166,19 @@ class _NoCalibration:
 
 
 class _Recorder:
-    """A compiled model that remembers its last raw output."""
+    """A compiled model that remembers its first raw output since ``first`` was cleared.
+
+    The runs after the first one are the shifted copies for the confidence.
+    """
 
     def __init__(self, compiled):
         self._compiled = compiled
-        self.last = None
+        self.first = None
 
     def __call__(self, inputs):
         result = self._compiled(inputs)
-        self.last = float(np.asarray(result[self._compiled.output(0)]).ravel()[0])
+        if self.first is None:
+            self.first = float(np.asarray(result[self._compiled.output(0)]).ravel()[0])
         return result
 
     def output(self, index):
@@ -217,8 +221,9 @@ def load_backends(config: dict) -> dict[str, float]:
         predict = backend.predict_from_bytes
 
         def recording_predict(image_bytes):
+            recorder.first = None
             result = predict(image_bytes)
-            positions[hashlib.sha256(image_bytes).hexdigest()] = 10.0 / (1.0 + math.exp(-recorder.last))
+            positions[hashlib.sha256(image_bytes).hexdigest()] = 10.0 / (1.0 + math.exp(-recorder.first))
             return result
 
         backend.predict_from_bytes = recording_predict

@@ -5,7 +5,7 @@ import logging
 import shutil
 from pathlib import Path
 
-from .inference import get_inference_service, with_own_infer_request
+from .inference import Regressor, get_inference_service, with_own_infer_request
 from .training_core import circular_error
 
 logger = logging.getLogger(__name__)
@@ -67,13 +67,15 @@ def scan_mislabeled(model_type: str, training_path: Path) -> dict:
             total_scanned += 1
 
             try:
-                prediction = classifier.predict(str(img_path))
+                if isinstance(classifier, Regressor):  # its confidence is slow, and only suspects need it
+                    prediction = {"class": classifier.predict_class(str(img_path))}
+                else:
+                    prediction = classifier.predict(str(img_path))
             except Exception as e:
                 logger.warning(f"Mislabel scan: failed to predict {img_path}: {e}")
                 continue
 
             predicted_label = prediction["class"]
-            confidence = prediction["confidence"]
 
             # Determine if prediction matches folder label
             if is_regression:
@@ -89,6 +91,12 @@ def scan_mislabeled(model_type: str, training_path: Path) -> dict:
                 is_match = predicted_label == folder_label
 
             if not is_match:
+                if "confidence" not in prediction:
+                    try:
+                        prediction = classifier.predict(str(img_path))
+                    except Exception as e:
+                        logger.warning(f"Mislabel scan: failed to predict {img_path}: {e}")
+                        continue
                 thumbnail_b64 = _make_thumbnail_base64(img_path)
                 suspects.append(
                     {
@@ -96,7 +104,7 @@ def scan_mislabeled(model_type: str, training_path: Path) -> dict:
                         "filename": img_path.name,
                         "current_label": folder_label,
                         "predicted_label": predicted_label,
-                        "confidence": round(confidence, 4),
+                        "confidence": round(prediction["confidence"], 4),
                         "image_base64": thumbnail_b64,
                     }
                 )
