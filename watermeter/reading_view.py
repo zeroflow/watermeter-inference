@@ -252,6 +252,16 @@ def _jump_too_high(f: dict, c: _Context) -> Item:
     )
 
 
+def _start_model_doubt(f: dict, c: _Context) -> Item:
+    change = f["change"]
+    text = f"It is {c.amount(abs(change))} {'below' if change < 0 else 'above'} the last value"
+    if abs(change) < f["most"]:
+        text += ", but the readings before it were much too low, so a digit is probably misread."
+    else:
+        text += ". A start model reads the digits and may have misread one, so readings cannot move the value that far."
+    return Item("The reading is not certain", text)
+
+
 # The rule for a value that nothing can be compared with, and the way around it
 _FIRST_RULE = "The first value counts when all digits are clear and three readings in a row agree."
 _BY_HAND_RULE = (
@@ -391,6 +401,7 @@ SENTENCES: dict[str, Callable[[dict, _Context], Item]] = {
     "baseline_moved": _baseline_moved,
     "below_previous": _below_previous,
     "jump_too_high": _jump_too_high,
+    "start_model_doubt": _start_model_doubt,
     "step_waits": _step_waits,
     "first_value_unclear": _first_value_unclear,
     "first_value_by_hand": _first_value_by_hand,
@@ -420,7 +431,7 @@ _PREVENTS = (
     "first_value_unclear",
     "not_read",
 )
-_PREVENTS += ("below_previous", "jump_too_high", "flow_too_high")
+_PREVENTS += ("start_model_doubt", "below_previous", "jump_too_high", "flow_too_high")
 _NO_FIRST_VALUE = ("first_value_by_hand", "step_waits", "first_value_unclear", "digit_unresolved", "not_read")
 # The user decided about the value: this does not need a look
 _BY_HAND = ("manual_value", "corrected_by_user")

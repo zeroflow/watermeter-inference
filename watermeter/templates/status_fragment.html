@@ -73,6 +73,6 @@ col{{ ' dec' if column.decimal }}{{ ' lead' if column.leading }}{{ ' unit' if co
 {% if view.start_models %}
 <aside class="start-models" aria-label="Start models">
     <p><b>Start model active.</b> {{ view.start_models }}</p>
-    <p>Next: <a href="/config-editor">enter the value of the meter</a>, <a href="/label">label images</a>, then <a href="/training">train and activate your own model</a>.</p>
+    <p>Next: {% if not view.value_text %}<a href="/config-editor">enter the value of the meter</a>, {% endif %}<a href="/label">label images</a>, then <a href="/training">train and activate your own model</a>.</p>
 </aside>
 {% endif %}

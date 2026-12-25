@@ -28,11 +28,15 @@ Each finding SHALL say what is unusual, whether the shown value counts and what 
 ## ADDED Requirements
 
 ### Requirement: Active start models are named
-While positions are read by a start model that comes with the app, Home SHALL show a note that names what it reads, says that it often misreads and is only meant for collecting images, and links to the way out: enter the value, label, train and activate. The note SHALL NOT be a status or a finding: it SHALL change neither the one status, nor the health result, nor anything sent to Home Assistant. A dial model that is not in use because the dials are read another way SHALL NOT be named.
+While positions are read by a start model that comes with the app, Home SHALL show a note that names what it reads, says that it is only meant for collecting images, and links to the next steps. The note SHALL NOT be a status or a finding: it SHALL change neither the one status, nor the health result, nor anything sent to Home Assistant. A dial model that is not in use because the dials are read another way SHALL NOT be named.
 
 #### Scenario: Accepted reading with a start model
 - **WHEN** a reading is accepted while a start model is active
 - **THEN** the status is "accepted", and the note stands beside it
+
+#### Scenario: Next steps
+- **WHEN** the note is shown
+- **THEN** it names labelling, training and activating, and entering the value only if there is none
 
 #### Scenario: Own models
 - **WHEN** both models in use were trained by the owner

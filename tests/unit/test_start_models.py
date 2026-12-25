@@ -252,7 +252,7 @@ def real_pages(test_client, monkeypatch):
 
 @pytest.mark.usefixtures("real_pages")
 def test_home_shows_the_note_beside_the_status(test_client, mock_service):
-    mock_service.reading_view.return_value = view(make_state(), start_models=("digits",))
+    mock_service.reading_view.return_value = view(make_state(), value=None, start_models=("digits",))
     page = test_client.get("/api/status/html").text
     assert page.count('class="wm-status') == 1 and "start-models" in page
     for target in ("/config-editor", "/label", "/training"):

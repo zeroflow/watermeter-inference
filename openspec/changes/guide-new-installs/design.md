@@ -38,7 +38,7 @@ What counts is the model path in the running config. The dial model counts only 
 - Meters without digits are exempt: the digit model reads nothing there.
 - Training images are saved as before, because that happens after the verdict.
 - Every text that explains when a first value counts (rejection, reset, lost value, before the first reading) gets the other rule. `HealthSnapshot` learns it for the hint of `value_lost`; the view gets it as an argument.
-- After the value was entered, or with a stored one, nothing differs from an own model.
+- After the value was entered, or with a stored one, D7 applies.
 
 ### D3: The note is not a status
 
@@ -74,9 +74,32 @@ The view gets the types that are read by a start model, and returns them as a se
 - **`digit_ambiguous`:** stays, with "To end this now, enter the value". With a value from just now only one number is in reach, so it is true. Checked with a test.
 - **Rejections with a value** (too low, too high, too fast): after "If X is right, set it" follows the advice for a misread digit. The hint of `rejected_repeatedly` gets it too.
 
+### D7: A start model does not move the value by the size of a digit
+
+A value that was entered would otherwise be replaced by six agreeing misreadings. `start_model_guard.py` decides before all other checks, also if the rate limit or the check for falling values is switched off:
+
+1. **Distance.** A step of 0.5 m³ or more in either direction is refused. A digit is wrong by at least 1 m³, a dial by a few tenths; 0.5 lies in the middle. Three agreeing doubtful steps of 0.15 add up to 0.45, so normal use never reaches it.
+2. **Readings that come back.** The distance alone is not enough: a digit that is one too low gives 32.33 at 33.33, and after 0.5 m³ of use the reading is less than 0.5 m³ below the value. So readings that go on from a refused low one stay refused, also when they pass the value. A step of 0.5 m³ or more ends this, which is what happens after a single mistake.
+3. **Falling at all.** After a downtime or a restart nobody has seen how the run began. So a run below the value only moves it if at its first reading less than (1 m³ - distance) can have flowed since the last value, by `max_rate_per_hour`. With the shipped limits that is 36 minutes for 0.1 m³. Later the value stays until the use passes it. An unknown age counts as a day.
+
+| Other way to a jump | Why it is closed |
+|---|---|
+| `find_whole_number` after a long gap offers the next numbers | Its result passes the guard like every reading |
+| Misread rollover | The step is counted across zero; only a real one is below 0.5 m³ |
+| Waiting steps that add up | The guard looks at the distance to the last value, not to the reading before |
+| High limits, or limits switched off | The guard does not depend on them |
+| Restart, unknown age | 1 needs no memory, 3 covers what 2 has forgotten |
+| Confirmation in Home Assistant | A person decides |
+
+A meter without dials counts in whole units, and its last digit can be one too high or have moved. There, one unit up is allowed and everything else refused.
+
+Refused readings get the finding `start_model_doubt`. It names the distance and why; the advice of D6 follows, and the usual limits report the problem.
+
 ## Risks / Trade-offs
 
-- **[Start model after the first value]** The normal rules apply, and they trust a mistake that repeats. Six agreeing readings that are too low move the value down, and too high ones move it up once the time since the last value allows it. → Known and wanted by the task; the note on Home stays as long as the start model is active. Reported as left over.
+- **[Use of 0.5 m³ or more without an accepted reading]** On a start model the value has to be entered by hand after such a downtime. → Wanted: the reading looks like a misread digit. The other readings go on.
+- **[A digit one too low while the app is off or after a restart]** If at least 1 m³ has flowed since the last value, the reading fits the last value exactly and counts, 1 m³ too low. No check can see that; with an own model it is the same. → The note on Home stays, and the README says to compare.
+- **[Value a little too high]** After the time in D7 it is only corrected by the use. → At most a few tenths of a cubic metre.
 - **[Install on a start model without a stored value]** Now needs the value once, with `persistence.enabled: false` after every start, and shows a problem until then. → Wanted: the alternative is a value that is wrong about half of the time. Upgrade note.
 - **[Rebuilt weights]** Somebody who converts a start model again gets another hash and no note. → Rare, and the same as today.
 - **[Model being replaced while the recognition hangs]** The config already names the new model. → No reading works then, and the process restarts.

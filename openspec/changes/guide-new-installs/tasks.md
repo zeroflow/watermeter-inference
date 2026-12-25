@@ -27,3 +27,9 @@ Write each test first and see it fail. All values are invented. Containers use n
 - [x] 4.1 Unit, regression and export tests with the package versions of CI, ruff, black on changed files, `openspec validate`
 - [x] 4.2 `scripts/dashboard_health_check.py`, `scripts/health_check.py` and `oneshot_test.sh` with the own image
 - [x] 4.3 Browser at 360 and 1280 px, light and dark, with a broker that needs a login: the walk of U1 to U3 from the first start on, an existing install on a start model with a stored value, and an own model
+
+## 5. Start models do not move the value (review of U1, D7)
+
+- [x] 5.1 `start_model_guard.py`, wired in `plausibility.py`; verify with sequences on a fake clock: two days of the same misreading (one low, one high, tens, hundreds; three intervals; limits shipped, loose and off), use meanwhile, passing the value, restart, unknown age, downtime, rollover, meter without dials, single mistake, normal use, small correction, own model unchanged
+- [x] 5.2 Finding on Home, and the note asks for the value only if there is none; verify with view and page tests and in the browser
+- [x] 5.3 README with upgrade note; both package sets, ruff, health scripts and one-shot mode again

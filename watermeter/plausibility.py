@@ -13,6 +13,7 @@ from .findings import note
 from .position_utils import get_position_ids
 from .rate_tracker import RateTracker
 from .reanchor import AgreeingSteps, ReanchorTracker
+from .start_model_guard import MOST, StartModelGuard
 from .whole_number import UNKNOWN_GAP_HOURS, wheel_at_rest
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,8 @@ class PlausibilityChecker:
         self._higher = AgreeingSteps()
         # Doubtful steps up, as the distance to the previous value
         self._steps = AgreeingSteps()
+        self._guard = StartModelGuard()
+        self._may_fall = True  # whether the run below the last value may move it, decided at its first reading
 
     def check_consistency(self, predictions: Dict[str, Dict]) -> List[str]:
         """Check consistency between adjacent positions.
@@ -125,6 +128,7 @@ class PlausibilityChecker:
         """Forget all readings that were collected to move the baseline or to accept a step."""
         self._end_runs()
         self.end_wait()
+        self._guard.reset()
 
     def end_wait(self) -> None:
         """A reading that could not be resolved ends the wait of a step, but no run that moves the baseline."""
@@ -165,7 +169,8 @@ class PlausibilityChecker:
         ``rolled_over``: the meter passed its highest value and started at zero again since ``previous_value``.
         ``image``: id of the image. A further reading of the same one takes the place of the one before in all runs, so
         it does not count as agreement. Without an id every reading counts.
-        ``start_model``: a start model reads the digits (start_models.py), so no reading can give the first value.
+        ``start_model``: a start model reads the digits (start_models.py), so no reading can give the first value,
+        and none moves a value by what a misread digit can cause (start_model_guard.py).
         """
         warnings: List[str] = []
         config = self.config["plausibility"]
@@ -181,8 +186,21 @@ class PlausibilityChecker:
         start = previous_value - 10 ** len(digit_ids) if rolled_over else previous_value
         counts = not unread or bool(arrow_ids)
 
+        guarded = start_model and bool(digit_ids)
+        fall_allowed = True
+        if guarded:
+            step = new_value - start
+            if self._guard.refuses(step, bool(arrow_ids)):
+                self._end_runs()
+                self.end_wait()
+                msg = f"Not certain with a start model: {previous_value:.4f} → {new_value:.4f}"
+                logger.error(msg)
+                finding = note(msg, "start_model_doubt", value=new_value, previous=previous_value, change=step, most=MOST)
+                return PlausibilityResult(False, [finding])
+            fall_allowed = self._guard.may_fall(step, hours, config["max_rate_per_hour"])
+
         # Reverse detection with jitter band and re-anchoring
-        if config["enable_reverse_detection"] and new_value < start:
+        if new_value < start and (config["enable_reverse_detection"] or not fall_allowed):
             self.end_wait()
             if new_value >= previous_value - tolerance:
                 msg = f"Minor reverse (jitter): {previous_value:.4f} → {new_value:.4f}, holding previous value"
@@ -192,7 +210,10 @@ class PlausibilityChecker:
                 return PlausibilityResult(True, warnings, baseline=previous_value)
 
             tracker = self._get_reanchor_tracker(config, tolerance)
-            if tracker is not None and counts and tracker.add(new_value, image):
+            agreed = tracker is not None and counts and tracker.add(new_value, image)
+            if tracker is not None and len(tracker.values) <= 1:
+                self._may_fall = fall_allowed
+            if agreed and self._may_fall:
                 msg = (
                     f"Re-anchoring baseline {previous_value:.4f} → {new_value:.4f} "
                     f"after {tracker.required} consistent readings"

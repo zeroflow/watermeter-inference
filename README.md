@@ -82,7 +82,9 @@ Home, the last page of the setup and the model list on the Training page say whe
 - **The way out.** Enter the value of the meter, label images of it, train a model and activate it. A start model is often sure of a wrong digit, and only uncertain images are saved by themselves. So select images on Home to send them to labelling, or switch on `inference.data_collection`. The note then disappears.
 - **How a start model is recognised.** By the content of its `.bin` file. So copies from older versions and renamed ones are found, and a model you trained is never taken for one.
 - **The dial model** is only named while `inference.arrows_mode` is `model`. The other modes do not use it.
-- **After the value was entered,** the normal rules apply, also with a start model. If it misreads a digit the same way again and again, the app can move to the wrong value after some time. So compare the value with the meter until your own model is active.
+- **After the value was entered,** readings count as usual, but they cannot move the value by 0.5 m³ or more, however often they agree: that looks like a misread digit. The value stays, and the problem sensor turns on after the usual limits. If the water was really used, for example while the app was off, enter the value once.
+- **What stays uncertain.** If at least 1 m³ flowed while the app was off, a digit that is one too low can fit the last value exactly. So compare the value with the meter until your own model is active.
+- **A meter without dials** counts in whole units. There, one unit up counts as use, although it can be a misread digit.
 
 ## Configuration
 
@@ -222,7 +224,7 @@ Until then nothing is sent to Home Assistant, and Home names what is missing. **
 
 **Lost value.** If the stored value cannot be read, for example because the file was cut off in a power failure, the problem sensor is on at once with the reason `value_lost`. Home Assistant still shows the value from before. Enter the value of the meter on the Config page, or wait until readings count as described above. Both end the problem, and so does a reset; a restart does not. The damaged file is kept as `state.json.damaged` in the data directory until then. The next value continues the statistics and does not count as a new meter.
 
-**Upgrading with a start model.** A stored value stays, and readings go on as before. Only if there is no stored value do you have to enter it now, until your own digit model is active: after a reset or a lost value, and after every start if `persistence.enabled` is `false`. Until then the problem sensor turns on after the usual limits.
+**Upgrading with a start model.** A stored value stays, and readings go on as before. Only if there is no stored value do you have to enter it now, until your own digit model is active: after a reset or a lost value, and after every start if `persistence.enabled` is `false`. Until then the problem sensor turns on after the usual limits. The same applies if 0.5 m³ or more was used since the last accepted reading, for example during a longer downtime: enter the value once, and the readings go on.
 
 ### Doubtful Steps
 
@@ -235,7 +237,7 @@ It counts when three readings in a row agree: none falls, and none rises by more
 
 - **No alarm.** A waiting reading is no rejection and does not turn on the problem sensor. If the readings never agree, the problem `reading_too_old` reports it, counted from the first waiting reading.
 - **A digit that is misread every time.** If a digit is clear on Home but the value beneath its image is wrong, entering the meter value does not help for long: the next reading is misread in the same way. Select the image to send it to labelling, then train a model and activate it.
-- **Larger steps** than `max_rate_per_reading` are rejected as before. After a longer downtime, `plausibility.reanchor_after` readings that agree (default 6) move the value; the lowest of them counts.
+- **Larger steps** than `max_rate_per_reading` are rejected as before. After a longer downtime, `plausibility.reanchor_after` readings that agree (default 6) move the value; the lowest of them counts. With a [start model](#start-models) only by less than 0.5 m³.
 - **While water flows** an error of 0.1 m³ can look like normal use, mostly with 5 minutes or more between readings. It is accepted and corrected after `reanchor_after` readings; see the next section for what Home Assistant shows until then.
 - **Switching it off.** `plausibility.enable_rate_limit: false` switches off the wait together with both limits. `reanchor_after: 0` does not affect it.
 - **Automations** that compare the sensor `Status` with fixed values may need the new value `waiting`.
