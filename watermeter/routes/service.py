@@ -45,15 +45,8 @@ class TrainingSubmission(BaseModel):
     @field_validator("id")
     @classmethod
     def validate_id(cls, v):
-        if not re.fullmatch(r"[a-zA-Z0-9_\-]+", v):
+        if not re.match(r"^[a-zA-Z0-9_\-]+$", v):
             raise ValueError("id must contain only alphanumeric characters, underscores, and hyphens")
-        return v
-
-    @field_validator("model")
-    @classmethod
-    def validate_model(cls, v):
-        if v not in ("digits", "arrows"):
-            raise ValueError("model must be 'digits' or 'arrows'")
         return v
 
 
