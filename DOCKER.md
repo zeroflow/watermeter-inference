@@ -52,8 +52,8 @@ and trained models keep working.
 ### Option 1: Using docker compose (Recommended)
 
 Prebuilt images are published to `ghcr.io/zeroflow/watermeter-inference` (linux/amd64):
-`latest` and `X.Y.Z` for releases, `dev` for the latest commit on `main`.
-Select a tag with `WATERMETER_TAG` in `.env` (default: `latest`).
+`dev` for the latest commit on `main`, `latest` and `X.Y.Z` for releases. There is no release yet.
+Select a tag with `WATERMETER_TAG` in `.env` (default: `dev`).
 
 ```bash
 # Pull the prebuilt image (or build locally: docker compose up -d --build)

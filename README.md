@@ -36,10 +36,11 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 - **One-Shot CLI Mode**: Single-image inference without running the full service (`python -m watermeter --one-shot`)
 - **Synthetic Data Generation**: Augment training datasets with rendered digit and arrow images composited onto photo backgrounds
 - **Config Wizard**: Guided first-run setup via `/roi-config?setup=1`
-- **Model Management**: Default models are included. Compare, activate, archive and delete models on the Training page
+- **Model Management**: Simple start models are included, to be replaced by your own (see [Quick Start](#quick-start)). Compare, activate, archive and delete models on the Training page
 
 ## Requirements
 
+- **Camera:** any camera that serves a JPEG of the meter over HTTP. Tested with an ESP32-CAM that runs [AI-on-the-edge-device](https://github.com/jomjol/AI-on-the-edge-device); its image address is `http://<camera>/img_tmp/alg.jpg`. Digits and dials must be sharp and evenly lit, and the camera must not move.
 - **CPU:** x86-64 with AVX2. Check it on the machine that runs Docker; `0` means not supported:
 
   ```bash
@@ -64,8 +65,13 @@ docker compose up -d
 
 On first run the container will:
 - Create a default `config.yaml` in `./config/`
-- Install default pre-trained models into `./models/`
+- Install the start models into `./models/`
 - Create data directories for state, readings, and training images
+
+> [!IMPORTANT]
+> **Do not trust the readings of the start models.** They were trained on synthetic images and are only meant for collecting the first images. On one real meter they got about 4 of 10 digits right, and some wrong ones with high confidence, so a wrong value can be accepted and sent to Home Assistant. Before you use the value: label images of your meter on the Label page, train your own models on the Training page, activate them, then enter the meter value once on the Config page.
+
+The compose file uses the image tag `dev`, the latest state of `main`, because there is no release yet. `docker compose pull && docker compose up -d` updates it.
 
 ## Configuration
 

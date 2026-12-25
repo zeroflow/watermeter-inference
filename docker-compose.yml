@@ -2,9 +2,9 @@
 services:
   watermeter:
     build: .
-    # Prebuilt image from GHCR (tags: latest = release, dev = latest main commit).
+    # Prebuilt image from GHCR (tags: dev = latest main commit, latest = release, none yet).
     # `docker compose pull` fetches it; `docker compose up -d --build` builds locally instead.
-    image: ghcr.io/zeroflow/watermeter-inference:${WATERMETER_TAG:-latest}
+    image: ghcr.io/zeroflow/watermeter-inference:${WATERMETER_TAG:-dev}
     container_name: watermeter-dashboard
     restart: unless-stopped
 

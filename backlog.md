@@ -33,7 +33,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Persona**: Klaus, Priya, Sam, Linda
   - **Effort**: S
 
-- **BL-50** `idea` — **Hardware requirements documentation**: never states that an AI-on-the-edge ESP32-CAM (or compatible IP camera) is required, that the stack is Intel x86-64 only, or what minimum CPU/RAM is needed.
+- **BL-50** `done` — **Hardware requirements documentation**: never states that an AI-on-the-edge ESP32-CAM (or compatible IP camera) is required, that the stack is Intel x86-64 only, or what minimum CPU/RAM is needed.
   - Add "What You Need" section before Quick Start: camera hardware, x86-64 requirement, min specs, pre-trained models ship included
   - **Persona**: Klaus, Linda, Yuki, Priya, Maya, Alex (6 personas)
   - **Effort**: S
