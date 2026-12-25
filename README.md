@@ -85,7 +85,7 @@ Key configuration sections:
 - **Trigger** (`trigger`): `mode` `mqtt`, `cyclic` or `both`, and `cyclic_interval`. A change starts a new wait at once and never cancels a running reading. MQTT triggers that arrive during a reading are merged into one further reading
 - **ROI** (`detection`): digit and arrow regions, alignment markers, rotation — configure via `/roi-config`
 - **MQTT** (`mqtt`, `homeassistant`): broker host, port, credentials, HA discovery prefix
-- **Plausibility** (`plausibility`): reverse-reading guard, rate limits, consistency checks, leak detection thresholds
+- **Plausibility** (`plausibility`): reverse-reading guard, rate limits and [doubtful steps](#doubtful-steps), consistency checks, leak detection thresholds
 - **Home** (`dashboard.auto_refresh_interval`): seconds between two refreshes of Home, 2 to 60, default 5. Also a setting on the Config page
 - **Health** (`health`): when the reading is reported as a problem, see [Reading Health](#reading-health-and-home-assistant-alerts)
 - **Security** (`security`): sites that may embed the web UI in a frame, see [Embedding in Home Assistant](#embedding-in-home-assistant)
@@ -131,7 +131,7 @@ The app decides once a minute, and after every reading, whether the displayed va
 | `camera_address_refused` | The camera address is [not allowed](#addresses-the-server-contacts), so no reading can run until it is changed | `images.src` |
 | `pipeline_failed`, `pipeline_stale` | The camera, the alignment or the recognition failed; `stale` after many alignment failures in a row. A [missing or damaged reference image](#reference-image-and-alignment) counts as an alignment failure | `alignment.max_consecutive_failures` |
 | `rejected_repeatedly` | 10 readings in a row were rejected | `health.max_consecutive_rejections` |
-| `reading_too_old` | No reading was accepted for 3 reading intervals (at least 30 minutes), or for 12 hours if `trigger.mode` is `mqtt` | `health.max_reading_age_minutes` |
+| `reading_too_old` | No reading was accepted for 3 reading intervals (at least 30 minutes), or for 12 hours if `trigger.mode` is `mqtt`. While a [doubtful step](#doubtful-steps) waits, the time counts from its first reading | `health.max_reading_age_minutes` |
 
 A single failed reading already turns the problem sensor on, so let automations wait. Two examples (adjust the entity ids to your device name):
 
@@ -162,6 +162,21 @@ A single failed reading already turns the problem sensor on, so let automations 
 ```
 
 For automations on raw MQTT, `<publish_topic>/event` carries one `pipeline_stale` event when the alignment keeps failing and one `pipeline_recovered` event when readings work again.
+
+### Doubtful Steps
+
+A misread first dial looks like 0.1 m³ of water. So a step up does not count at once if
+
+- it means more than `plausibility.max_rate_per_hour` (1.5 m³ per hour), or
+- it is a multiple of 0.1 m³ while all finer dials stand still, on meters with at least two dials.
+
+It counts when three readings in a row agree: none falls, and none rises by more than `plausibility.max_rate_per_reading` (0.15 m³). Until then the last value stays, Home names the value that waits, and the sensor `Status` is `waiting`. Every other reading ends the wait. Normal use counts at once. Real fast flow counts with the third reading, so two readings later than before. For a single step of 0.1 m³ that takes 10 minutes with one reading every 5 minutes.
+
+- **No alarm.** A waiting reading is no rejection and does not turn on the problem sensor. If the readings never agree, the problem `reading_too_old` reports it, counted from the first waiting reading.
+- **Larger steps** than `max_rate_per_reading` are rejected as before. After a longer downtime, `plausibility.reanchor_after` readings that agree (default 6) move the value; the lowest of them counts.
+- **While water flows** an error of 0.1 m³ can look like normal use, mostly with 5 minutes or more between readings. It is accepted and corrected after `reanchor_after` readings; see the next section for what Home Assistant shows until then.
+- **Switching it off.** `plausibility.enable_rate_limit: false` switches off the wait together with both limits. `reanchor_after: 0` does not affect it.
+- **Automations** that compare the sensor `Status` with fixed values may need the new value `waiting`.
 
 ### The Value in Home Assistant
 
