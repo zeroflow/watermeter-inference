@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-142
+Next ID: BL-143
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -332,7 +332,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `meter_state.py`, `persistence.py`
 - **BL-110** `idea` — **`/api/status` keeps a declined value** (review R12): after a declined or timed-out confirmation, `total_value` and `last_published_value` still hold the declined value, so a script that reads the API gets a wrong value. Home and Home Assistant are right.
   - **Ref**: `confirmation.py`
-- **BL-111** `idea` — **Small scenarios without an automated test** (review R14): a mistake there passes the test suite. "Not read yet" on the ROI page and the default user id of the entrypoint are in no test (removing the code was not noticed). Only scripts started by hand cover the login after a container restart and a killed service in Home Assistant. No test covers running out of memory, a host reboot, an update with own models, use by keyboard and on a phone, and the page side of "Send to labelling". The comparison with the specs (task 2.5) adds: a clean stop as Home Assistant shows it, the comparison on archived images, and that a refresh of Home moves nothing and announces nothing without a change.
+- **BL-111** `idea` — **Small scenarios without an automated test** (review R14): a mistake there passes the test suite. "Not read yet" on the ROI page and the default user id of the entrypoint are in no test (removing the code was not noticed). Only scripts started by hand cover the login after a container restart and a killed service in Home Assistant. No test covers running out of memory, a host reboot, an update with own models, use by keyboard and on a phone, and the page side of "Send to labelling". The comparison with the specs (task 2.5) adds: a clean stop as Home Assistant shows it, the comparison on archived images, and that a refresh of Home moves nothing and announces nothing without a change. The scenarios of the three fixes add: the output and exit code of the one-shot mode before and after an update, the restart of the container after a hang, the start of the whole app with damaged statistics files, and an unusable region as Home and Home Assistant show it.
 - **BL-112** `idea` — **The raw archive does not say what was read** (review R15): `archive_raw_images` stores only the image. A replay (`scripts/replay_archive.py`) therefore cannot be compared with what the service accepted and sent at that time. Store total, status and published value next to each frame.
   - **Ref**: `_archive_raw_image` in `watermeter_service.py`
 - **BL-113** `idea` — **Rare readings refuse normal use**: `max_rate_per_reading` (0.15 m³) does not depend on the time between two readings. Every 15 minutes, a flow above 0.6 m³/h is refused until it ends; once an hour, normal use often is; with one reading a day almost everything is refused, because a larger step needs six agreeing readings. Let the limit grow with the time since the last accepted reading, without accepting misread digits.
@@ -398,3 +398,5 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `routes/training.py`, `training_manager.py`, `_validate_model_id` in `model_manager.py`
 - **BL-141** `idea` — **The image contains outdated Ubuntu packages** (review S-m8): the scan of the base image lists 4 high findings with a fix. By their descriptions they need local access in the container, and the app runs there without special rights. Install the package updates during the build.
   - **Ref**: `Dockerfile`
+- **BL-142** `idea` — **A ZIP import that is interrupted leaves files behind** (review F22): after a kill while the images are stored, a part of them is in the class folders (894 of 20,000 in one test) and nothing says so. Importing the ZIP again adds these a second time with `_imported` in the name. The unpacked copies stay in `/tmp` of the container, about 160 MB per kill in the test, and survive a restart; they go only when the container is recreated. Delete them at the start, and name an interrupted import on the Training page.
+  - **Ref**: `training_import.py`, `routes/training.py`

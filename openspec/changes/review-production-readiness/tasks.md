@@ -7,15 +7,15 @@
 
 ## 2. Technical review
 
-- [ ] 2.1 Reading correctness: total, carry, plausibility, re-anchoring, correction; verify by replaying archived frames and listing every difference
+- [x] 2.1 Reading correctness: total, carry, plausibility, re-anchoring, correction; verify by replaying archived frames and listing every difference
 - [x] 2.2 Security: login, secrets, URL guard, paths, uploads, dependencies and image vulnerabilities; verify each finding is reproduced
-- [ ] 2.3 Reliability: camera, broker, disk full, clock change, restart during each step; verify the health result in each case
+- [x] 2.3 Reliability: camera, broker, disk full, clock change, restart during each step; verify the health result in each case
 - [x] 2.4 Upgrade: start the new image with config and data from an October version; verify settings, models, reading and entities are kept
-- [ ] 2.5 Tests: compare every spec scenario with an existing test; verify gaps are listed and rated
+- [x] 2.5 Tests: compare every spec scenario with an existing test; verify gaps are listed and rated
 
 ## 3. Usability review
 
-- [ ] 3.1 Walk through the six tasks (D3) on desktop and phone width in both themes; verify notes and screenshots for each
+- [x] 3.1 Walk through the six tasks (D3) on desktop and phone width in both themes; verify notes and screenshots for each
 - [x] 3.2 Check keyboard use, focus, contrast and labels on the main pages (part of BL-72); verify findings are rated
 - [ ] 3.3 Maintainer: do tasks 1 and 3 without help; verify every hesitation is noted
 - [x] 3.4 Check that README and DOCKER.md suffice for a new user, including hardware needs (BL-50); verify by following the Quick Start on a clean directory
