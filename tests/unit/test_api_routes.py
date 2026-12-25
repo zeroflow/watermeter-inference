@@ -6,6 +6,8 @@ They test HTTP-level behavior: status codes, response structure, validation.
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 
 class TestConfigEndpoints:
     """Tests for /api/config/* endpoints."""
@@ -487,3 +489,22 @@ class TestDedupEndpoint:
         assert data["success"] is True
         assert "digits" in data["results"]
         assert "arrows" in data["results"]
+
+
+class TestSubmitTraining:
+    """Sending a crop of the last reading to the images that wait for a label."""
+
+    @pytest.mark.parametrize("model", ["digits", "arrows"])
+    def test_saved_for_labelling(self, test_client, mock_service, tmp_path, model):
+        mock_service.config["low_confidence"] = {"save_path": str(tmp_path / "training")}
+        body = {"id": "digit_1", "model": model, "image_base64": "QUJD"}
+        assert test_client.post("/api/submit-training", json=body).status_code == 200
+        (saved,) = (tmp_path / "training").rglob("*.jpg")
+        assert saved.parent == tmp_path / "training" / model / "input"
+
+    @pytest.mark.parametrize("change", [{"model": "other/folder"}, {"model": ""}, {"model": "../x"}, {"id": "a\n"}])
+    def test_other_folders_and_names_are_refused(self, test_client, mock_service, tmp_path, change):
+        mock_service.config["low_confidence"] = {"save_path": str(tmp_path / "training")}
+        body = {"id": "digit_1", "model": "digits", "image_base64": "QUJD", **change}
+        assert test_client.post("/api/submit-training", json=body).status_code == 422
+        assert not (tmp_path / "training").exists()
