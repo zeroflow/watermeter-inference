@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-115
+Next ID: BL-125
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -311,10 +311,12 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 - **BL-93** `done` — **Changes of the trigger settings apply late**: a new `trigger.cyclic_interval` applies only after the current wait, and switching `trigger.mode` from `mqtt` to `cyclic` starts no cyclic readings until the container restarts, although saving says "applied". Restart the cyclic loop on reload. Fits `stabilize-service-runtime`.
   - Done there: the loop is started, stopped or restarted on reload, and the subscription to the trigger topic follows the mode
   - **Ref**: `scheduling.py`, `reload_config` in `watermeter_service.py`, `app.py` (the only caller of `start_cyclic_loop`)
-- **BL-94** `idea` — **No INFO messages in `docker logs` without a log file**: with `logging.file: null` the app's INFO messages reach neither a file nor stdout.
+- **BL-94** `idea` — **No INFO messages in `docker logs` without a log file**: with `logging.file: null` the app's INFO messages reach neither a file nor stdout. The lines that do appear in the container log have no time and no level (review F17), although the fault texts send the user there; `logging.format` only affects a log file.
+  - **Ref**: `log_file.py`, `watermeter_service.py`
 - **BL-95** `idea` — **Some settings still need a restart**: `alignment.marker_confidence_threshold`, `inference.data_collection`, `logging` and `persistence` are read only at the start, although saving says "applied" (found by reading the code).
 - **BL-96** `idea` — **ZIP upload can fill the disk and delay readings**: there is no limit on the unpacked size, and the upload is read into memory (up to 200 MB) and unpacked on the event loop. Limit the unpacked size and move the work into a thread; the prune preview, its confirmation and the deduplication run on the event loop too.
-- **BL-97** `idea` — **Interrupted training vanishes after a restart**: if the container runs out of memory during a training, it restarts and readings continue, but the running job and the queue are lost without a message. The Training page should say that the job was interrupted.
+- **BL-97** `idea` — **Interrupted training vanishes after a restart**: if the container runs out of memory during a training, it restarts and readings continue, but the running job and the queue are lost without a message. The Training page should say that the job was interrupted. A training that is killed also leaves a model folder without metadata, which no page lists (review F15). `docker stop` during a training ends with a crash (exit 139, review F16) after the entities were marked offline; BL-87 may have the same cause.
+  - **Ref**: `training_manager.py`, `model_manager.py`
 - **BL-98** `idea` — **Rate history after a declined reading** (review R13): the first value is stored twice in the rate history, so one copy of a declined first value stays and the next flow is measured against it. Declining after the baseline was moved loses the earlier history. Only installations with `confirmation.enabled` are affected (reproduced for the first value, the rest found by reading the code).
 - **BL-99** `idea` — **Benchmark of discrete arrow models with a missing class**: it stops with "Unsupported num_classes" (found by reading the code).
 - **BL-100** `idea` — **Crops sent to labelling**: `/api/submit-training` stores every call as a new file, so the same image can be sent twice after a reload of Home, and two calls for one position in the same second overwrite each other (found by reading the code). Refuse identical images and never overwrite.
@@ -337,3 +339,23 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `plausibility.py`, "Out of Scope" and "Measured effect" of the change `publish-correct-readings`
 - **BL-114** `idea` — **Meters without digit regions are never read**: a reading is skipped when `detection.digits.rois` is empty, and the health result then asks for the setup. A meter with dials only therefore works in no image mode, unless separate images are used and digit regions are left in the config. Skip a reading only if there are no regions at all.
   - **Ref**: `_read_once` and `_setup_missing` in `watermeter_service.py`
+- **BL-115** `idea` — **The published fault does not say why the camera failed** (review F10): Home, the API and Home Assistant only say "The camera did not deliver an image". Whether it was a 404, no answer or an unknown host is only in the container log.
+  - **Ref**: `fetch_whole_image` in `image_pipeline.py`, `_read_once` in `watermeter_service.py`
+- **BL-116** `idea` — **Separate images: a missing or broken one is not reported as a camera fault** (review F11): the reading is rejected, the camera is not named, and the problem comes only after 10 rejections. A broken image that was delivered also counts as a new picture, so a camera that otherwise repeats its images is reported later or never (found by reading the code). Treat both as a failed fetch, as for the whole image.
+  - **Ref**: `fetch_images` in `image_pipeline.py`, `image_watch.py`
+- **BL-117** `idea` — **A shipped model that was copied only in part is never repaired** (review F12): the start sees that the folder is not empty and leaves it. Health reports "no recognition models are loaded" until the folder is deleted by hand. Copy to a temporary name first.
+  - **Ref**: `install_model` in `docker-init.sh`
+- **BL-118** `idea` — **A long model path can break `config.yaml`** (review F13): a path without quotes and longer than about 120 characters is saved on two lines. If the models folder is empty at the next start, only the first line is replaced, the file is no valid YAML any more and the container does not start. The log names the line.
+  - **Ref**: `docker-set-model.py`, `width` in `config_utils.py`
+- **BL-119** `idea` — **`health.max_consecutive_rejections: 0` is a permanent problem** (review F19): the value is accepted and reported as "The last 0 readings were rejected". Refuse it, or let 0 switch the check off.
+  - **Ref**: `health.py`, `config_check.py`
+- **BL-120** `idea` — **A clock that is set back ends the web session** (review F20): a login from the time before counts as issued in the future, so the owner has to log in again.
+  - **Ref**: `auth.py`
+- **BL-121** `idea` — **A hanging test on the ROI page ends the app only at the next reading**: only the reading loop checks whether the recognition hangs. With `trigger.mode: mqtt` and rare triggers, neither the problem nor the restart comes before the next trigger (found by reading the code).
+  - **Ref**: `_restart_if_recognition_hangs` in `watermeter_service.py`, `recognition.py`
+- **BL-122** `idea` — **`.hashes.json` is written in place**: a full disk or a kill during writing cuts the file off. It then counts as empty, so near-duplicates of the images from before are saved again (found by reading the code). Write it like the files under `/data`.
+  - **Ref**: `image_hash.py`, `write_json` in `json_files.py`
+- **BL-123** `idea` — **A network drive under `/training` that is gone blocks the readings**: training images are saved after the value was published, but the reading waits for it. If the drive does not answer at all, no further reading starts, and health reports it only after the age limit (found by reading the code).
+  - **Ref**: `_read_once` in `watermeter_service.py`, `training_images.py`
+- **BL-124** `idea` — **The confirmation for a jump of the rate never triggers**: `confirmation.max_rate_jump_factor` has no effect, because the new value is already applied when the flow since the previous value is calculated, so it is always 0. The check itself works with the state from before (tried both). Pass it the value and the time from before.
+  - **Ref**: `should_request` in `confirmation.py`, `_read_once` in `watermeter_service.py`
