@@ -53,7 +53,7 @@ def test_middleware_is_outside_the_login_gate():
 
 def test_pages_api_static_and_404(test_client, expected):
     """Normal answers and unknown paths carry the headers."""
-    for path, status in (("/label", 200), ("/api/status", 200), ("/static/style.css", 200), ("/nope", 404)):
+    for path, status in (("/label", 200), ("/api/status", 200), ("/static/zaehlwerk.css", 200), ("/nope", 404)):
         response = test_client.get(path)
         assert response.status_code == status, path
         assert_protected(response, expected)

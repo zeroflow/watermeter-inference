@@ -125,6 +125,8 @@ The style guide wants `cabinet` lines with a dark outline. The light theme's `ca
 
 The name of a region stands on a dark plate above it. The overlay of the Calibration page uses the same colour; the source of the needle centre is written as text instead of being shown by four colours, one of them red.
 
+The page is 1240 px wide instead of 1040 px, so that the image stays large beside the list of steps.
+
 The age of the reference image comes from the modification time of `/data/reference_raw.jpg`.
 
 ### D13a: State of the ROI steps

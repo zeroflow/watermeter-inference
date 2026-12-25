@@ -25,7 +25,7 @@ _ORIGIN = re.compile(config_utils.ORIGIN_PATTERN)
 _POLICY = "; ".join(
     (
         "default-src 'self'",
-        # Inline code is allowed because the templates use inline handlers and styles.
+        # Inline code: _theme.html sets the theme before the first paint, Monaco and htmx insert their own styles.
         f"script-src 'self' 'unsafe-inline' {EDITOR_CDN}",
         f"style-src 'self' 'unsafe-inline' {EDITOR_CDN}",
         f"font-src 'self' {EDITOR_CDN}",

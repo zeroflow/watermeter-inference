@@ -4,12 +4,13 @@ Werte und Klassen stehen in [`watermeter/static/zaehlwerk.css`](../../watermeter
 
 ## Abweichungen in der Umsetzung
 
-Die Umsetzung weicht an vier Stellen von diesem Dokument ab. Die Nummern verweisen auf `design.md` der Änderung `rework-ui-zaehlwerk` in `openspec/`.
+Die Umsetzung weicht an fünf Stellen von diesem Dokument ab. Die Nummern verweisen auf `design.md` der Änderung `rework-ui-zaehlwerk` in `openspec/`.
 
 - **Register (D4):** Die Zahl der Stellen ist einstellbar, je 1 bis 6 Ziffern und Zeiger. Statt des festen Rasters aus 3 + 4 Spalten gibt es gleich breite Spalten, und die Rollenziffer wächst mit der Rollenbreite. Der Zählerstand hat so viele Nachkommastellen, wie der Zähler Zeiger hat; vier sind es nur bei vier Zeigern.
 - **Status (D7):** Die sichtbare Statuszeile trägt kein `role="status"`, weil sie bei jeder Aktualisierung ersetzt und dann erneut vorgelesen würde. Ein unsichtbares Element außerhalb bekommt den Text nur, wenn er sich ändert.
 - **Auto-Refresh (D8):** Unter Config lässt sich der Abstand einstellen, aber nicht abschalten. Eine Seite, die unbemerkt stehen bleibt, zeigt irgendwann einen falschen Stand.
 - **ROI-Overlays (D13):** Linien im Kamerabild haben in beiden Themes die Farbe `#86c8d1` mit dunkler Kontur. Das `cabinet` des hellen Themes ist selbst dunkel und verschwindet auf dunklen Bildteilen.
+- **Breite der ROI-Seite (D13):** 1240px statt 1040px, damit das Kamerabild neben der Schrittliste groß bleibt.
 
 ## Leitidee
 

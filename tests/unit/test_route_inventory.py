@@ -65,7 +65,7 @@ def test_unknown_and_documentation_paths_are_denied_when_configured(anon_client_
     for path in ("/docs", "/redoc", "/openapi.json", "/does-not-exist"):
         resp = anon_client_configured.get(path, follow_redirects=False)
         assert resp.status_code in (303, 401), path
-    assert anon_client_configured.get("/static/style.css", follow_redirects=False).status_code == 200
+    assert anon_client_configured.get("/static/zaehlwerk.css", follow_redirects=False).status_code == 200
 
 
 def test_unconfigured_instance_sends_everything_to_setup(anon_client):

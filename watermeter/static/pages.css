@@ -9,8 +9,7 @@
 .account-section { display: grid; gap: 12px; max-width: 480px; }
 
 /* Home */
-.home header { flex-direction: row; justify-content: flex-start; align-items: center; padding: 0; border: 0; }
-.home main { display: grid; gap: 24px; padding: 0; }
+.home main { display: grid; gap: 24px; }
 .home #reading-time { min-height: 18px; margin-top: 4px; }
 .home #action-message { flex: 1 0 100%; }
 .home #action-message:empty { margin-top: -12px; }
@@ -25,12 +24,10 @@
 .home-metrics dl > div, #crop-dialog dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .home-metrics dd, #crop-dialog dd { text-align: right; }
 #crop-image { width: 100%; max-height: 50vh; object-fit: contain; background: var(--well); border-radius: var(--radius-1); }
-#crop-dialog dl > div[hidden], #crop-newer[hidden] { display: none; }
 #crop-message:empty { margin-top: -16px; }
 
 /* Label */
-.label-page header { flex-direction: row; justify-content: flex-start; align-items: center; padding: 0; border: 0; }
-.label-page main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px 32px; align-items: start; padding: 0; }
+.label-page main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px 32px; align-items: start; }
 .label-page h1:first-child { flex: 1 1 auto; }
 .label-counts { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .label-counts > div { display: flex; align-items: baseline; gap: 8px; }
@@ -73,7 +70,7 @@
 .training section, .training form, .training fieldset, .training .group { display: grid; gap: 16px; align-content: start; }
 .training h3 { margin: 0; font: 700 15px/22px var(--font-sans); }
 .training ul, .training ol, .training pre, .training fieldset, .training legend { margin: 0; padding: 0; border: 0; }
-.training ol:not(#queue-container), .training li ul, .training details > ul, #add-data ul { padding-left: 24px; }
+.training ol:not(#queue-container), .training details > ul, #add-data ul { padding-left: 24px; }
 .training a:not(.wm-btn) { color: var(--cabinet); }
 .training a, .training code, .training p, .training li, .training summary, .models td:nth-child(-n+3), #active-models { overflow-wrap: anywhere; }
 .training code { font-family: var(--font-mono); }
@@ -190,8 +187,6 @@
 }
 
 /* ROI, Calibration and Config: common parts */
-.roi header, .calibration header, .config header { flex-direction: row; justify-content: flex-start; align-items: center; padding: 0; border: 0; }
-.roi main, .calibration main, .config main { padding: 0; }
 .step-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 /* ROI: the image on the left, the steps on the right */

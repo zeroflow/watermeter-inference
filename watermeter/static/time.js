@@ -34,7 +34,7 @@
         }
     }
 
-    window.wmTime = { format: format, update: update };
+    window.wmTime = { format: format };
     document.addEventListener('DOMContentLoaded', update);
     document.addEventListener('htmx:afterSwap', update);
 })();

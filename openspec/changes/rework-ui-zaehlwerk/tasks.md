@@ -59,8 +59,8 @@ Start after `harden-behind-auth` is finished. Order follows the style guide.
 
 ## 7. Integration check
 
-- [ ] 7.1 Delete `style.css`, the remaining `<style>` blocks and inline styles, and dead functions; verify a test that templates contain none and nothing refers to the old file
-- [ ] 7.2 Replace the README screenshot and texts with neutral data, and update BL-72 and BL-73; verify the links resolve
-- [ ] 7.3 Run unit, regression and integration tests and `ruff`; verify all pass
+- [x] 7.1 Delete `style.css`, the remaining `<style>` blocks and inline styles, and dead functions; verify a test that templates contain none and nothing refers to the old file
+- [x] 7.2 Replace the README screenshot and texts with neutral data, and update BL-72 and BL-73; verify the links resolve
+- [x] 7.3 Run unit, regression and integration tests and `ruff`; verify all pass
 - [ ] 7.4 Walk through every page on the debug instance (announce it first) in both themes at 1280 px and 360 px, with external hosts blocked; verify no console or policy errors and no horizontal scrolling
 - [ ] 7.5 Maintainer check on a real phone and with the real meter: Home, 20 labels, one correction of the reading; verify the maintainer confirms it

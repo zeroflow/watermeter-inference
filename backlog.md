@@ -219,12 +219,12 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Persona**: Priya (IoT Startup Dev)
   - **Effort**: M
 
-- **BL-72** `idea` — **Accessibility improvements (WCAG)**: multiple failures — skip-to-content link, focus-visible styles, accessible ROI canvas, non-color-only confidence indicators.
+- **BL-72** `idea` — **Accessibility improvements (WCAG)**: multiple failures — skip-to-content link, focus-visible styles, accessible ROI canvas, non-color-only confidence indicators. Partly covered 2026-12-25: visible focus on every control, contrast checked by a test, words beside every colour, names for icons and images, coordinates of the regions as fields beside the canvas. Open: a link that skips the navigation, and a check with a real screen reader.
   - WCAG 2.4.1, 1.4.1, 4.1.3 compliance
   - **Persona**: Maya (UX)
   - **Effort**: M
 
-- **BL-73** `idea` — **Mobile-friendly dashboard**: homeowners checking the meter on their phone is a primary use case. Current dashboard not responsive for small screens.
+- **BL-73** `done` — **Mobile-friendly dashboard**: homeowners checking the meter on their phone is a primary use case. Current dashboard not responsive for small screens. Done 2026-12-25: every page works at a width of 360 px without sideways scrolling, with the navigation as a bar at the bottom.
   - Responsive breakpoints for dashboard, labeling, and training pages
   - **Persona**: Klaus (HA Hobbyist), Linda (Homeowner)
   - **Effort**: L
