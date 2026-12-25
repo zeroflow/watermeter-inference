@@ -4,6 +4,8 @@
 
 See proposal.md for motivation. The rules of today come from `docs/plans/2026-10-04-reading-plausibility-cascade-design.md`. The dial cascade in it stays as it is; this change replaces the digit rules (part B2), the high-water mark (A3) and what happens to a step up.
 
+F1 of the reliability review (any first value is accepted) has the same cause as R5 and the same lasting effect as R1, so D1, D5 and D9 treat them together.
+
 Two things were found while planning:
 
 - **R4 on real data is R3.** The log shows a value 4 m³ too low for hours. The digit was not misread. The wheel stood between two digits (NAN), and the carry rule filled in the digit of the stuck baseline. R4 itself holds only on invented data. No confident wrong digit was seen in the log.
@@ -98,9 +100,22 @@ The time is unknown without a stored time, or if that lies in the future (wrong 
 - **Alternative: learn whether the wheel turns early or late.** Best result, but new stored state that can itself be wrong.
 
 ### D5: First value
-Without a previous value, `calculate_total` works as today, so the one-shot mode and the correction engine do not change. The service refuses the result if the meter has digits and dials and a digit is unclear or `f` is below 0.1 or at least 0.9. Finding: `first_value_unclear`, with the hint to enter the value on the Config page. About one install in five meets this.
+Without a previous value, `calculate_total` works as today, so the one-shot mode and the correction engine do not change. The service adds two checks for the first value after a start, a reset or a loss:
 
-Alternative: accept and correct later. That gives a wrong step of 1 m³ in the statistics right at the start.
+- **Is it readable?** If the meter has digits and dials: every digit is clear (D3) and not NAN, and `f` lies between 0.1 and 0.9. Meters with digits only need clear digits. Finding: `first_value_unclear`.
+- **Does it repeat?** The first value is always a doubtful step (D2): three readings in a row must agree. Finding: `step_waits`, with a text for the case without a previous value.
+
+Both findings give the hint to enter the value on the Config page. About one install in five starts while the wheel may be turning. The confirmation flow, if switched on, comes after both checks.
+
+Both checks are needed. Unusable images fail the first one: on black, white, grey and noise images the best digit had 0.18 to 0.56 of all digits, where 0.8 is needed. A single clear misread, or a first dial read 0.1 m³ too far, only fails the second. The sequences "20 black images, then good ones" and "one clear misread, then good ones" were run on a prototype; only the right value was published.
+
+| Alternative | Why not |
+|---|---|
+| Accept and correct later | Home Assistant would now follow the correction (D1), but the statistics get a wrong step of up to the whole range right at the start |
+| Require a minimum confidence of all positions, dials too | OpenCV dials reach 0.8 at all positions in 17 of 875 archived frames; such an install would never start |
+| Always ask for the value | Safe, but a new step in every setup |
+
+**Limit:** a meter with dials only has no digit to judge. An unusable image that gives the same dials three times is accepted there.
 
 ### D6: Confidence of regression dial models
 `Regressor` runs the image and four copies shifted by 3 % of its size (left, right, up, down). Confidence is 1 minus the largest circular distance to the first result, at least 0, from unrounded values. The result itself stays the one of the original image.
@@ -118,13 +133,34 @@ Measured on 700 dial images of the archive, against the calibrated reading:
 - **Alternatives:** agreement with the finer dial (finds errors clearly worse, and the last dial has none); a constant 1 (no signal at all); training on uncertainty (needs retraining).
 - **Confirmation:** `min_warnings` no longer counts `low_confidence` findings. `min_low_confidence_positions` exists for them, and is never reached today because one warning is enough.
 
-### D7: State file
+### D7: What the state file holds
 `published_value` keeps its name and becomes the last value sent. `last_reset` is new and optional. A reset clears value, time and history but keeps these two, because Home Assistant still has them. That the owner has reset is known from `previous_value` being null while `published_value` is set. A confirmed, corrected or manual value goes through the same publish function.
 
 ### D8: Browser test in CI
 The existing `scripts/dashboard_health_check.py` runs in `docker.yml` after the smoke test, against the image that was just built. It took 34 s locally. The runner has Chrome and Docker; Playwright is installed with `uv` or `pip` in a pinned version and downloads no browser. A failure stops the image from being pushed. The script gets the case that `/health` answers while the refresh of Home fails.
 
 Alternatives: a simulated page in Node costs no time and runs in the unit tests, but does not see that the old status is hidden, which is done in CSS. A browser job of its own would build the image again.
+
+### D9: Damaged state file
+`StateStore` tells a missing file from a damaged one. Damaged means: not a JSON object, or `previous_value` is neither null nor a finite number of at least 0. The file is renamed to `state.json.damaged`, replacing an older copy, and logged as an error. An unusable time, `published_value`, `last_reset` or history alone is ignored; the value is kept.
+
+The copy is also the marker, so the problem survives a restart without new state: as long as it exists, the value is lost. The first stored value and a reset delete it. If the file cannot be renamed, the marker lives in memory.
+
+`HealthSnapshot` gets `value_lost`, reason `value_lost`. It ranks below setup, camera address and a failed pipeline, and above rejections. It needs no waiting time: Home Assistant still shows the retained value from before.
+
+After the loss, `published_value` is unknown, so the first value is sent without a new cycle. That is right for the same meter. Without `last_reset` in the messages Home Assistant keeps counting; checked with the recorder loop.
+
+Alternatives: a second copy of the state to restore from (writes twice, and may bring back an old value unnoticed); reading the retained message back from the broker (depends on the broker, and trusts a value that may be another instance's).
+
+### D10: What this relies on from the other change
+F2 to F9 of the reliability review are planned separately. The rules here are only as good as:
+
+- **F2, alignment that switches itself off:** crops from the wrong place can show clear but wrong digits three times in a row. D5 cannot notice that.
+- **F3, a camera that repeats an image:** "three readings agree" is worth nothing if they are the same picture. If F3 detects repeats, repeated images must not count for D2, D5 and the re-anchor. Until then a repeated image counts.
+- **F4, a state that cannot be stored:** `published_value` and `last_reset` are lost at a restart. After a rollover this could announce a second cycle.
+- **F8, a wrong clock:** D4 treats a time in the future as a gap of one day.
+
+Both changes touch `health.py`, `persistence.py` and `watermeter_service.py`. Here that is one snapshot field and one reason, the state file's `load`, `save` and `clear`, and the publish and accept steps. They should not be implemented at the same time.
 
 ## Measured effect
 
@@ -156,11 +192,12 @@ After a gap the longest refusal was 21 hours at 5 minutes, at most 18 hours befo
 - [A correction shows as a negative bar in the energy dashboard] → Intended; the sum is right. README explains it.
 - [A `utility_meter` keeps a corrected error] → Rare because of D2. README names the option "net consumption".
 - [Automations expect a value that never falls] → Upgrade note.
+- [After an install or a reset the first value comes three readings later, or only by hand] → The status says so. With rare triggers, entering the value is quicker.
 - [After a gap the value can be refused for a day or longer if little water is used] → The problem sensor is on, the reason names the digit, and entering the value ends it.
 - [A wheel that turns before 0.9 or after 0.1 gives an error of 1 m³ after a gap] → Accepted. It is corrected once the wheel is clear, and now also in Home Assistant.
 - [A new meter without a reset subtracts the old meter value] → README and the text next to Reset say when to use it.
 - [The share of 0.8 was measured with one model] → Task 2.1 repeats it with the pretrained model on the test images; the constants stand in one place.
-- [Regression models take longer per reading] → Task 4.1 measures it.
+- [Regression models take longer per reading] → Task 5.1 measures it.
 
 ## Migration Plan
 

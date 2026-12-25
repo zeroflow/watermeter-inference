@@ -101,19 +101,50 @@ When more than one whole number is possible for the time since the last accepted
 - **THEN** the reading is accepted
 
 ### Requirement: The first value is certain
-Without a previous value, a reading SHALL be accepted only if all digits are clear and the last wheel cannot be turning. The refusal SHALL say that the meter value can be entered by hand. Meters without dials and meters without digits are exempt from the check of the wheel.
+Without a previous value, a reading SHALL be accepted only if all digits are clear, the last wheel cannot be turning, and three such readings in a row agree. Until then nothing SHALL be published, and the status SHALL say that the meter value can be entered by hand, which ends the wait. Meters without dials and meters without digits are exempt from the check of the wheel.
+
+#### Scenario: Black image
+- **WHEN** there is no previous value and the camera delivers black images, whose digits have a confidence below 40 %
+- **THEN** nothing is published, and the health result becomes a problem after the usual number of rejections
+
+#### Scenario: One wrong first reading
+- **WHEN** one digit of the first reading is wrong although it is clear, and the next three readings are right and agree
+- **THEN** only the right value is published
 
 #### Scenario: Install while the wheel turns
-- **WHEN** the first reading shows 013 with the dials at 0.9500
+- **WHEN** the first readings show 013 with the dials at 0.9500
 - **THEN** nothing is published and the message asks for the meter value
 
 #### Scenario: Install at rest
-- **WHEN** the first reading shows clear digits with the dials at 0.3400
-- **THEN** it is accepted at once
+- **WHEN** three readings show the same clear digits with the dials at 0.3400
+- **THEN** the third one is accepted
+
+#### Scenario: Value entered by hand
+- **WHEN** the owner enters the meter value while the first value is awaited
+- **THEN** it is accepted at once and the next reading is checked against it
 
 #### Scenario: One-shot mode
 - **WHEN** the one-shot mode reads the same images as before the update
 - **THEN** its output and exit code are unchanged
+
+### Requirement: A lost meter value is reported
+If the stored meter value cannot be read, the health result SHALL be a problem at once, and SHALL say that the value was lost and can be entered by hand. The damaged file SHALL be kept aside. The problem SHALL survive a restart and end with the next accepted value or with a reset. A missing file SHALL count as a first start.
+
+#### Scenario: Damaged file
+- **WHEN** the state file is cut off, empty, not JSON, or holds no usable number as the value
+- **THEN** the problem sensor is on from the start, with the lost value as the reason
+
+#### Scenario: Restart before a new value
+- **WHEN** the service restarts while the first value after the damage is awaited
+- **THEN** the problem is still reported
+
+#### Scenario: Only a side value is damaged
+- **WHEN** the meter value is readable but the time of the reading is not
+- **THEN** the value is kept, and the next reading is treated like one after a long gap
+
+#### Scenario: First start
+- **WHEN** there is no state file
+- **THEN** no lost value is reported
 
 ### Requirement: A wrong baseline is corrected
 The accepted value SHALL move to a lower value, or to a higher one beyond the limit per reading, only after the configured number of agreeing readings. A move up SHALL also fit the hourly limit over the time since the last accepted reading, and SHALL take the lowest value of the run. A reading that could not be resolved SHALL neither support nor end the run. The setting 0 SHALL switch these moves off.
