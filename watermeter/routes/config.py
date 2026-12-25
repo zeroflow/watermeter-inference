@@ -58,8 +58,9 @@ async def get_config():
         return JSONResponse({"success": True, "content": content, "version": version, "refresh": refresh})
 
     except Exception as e:
-        logger.error(f"Error reading config: {e}")
-        return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
+        reason = config_utils.describe_error(e)
+        logger.error(f"Error reading config: {reason}")
+        return JSONResponse({"success": False, "message": f"Error: {reason}"}, status_code=500)
 
 
 @router.post(
@@ -130,8 +131,9 @@ async def save_config(submission: ConfigSaveSubmission):
         )
         return JSONResponse({"success": False, "conflict": True, "message": message}, status_code=409)
     except Exception as e:
-        logger.error(f"Error saving config: {e}")
-        return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
+        reason = config_utils.describe_error(e)
+        logger.error(f"Error saving config: {reason}")
+        return JSONResponse({"success": False, "message": f"Error: {reason}"}, status_code=500)
 
 
 @router.get(

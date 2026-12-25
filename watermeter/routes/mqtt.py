@@ -73,9 +73,10 @@ async def get_mqtt_config():
         return JSONResponse(result)
 
     except Exception as e:
-        logger.error(f"Error reading MQTT config: {e}")
+        reason = config_utils.describe_error(e)
+        logger.error(f"Error reading MQTT config: {reason}")
         return JSONResponse(
-            {"success": False, "message": f"Error: {str(e)}"},
+            {"success": False, "message": f"Error: {reason}"},
             status_code=500,
         )
 
@@ -144,9 +145,10 @@ async def save_mqtt_config(request: Request):
         return JSONResponse({"success": True, "message": message})
 
     except Exception as e:
-        logger.error(f"Error saving MQTT config: {e}")
+        reason = config_utils.describe_error(e)
+        logger.error(f"Error saving MQTT config: {reason}")
         return JSONResponse(
-            {"success": False, "message": f"Error: {str(e)}"},
+            {"success": False, "message": f"Error: {reason}"},
             status_code=500,
         )
 
@@ -274,8 +276,9 @@ async def test_mqtt_connection(request: Request):
         return JSONResponse(result)
 
     except Exception as e:
-        logger.error(f"Error testing MQTT connection: {e}")
+        reason = config_utils.describe_error(e)
+        logger.error(f"Error testing MQTT connection: {reason}")
         return JSONResponse(
-            {"status": "error", "message": f"Error: {str(e)}"},
+            {"status": "error", "message": f"Error: {reason}"},
             status_code=500,
         )

@@ -10,6 +10,7 @@ import logging
 import socket
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Awaitable, Callable
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -47,6 +48,10 @@ FETCH_ERRORS = (httpx.HTTPError, httpx.InvalidURL)
 
 SAVE_CHECK_TIMEOUT = 5  # seconds to resolve a name while the user waits for the save
 
+PERCENT_HINT = (
+    "Write special characters in the user name or password as percent codes, for example %40 for @ and %3A for :"
+)
+
 FetchFn = Callable[[str], Awaitable[httpx.Response]]
 
 
@@ -61,10 +66,29 @@ def describe_fetch_error(exc: Exception) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
         return f"HTTP {exc.response.status_code} {exc.response.reason_phrase}".strip()
     if isinstance(exc, httpx.InvalidURL):
-        return "the URL is not valid"  # the message of httpx quotes the part it could not parse
+        # The message of httpx quotes the part it could not parse
+        return f"the URL is not valid. {PERCENT_HINT}"
+    if isinstance(exc.__context__, httpx.InvalidURL):  # httpx quotes that error for an unusable redirect
+        return "the camera redirects to an address that is not valid"
     if isinstance(exc, httpx.HTTPError) and str(exc):
         return f"{type(exc).__name__}: {exc}"
     return type(exc).__name__
+
+
+def syntax_error(url: str) -> str | None:
+    """What to correct in a typed camera URL that cannot be read, or None. Never quotes the URL.
+
+    The errors of urlsplit() quote the user name and password.
+    """
+    try:
+        parts = urlsplit(url)
+        parts.port  # raises for a port that is not a number
+        readable = bool(parts.scheme and parts.hostname)
+    except ValueError:
+        readable = False
+    if readable:
+        return None
+    return f"The camera address cannot be read. It has to look like http://camera/img.jpg. {PERCENT_HINT}."
 
 
 def _unmapped(address: str) -> str:
@@ -118,7 +142,10 @@ async def check_url(url: str, timeout: float | None = None) -> None:
         UrlRefused: the URL must not be fetched.
         FETCH_ERRORS: the URL is malformed, or its host name cannot be resolved.
     """
-    parsed = httpx.URL(url)  # the parser of the library that sends the request, so both see the same host
+    try:
+        parsed = httpx.URL(url)  # the parser of the library that sends the request, so both see the same host
+    except (TypeError, ValueError):  # not text, or a character that cannot be encoded; the message can quote the URL
+        raise httpx.InvalidURL("Not a URL") from None
     if parsed.scheme not in ("http", "https"):
         raise UrlRefused("it has to start with http:// or https://")
     host = parsed.raw_host.decode("ascii")
