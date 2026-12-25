@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-105
+Next ID: BL-109
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -322,3 +322,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 - **BL-102** `idea` — **Benchmarks after a matrix**: only the last job of a matrix is benchmarked automatically, and "Benchmark all" returns a count of 0 or one too few. Benchmark every job and return the right count.
 - **BL-103** `idea` — **Imported images other than .jpg are ignored**: the ZIP upload accepts `.png`, `.bmp` and `.jpeg`, but the statistics and the Explore page read only `.jpg`. Convert them on import or refuse them with a message, and check whether training uses them.
 - **BL-104** `idea` — **Import models from Hugging Face**: the app has only instructions for copying model files. Offer a download in the UI.
+- **BL-105** `idea` — **"Name of the meter" has no effect**: the MQTT step saves `homeassistant.device_name`, but the service reads `homeassistant.device.name`. Save the key that is read, and keep a name that was already entered.
+- **BL-106** `idea` — **"Reload image" stores any answer of the camera**: `/api/roi/fetch-image` does not check that it got an image, so an error page of the camera replaces the reference image. The camera step already checks this.
+- **BL-107** `idea` — **Failed calibration shows raw data**: the message contains a Python dict instead of a sentence per dial.
+- **BL-108** `idea` — **Markers are not needed for `alignment.method: features`**: without them the ROI page still opens the Markers step on every visit. Make the step optional for that method.
