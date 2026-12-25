@@ -39,6 +39,8 @@ def service():
     svc.processing_lock = asyncio.Lock()
 
     svc.config = {
+        'images': {},
+        'detection': {'digits': {'count': 3}},
         'confirmation': {
             'enabled': True,
             'request_topic': 'watermeter/confirmation_request',
@@ -652,12 +654,12 @@ class TestMqttMessageRouting:
         assert service.current_state['status'] == 'ok'
 
 
-class TestConfirmationRespectsHighWater:
-    """Final review I4: MQTT confirmation replies go through the service's clamped publish."""
+class TestConfirmationAndPublishedValue:
+    """Final review I4: MQTT confirmation replies follow the rule for the published value."""
 
     RESPONSE_TOPIC = 'watermeter/confirmation_response'
 
-    def _wire(self, service, tmp_path, high_water=125.0, pending_value=123.456):
+    def _wire(self, service, tmp_path, published, pending_value=123.456):
         from unittest.mock import AsyncMock
 
         from watermeter.persistence import StateStore
@@ -665,7 +667,7 @@ class TestConfirmationRespectsHighWater:
         service._mqtt = MagicMock()  # raw publisher underneath WatermeterService.publish_to_mqtt
         service._mqtt.publish_to_mqtt = AsyncMock()
         service.state_store = StateStore(str(tmp_path / 'state.json'))
-        service._state.published_high_water = high_water
+        service._state.published_value = published
         service.previous_value = pending_value
         service.last_update_time = datetime.now()
         service.rate_history = [(pending_value, datetime.now())]
@@ -703,25 +705,26 @@ class TestConfirmationRespectsHighWater:
 
         asyncio.run(run())
 
-    def test_confirm_is_clamped_to_high_water(self, service, tmp_path):
-        publisher = self._wire(service, tmp_path, high_water=125.0, pending_value=123.456)
+    @pytest.mark.parametrize("published, sent", [(123.5, 123.5), (125.0, 123.456)])
+    def test_confirmed_value_holds_only_a_small_excess(self, service, tmp_path, published, sent):
+        publisher = self._wire(service, tmp_path, published=published)
         self._reply(publisher, 'confirm')
-        assert service._mqtt.publish_to_mqtt.call_args.args[0] == 125.0
+        assert service._mqtt.publish_to_mqtt.call_args.args[0] == sent
+        assert service.state_store.load_published_value() == sent
 
-    def test_correct_lowers_and_persists_high_water(self, service, tmp_path):
-        publisher = self._wire(service, tmp_path, high_water=125.0, pending_value=123.456)
-        self._reply(publisher, 'correct:120.0')
-        assert service._mqtt.publish_to_mqtt.call_args.args[0] == 120.0
-        assert service._state.published_high_water == 120.0
-        assert service.state_store.load_published_value() == 120.0
+    @pytest.mark.parametrize("published", [123.5, 125.0])
+    def test_corrected_value_applies_at_once(self, service, tmp_path, published):
+        publisher = self._wire(service, tmp_path, published=published)
+        self._reply(publisher, 'correct:123.4')
+        assert service._mqtt.publish_to_mqtt.call_args.args[0] == 123.4
+        assert service._state.published_value == service.state_store.load_published_value() == 123.4
 
-    def test_correct_without_mqtt_still_lowers_high_water(self, service, tmp_path):
-        """Like a manual set, the user's correction is authoritative even when MQTT is down."""
-        self._wire(service, tmp_path, high_water=125.0, pending_value=123.456)
+    def test_corrected_value_counts_without_mqtt(self, service, tmp_path):
+        """Like a value entered by hand, the user's correction is authoritative even when MQTT is down."""
+        self._wire(service, tmp_path, published=123.5)
         service._mqtt.loop = None
-        service._handle_confirmation_response('correct:120.0')
-        assert service._state.published_high_water == 120.0
-        assert service.state_store.load_published_value() == 120.0
+        service._handle_confirmation_response('correct:123.4')
+        assert service._state.published_value == service.state_store.load_published_value() == 123.4
 
 
 # ---------------------------------------------------------------------------

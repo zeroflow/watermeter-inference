@@ -10,10 +10,10 @@ from dataclasses import dataclass
 
 from .health import HealthResult
 from .position_utils import get_position_ids
+from .published_value import excess, is_held
 
 FAULT, CHECK, READING, ACCEPTED = "fault", "check", "reading", "accepted"
 
-PUBLISHED_DECIMALS = 4  # as in the MQTT payload
 _GOOD_STATUS = ("ok", "warning")
 _COMPARE = "Compare the image with the meter. If the value is wrong, correct it on the Config page."
 _COMPARE_VALUE = "Compare the value with the meter. If it is wrong, correct it on the Config page."
@@ -439,15 +439,18 @@ def _connection(state: dict, config: dict, confirmation: dict | None) -> Item | 
     return Item("MQTT is not connected", " ".join(parts), "Check the broker and the MQTT settings on the ROI page.")
 
 
-def _published_differs(state: dict, value: float | None, published: float | None, context: _Context) -> Item | None:
-    """Home Assistant never gets a lower value by itself, so it can show more than Home."""
+def _published_differs(
+    state: dict, value: float | None, published: float | None, config: dict, context: _Context
+) -> Item | None:
+    """Home Assistant shows more than Home: a small excess is held, a larger one ends with the next accepted value."""
     if value is None or published is None or not state.get("ha_publish_enabled"):
         return None
-    if round(published, PUBLISHED_DECIMALS) <= round(value, PUBLISHED_DECIMALS):
+    if excess(published, value) <= 0:
         return None
+    ends = "until the meter has reached it" if is_held(published, value, config) else "until the next accepted reading"
     return Item(
         "Home Assistant shows another value",
-        f"It keeps {context.amount(published)}, the highest value it got, until the meter has passed it.",
+        f"It keeps {context.amount(published)} {ends}. The accepted value is {context.value} {context.unit}.",
         f"To send {context.value} now, set it as the value on the Config page.",
     )
 
@@ -460,6 +463,7 @@ def _checks(
     mqtt: Item | None,
     published_value: float | None,
     confirmation: dict | None,
+    config: dict,
     context: _Context,
 ) -> list[Item]:
     """Everything that needs a look, the most important first."""
@@ -507,7 +511,7 @@ def _checks(
     if mqtt:
         items.append(mqtt)
     if not confirmation:
-        differs = _published_differs(state, value, published_value, context)
+        differs = _published_differs(state, value, published_value, config, context)
         items += [differs] if differs else []
 
     items += _of_kind(findings, _LEAK, context)
@@ -684,7 +688,7 @@ def build_view(
         config: The running config.
         health: A fresh health result.
         mqtt_connected: Whether the broker is connected.
-        published_value: The value Home Assistant has or gets with the next connection (high-water mark).
+        published_value: The value Home Assistant has or gets with the next connection.
         confirmation: Details of the pending confirmation (``get_confirmation_status``), or None.
     """
     digit_ids, dial_ids = _positions(config)
@@ -696,7 +700,7 @@ def build_view(
 
     findings = _findings(state, health)
     mqtt = None if mqtt_connected else _connection(state, config, confirmation)
-    checks = _checks(state, accepted_value, findings, health, mqtt, published_value, confirmation, context)
+    checks = _checks(state, accepted_value, findings, health, mqtt, published_value, confirmation, config, context)
     status = _status(state, accepted_value, findings, checks, health, confirmation, context)
 
     threshold = (config.get("inference") or {}).get("confidence_threshold", 0)

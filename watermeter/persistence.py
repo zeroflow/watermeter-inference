@@ -27,10 +27,11 @@ class StateStore:
         last_update_time: Optional[datetime],
         published_value: Optional[float] = None,
         rate_history: Optional[list[tuple[float, datetime]]] = None,
+        last_reset: Optional[str] = None,
     ) -> None:
-        """Save state to disk. None for ``published_value`` or ``rate_history`` keeps what is stored."""
+        """Save state to disk. None for ``published_value``, ``rate_history`` or ``last_reset`` keeps what is stored."""
         try:
-            stored = self._load_raw() if published_value is None or rate_history is None else {}
+            stored = self._load_raw() if None in (published_value, rate_history, last_reset) else {}
             if published_value is None:
                 published_value = stored.get("published_value")
             if rate_history is None:
@@ -43,6 +44,9 @@ class StateStore:
                 "published_value": published_value,
                 "rate_history": history,  # unknown to older versions, which ignore it
             }
+            last_reset = last_reset or stored.get("last_reset")
+            if last_reset:
+                state["last_reset"] = last_reset  # only from the first new meter cycle on
 
             # Write to temp file then rename for atomic save (prevents corruption on crash)
             fd, tmp_path = tempfile.mkstemp(dir=self.file_path.parent, suffix=".tmp")
@@ -80,8 +84,17 @@ class StateStore:
             return None, None
 
     def load_published_value(self) -> Optional[float]:
-        """Highest value ever published to HA (high-water mark), or None."""
+        """The last value for Home Assistant, or None."""
         return self._load_raw().get("published_value")
+
+    def load_last_reset(self) -> Optional[str]:
+        """Start of the current meter cycle with its offset, or None if none was announced yet."""
+        text = self._load_raw().get("last_reset")
+        try:
+            return text if text and datetime.fromisoformat(text).tzinfo else None
+        except (TypeError, ValueError):
+            logger.warning("Ignored the stored start of the meter cycle, which is not a time")
+            return None
 
     def load_rate_history(self, previous_value: Optional[float], max_size: int) -> list[tuple[float, datetime]]:
         """Newest readings that fit ``previous_value``, oldest first.
@@ -128,7 +141,11 @@ class StateStore:
             return {}
 
     def clear(self) -> None:
-        """Clear persisted state."""
+        """Forget the accepted value and its history. What Home Assistant still has stays."""
+        published_value, last_reset = self.load_published_value(), self.load_last_reset()
+        if published_value is not None or last_reset:
+            self.save(None, None, published_value=published_value, rate_history=[], last_reset=last_reset)
+            return
         try:
             if self.file_path.exists():
                 self.file_path.unlink()

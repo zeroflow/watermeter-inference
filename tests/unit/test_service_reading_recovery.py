@@ -1,4 +1,4 @@
-"""Service-level tests: published high-water mark and reading recovery.
+"""Service-level tests: published value at the start and reading recovery.
 """
 
 import asyncio
@@ -26,119 +26,52 @@ PLAUSIBILITY = {
 }
 
 
-def _make_publish_service(tmp_path=None):
+def _make_service_with_state(tmp_path, content=None):
+    """Service with only its state; what is published over whole sequences is in test_published_value.py."""
     svc = object.__new__(WatermeterService)
+    svc.config = {"images": {}, "detection": {"digits": {"count": 3}}, "plausibility": dict(PLAUSIBILITY)}
     svc._state = MeterState(ha_publish_enabled=True)
-    svc._mqtt = MagicMock()
-    svc._mqtt.publish_to_mqtt = AsyncMock()
-    svc._state_store = StateStore(str(tmp_path / "state.json")) if tmp_path else None
-    return svc
-
-
-def _published(svc):
-    return svc._mqtt.publish_to_mqtt.call_args.args[0]
-
-
-def test_publish_never_decreases(tmp_path):
-    svc = _make_publish_service(tmp_path)
-    asyncio.run(svc.publish_to_mqtt(56.5999, [], {}))
-    asyncio.run(svc.publish_to_mqtt(56.5003, [], {}))
-    assert _published(svc) == 56.5999
-
-
-def test_publish_increases_past_high_water(tmp_path):
-    svc = _make_publish_service(tmp_path)
-    asyncio.run(svc.publish_to_mqtt(56.5999, [], {}))
-    asyncio.run(svc.publish_to_mqtt(56.6010, [], {}))
-    assert _published(svc) == 56.6010
-
-
-def test_allow_decrease_overrides_high_water(tmp_path):
-    svc = _make_publish_service(tmp_path)
-    asyncio.run(svc.publish_to_mqtt(56.5999, [], {}))
-    asyncio.run(svc.publish_to_mqtt(40.0, [], {}, allow_decrease=True))
-    assert _published(svc) == 40.0
-    assert svc._state.published_high_water == 40.0
-
-
-def test_high_water_survives_restart(tmp_path):
-    """Review focus 5: after a restart the first publish is still >= the old peak."""
-    svc = _make_publish_service(tmp_path)
-    asyncio.run(svc.publish_to_mqtt(56.5999, [], {}))
-    restarted = _make_publish_service(tmp_path)
-    restarted._state.published_high_water = restarted._state_store.load_published_value()
-    asyncio.run(restarted.publish_to_mqtt(56.5003, [], {}))
-    assert _published(restarted) == 56.5999
-
-
-def _init_mark(tmp_path, content=None):
-    svc = _make_publish_service(tmp_path)
+    svc._state_store = StateStore(str(tmp_path / "state.json"))
     if content is not None:
         (tmp_path / "state.json").write_text(content)
     svc._state.previous_value, svc._state.last_update_time = svc._state_store.load()
-    svc._init_published_high_water()
-    return svc._state.published_high_water
-
-
-def test_init_high_water_old_state_file_falls_back_to_previous_value(tmp_path):
-    assert _init_mark(tmp_path, '{"previous_value": 56.5999, "last_update_time": null}') == 56.5999
-
-
-def test_init_high_water_uses_persisted_value(tmp_path):
-    content = '{"previous_value": 56.5999, "last_update_time": null, "published_value": 57.0}'
-    assert _init_mark(tmp_path, content) == 57.0
-
-
-def test_init_high_water_no_file(tmp_path):
-    assert _init_mark(tmp_path) is None
-
-
-def test_seeded_high_water_is_persisted(tmp_path):
-    """Final review C2: a mark seeded from previous_value must survive a lower save + restart."""
-    svc = _make_publish_service(tmp_path)
-    (tmp_path / "state.json").write_text('{"previous_value": 56.5999, "last_update_time": null}')
-    svc._state.previous_value, svc._state.last_update_time = svc._state_store.load()
-    svc._init_published_high_water()
-    # re-anchor to a lower value: process_reading persists previous_value, the clamped publish does not save
-    svc._state.previous_value = 56.5004
-    svc._state_store.save(56.5004, None)
-    asyncio.run(svc.publish_to_mqtt(56.5004, [], {}))
-    assert _published(svc) == 56.5999
-    assert StateStore(str(tmp_path / "state.json")).load_published_value() == 56.5999
-
-
-def _make_manual_service(tmp_path):
-    svc = _make_publish_service(tmp_path)
-    svc._mqtt.mqtt_client = None  # MQTT not connected -> publish_to_mqtt never called
-    svc.processing_lock = asyncio.Lock()
-    svc._rate_tracker = MagicMock()
-    svc._cancel_confirmation_timer = MagicMock()
-    svc._confirmation_manager = MagicMock()
+    svc._init_published_value()
     return svc
 
 
-def test_manual_set_lowers_high_water_without_mqtt(tmp_path):
-    svc = _make_manual_service(tmp_path)
-    asyncio.run(svc.publish_to_mqtt(56.5999, [], {}))
-    assert svc._state.published_high_water == 56.5999
-    asyncio.run(svc.set_manual_value(40.0))
-    assert svc._state.published_high_water == 40.0
-    assert svc._state_store.load_published_value() == 40.0
+@pytest.mark.parametrize(
+    "content, published, after_reset",
+    [
+        (None, None, False),
+        ('{"previous_value": 56.5999, "last_update_time": null}', 56.5999, False),  # older than published_value
+        ('{"previous_value": 56.5999, "last_update_time": null, "published_value": 57.0}', 57.0, False),
+        ('{"previous_value": null, "last_update_time": null, "published_value": 57.0}', 57.0, True),
+        ('{"previous_value": null, "last_update_time": null, "published_value": null}', None, False),
+    ],
+)
+def test_published_value_at_the_start(tmp_path, content, published, after_reset):
+    state = _make_service_with_state(tmp_path, content)._state
+    assert (state.published_value, state.first_after_reset, state.last_reset) == (published, after_reset, None)
 
 
-def test_reset_previous_value_clears_high_water(tmp_path):
-    svc = _make_manual_service(tmp_path)
-    asyncio.run(svc.publish_to_mqtt(56.5999, [], {}))
-    asyncio.run(svc.reset_previous_value())
-    assert svc._state.published_high_water is None
-    assert svc._state_store.load_published_value() is None
+def test_manual_value_counts_without_mqtt(tmp_path):
+    svc = _make_service_with_state(tmp_path, '{"previous_value": 56.5999, "last_update_time": null}')
+    svc._mqtt = MagicMock(mqtt_client=None, publish_to_mqtt=AsyncMock())
+    svc.processing_lock = asyncio.Lock()
+    svc._rate_tracker = MagicMock(history=[])
+    svc._cancel_confirmation_timer = MagicMock()
+    svc._confirmation_manager = MagicMock()
+    asyncio.run(svc.set_manual_value(56.5))
+    assert svc._state.published_value == svc._state_store.load_published_value() == 56.5
 
 
-def test_meter_state_reset_clears_high_water():
+def test_meter_state_reset_keeps_what_home_assistant_has():
     state = MeterState()
-    state.published_high_water = 1.0
     state.reset()
-    assert state.published_high_water is None
+    assert not state.first_after_reset
+    state.published_value, state.last_reset = 1.0, "2026-01-05T12:00:00+00:00"
+    state.reset()
+    assert (state.published_value, state.last_reset, state.first_after_reset) == (1.0, "2026-01-05T12:00:00+00:00", True)
 
 
 def _make_reading_service(previous_value):
