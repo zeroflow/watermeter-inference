@@ -14,11 +14,24 @@ from typing import List, Optional
 logger = logging.getLogger(__name__)
 
 
+def _is_meter_value(value: object) -> bool:
+    try:
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= float(value) < math.inf
+    except OverflowError:
+        return False
+
+
 class StateStore:
-    """Simple JSON-based state persistence."""
+    """Simple JSON-based state persistence.
+
+    A missing file is a first start. A file without a usable value is a lost value: it is kept aside as
+    ``state.json.damaged``, and this copy marks the loss until the next value is stored or the owner resets the value.
+    """
 
     def __init__(self, file_path: str):
         self.file_path = Path(file_path)
+        self.damaged_path = self.file_path.with_name(self.file_path.name + ".damaged")
+        self.value_lost = False  # set by load(); in memory too, because the file cannot always be moved
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
 
     def save(
@@ -30,6 +43,8 @@ class StateStore:
         last_reset: Optional[str] = None,
     ) -> None:
         """Save state to disk. None for ``published_value``, ``rate_history`` or ``last_reset`` keeps what is stored."""
+        if previous_value is not None:
+            self.value_lost = False  # there is a value again, even if it cannot be stored
         try:
             stored = self._load_raw() if None in (published_value, rate_history, last_reset) else {}
             if published_value is None:
@@ -59,33 +74,88 @@ class StateStore:
                 raise
 
             logger.debug(f"State saved to {self.file_path}")
+            if not self.value_lost:
+                self.damaged_path.unlink(missing_ok=True)
         except Exception as e:
             logger.error(f"Failed to save state: {e}")
 
     def load(self) -> tuple[Optional[float], Optional[datetime]]:
-        """Load state from disk."""
+        """Load the accepted value and its time. ``value_lost`` tells a damaged file from a first start.
+
+        A time that cannot be used is ignored: the value counts, with an unknown age.
+        """
+        self.value_lost = False
         try:
-            if not self.file_path.exists():
-                logger.info(f"No state file found at {self.file_path}")
-                return None, None
-
-            with open(self.file_path, "r") as f:
-                state = json.load(f)
-
-            previous_value = state.get("previous_value")
-            last_update_str = state.get("last_update_time")
-            last_update_time = datetime.fromisoformat(last_update_str) if last_update_str else None
-
-            logger.info(f"State loaded: previous_value={previous_value}, last_update={last_update_time}")
-            return previous_value, last_update_time
-
-        except Exception as e:
-            logger.error(f"Failed to load state: {e}")
+            state = self._read()
+        except FileNotFoundError:
+            logger.info(f"No state file found at {self.file_path}")
+            self.value_lost = os.path.exists(self.damaged_path)
+            if self.value_lost:
+                logger.error("The stored meter value was damaged at an earlier start, and no value was accepted since")
             return None, None
+        except OSError as e:  # the file can be fine, so it stays where it is
+            logger.error(f"The stored meter value cannot be read: {e}")
+            self.value_lost = True
+            return None, None
+        except ValueError as e:
+            self.value_lost = True
+            self._keep_aside(e)
+            return None, None
+
+        previous_value = state.get("previous_value")
+        last_update_time = None
+        text = state.get("last_update_time")
+        if text is not None:
+            try:
+                last_update_time = datetime.fromisoformat(text)
+                if last_update_time.tzinfo is not None:
+                    raise ValueError("it has an offset")
+                last_update_time.astimezone()  # the health result needs it
+            except (TypeError, ValueError, OverflowError) as e:
+                logger.warning(f"Ignored the stored time of the last reading, which cannot be used: {e}")
+                last_update_time = None
+
+        logger.info(f"State loaded: previous_value={previous_value}, last_update={last_update_time}")
+        return previous_value, last_update_time
+
+    def _read(self) -> dict:
+        """The stored keys. Raises OSError if there is no readable file, ValueError if it is damaged."""
+        with open(self.file_path, "rb") as f:
+            content = f.read()
+        try:
+            state = json.loads(content.decode("utf-8"))
+        except RecursionError as e:
+            raise ValueError("nested too deeply") from e
+        if not isinstance(state, dict):
+            raise ValueError("not a JSON object")
+        value = state.get("previous_value")
+        if value is not None and not _is_meter_value(value):
+            raise ValueError("the meter value is not a usable number")
+        return state
+
+    def _keep_aside(self, damage: Exception) -> None:
+        try:
+            os.replace(self.file_path, self.damaged_path)
+            kept = f"kept as {self.damaged_path.name}"
+        except OSError as e:
+            kept = f"it could not be moved aside: {e}"
+        logger.error(f"The stored meter value is lost, {self.file_path} is damaged ({damage}); {kept}")
+
+    def forget_lost_value(self) -> None:
+        """The owner has reset the value: a loss does not matter any more."""
+        self.value_lost = False
+        try:
+            self.damaged_path.unlink(missing_ok=True)
+        except OSError as e:
+            logger.error(f"Failed to delete {self.damaged_path}: {e}")
 
     def load_published_value(self) -> Optional[float]:
         """The last value for Home Assistant, or None."""
-        return self._load_raw().get("published_value")
+        value = self._load_raw().get("published_value")
+        if value is not None and not _is_meter_value(value):
+            logger.warning("Ignored the stored value for Home Assistant, which is not a usable number")
+            return None
+        return value
 
     def load_last_reset(self) -> Optional[str]:
         """Start of the current meter cycle with its offset, or None if none was announced yet."""
@@ -129,19 +199,17 @@ class StateStore:
     def _load_raw(self) -> dict:
         """The stored keys, or an empty dict if there is no readable file."""
         try:
-            if not self.file_path.exists():
-                return {}
-            with open(self.file_path, "r") as f:
-                state = json.load(f)
-            if not isinstance(state, dict):
-                raise ValueError("not a JSON object")
-            return state
-        except Exception as e:
+            return self._read()
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as e:
             logger.error(f"Failed to read {self.file_path}: {e}")
             return {}
 
     def clear(self) -> None:
         """Forget the accepted value and its history. What Home Assistant still has stays."""
+        if self.value_lost:
+            return  # nothing is stored; a declined first value must not end the loss
         published_value, last_reset = self.load_published_value(), self.load_last_reset()
         if published_value is not None or last_reset:
             self.save(None, None, published_value=published_value, rate_history=[], last_reset=last_reset)

@@ -86,6 +86,7 @@ class HealthSnapshot:
     consecutive_rejections: int = 0
     rejection_reason: str | None = None
     waiting_since: datetime | None = None  # a doubtful step waits for more readings (plausibility.py)
+    value_lost: bool = False  # the stored value could not be read and none was accepted since (persistence.py)
 
 
 @dataclass(frozen=True)
@@ -186,6 +187,14 @@ def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> H
         else:
             reason = "pipeline_failed"
         return result(reason, _with_detail(text, detail), hint)
+
+    if snapshot.value_lost:  # at once: Home Assistant still shows the value from before
+        return result(
+            "value_lost",
+            "The stored meter value could not be read and is lost.",
+            "Enter the value of the meter on the Config page. That ends the wait at once. "
+            "Otherwise a reading counts again when all digits are clear and three readings in a row agree.",
+        )
 
     if snapshot.consecutive_rejections >= limits.max_rejections:
         return result(

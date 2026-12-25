@@ -14,7 +14,7 @@ from .findings import note
 from .position_utils import get_position_ids
 from .rate_tracker import RateTracker
 from .reanchor import AgreeingSteps, ReanchorTracker
-from .whole_number import wheel_at_rest
+from .whole_number import UNKNOWN_GAP_HOURS, wheel_at_rest
 
 logger = logging.getLogger(__name__)
 
@@ -348,7 +348,8 @@ class PlausibilityChecker:
         ``max_rate_per_reading``. Re-anchor once ``reanchor_after`` consecutive rejected
         readings agree with each other (steps within ``max_rate_per_reading``, so 0.1-dial
         flips do not break the run) and the jump fits ``max_rate_per_hour`` over the time
-        since the last accepted reading. Returns None while the reading stays rejected.
+        since the last accepted reading. An unknown time counts as a day, as for the whole number.
+        Returns None while the reading stays rejected.
         """
         if self._reanchor is not None:
             self._reanchor.reset()
@@ -358,10 +359,12 @@ class PlausibilityChecker:
             self._forward_run.append(new_value)
         else:
             self._forward_run = [new_value]
-        if required <= 0 or last_update_time is None or len(self._forward_run) < required:
+        if required <= 0 or len(self._forward_run) < required:
             return None
 
-        hours = (datetime.now() - last_update_time).total_seconds() / 3600
+        hours = UNKNOWN_GAP_HOURS
+        if last_update_time is not None:
+            hours = (datetime.now() - last_update_time).total_seconds() / 3600
         if value_diff > config["max_rate_per_hour"] * hours:
             return None
 
