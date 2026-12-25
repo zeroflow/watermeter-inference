@@ -21,7 +21,7 @@ from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.error import YAMLError
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString, SingleQuotedScalarString
 
-from . import config_store
+from . import config_check, config_store
 from .config_store import config_lock
 
 logger = logging.getLogger(__name__)
@@ -105,10 +105,24 @@ def load_runtime_config(path: Union[str, Path]) -> Dict[str, Any]:
     Only the MQTT username and password can reference environment variables. Other fields are shown on pages, in
     logs or on MQTT, where a reference would reveal any variable to whoever may edit the config.
 
+    A setting that the service cannot use counts as missing and is named in the log, see config_check.
+
     Raises:
-        ValueError: the file is not valid YAML, see load_config().
+        ConfigUnreadable: the file cannot be read, is not valid YAML or has no settings.
     """
-    config = _parse(config_store.read_text(path), Path(path).name, yaml.safe_load)
+    name = Path(path).name
+    try:
+        text = config_store.read_text(path)
+    except OSError as exc:
+        raise ConfigUnreadable(f"{name} cannot be read: {exc.strerror}") from exc
+    except UnicodeDecodeError:  # its message quotes the content
+        raise ConfigUnreadable(f"{name} is not a text file in UTF-8") from None
+    config = _parse(text, name, yaml.safe_load)
+    if not isinstance(config, dict):
+        raise ConfigUnreadable(f"{name} is empty or has no sections")
+    config, unusable = config_check.check(config, CONFIG_SCHEMA)
+    for entry in unusable:
+        logger.warning(f"{name}: {entry.message}")
     mqtt = _section(config, "mqtt")
     for note in login_notes(mqtt):
         logger.warning(note)
@@ -198,12 +212,21 @@ def update_config(path: Union[str, Path], updater) -> "CommentedMap":
         The updated config (CommentedMap)
     """
 
-
     def build(config: CommentedMap) -> CommentedMap:
+        fill_empty_sections(config)
         updater(config)
         return config
 
     return rewrite_config(path, build)
+
+
+def fill_empty_sections(config: Any, schema: Optional[Dict[str, Any]] = None) -> None:
+    """Turn sections without content (``detection:``) into empty mappings, so that a page can add settings to them."""
+    for key, part in (schema or CONFIG_SCHEMA)["properties"].items():
+        if part.get("type") == "object" and isinstance(config, dict) and key in config:
+            if config[key] is None:
+                config[key] = CommentedMap()
+            fill_empty_sections(config[key], part)
 
 
 def rewrite_config(
@@ -286,6 +309,27 @@ def validate_config(yaml_string: str) -> Dict[str, Any]:
 
     except Exception as e:
         return {"valid": False, "error": str(e)}
+
+
+class UnusableSettings(ValueError):
+    """The service could not use the config. The message is meant for the user and quotes no value."""
+
+
+def unusable_settings(config: Any) -> list[config_check.Unusable]:
+    """Settings of a stored or submitted config that the service cannot use, as the service will read the file.
+
+    Raises:
+        SecretError: the service could not read the file at all.
+    """
+    return config_check.check(_as_service(config), CONFIG_SCHEMA)[1]
+
+
+def refuse_unusable_settings(config: Any) -> None:
+    """Raise if the service could not use a setting. Only for the editor: other pages change single, checked settings
+    and must work while an old unusable value is in the file."""
+    unusable = unusable_settings(config)
+    if unusable:
+        raise UnusableSettings(f"These settings cannot be used: {'; '.join(map(str, unusable))}")
 
 
 # ── Secrets ───────────────────────────────────────────────────────────────
@@ -511,15 +555,22 @@ def new_reference(mqtt: Dict[str, Any], stored: Dict[str, Any]) -> Optional[str]
 def service_mqtt(config: Any) -> Dict[str, Any]:
     """The mqtt section as the service will read it from the file.
 
-    The service uses PyYAML. It resolves some values differently than ruamel, for example the port 03533.
-
     Raises:
         SecretError: the written config could not be read again.
+    """
+    return dict(_section(_as_service(config), "mqtt"))
+
+
+def _as_service(config: Any) -> Dict[str, Any]:
+    """The config as the service will read it from the file, before any check.
+
+    The service uses PyYAML. It resolves some values differently than ruamel, for example the port 03533.
     """
     text = dump_config_string(config)
     _reload(text)
     try:
-        return dict(_section(yaml.safe_load(text), "mqtt"))
+        loaded = yaml.safe_load(text)
+        return loaded if isinstance(loaded, dict) else {}
     except Exception:  # the messages can quote values
         raise SecretError(
             "The config contains a value or tag that cannot be read by the service, so it is not saved."

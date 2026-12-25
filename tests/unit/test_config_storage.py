@@ -285,7 +285,7 @@ class TestConcurrentSaves:
         saved = yaml.safe_load(path.read_text())
         assert saved["detection"]["fisheye_correction"] == 0.1 and saved["detection"]["rotation"]
         assert saved["inference"]["arrows_mode"] == "opencv" and saved["trigger"]["cyclic_interval"] >= 100
-        assert mock_service.config == saved
+        assert mock_service.config == config_utils.load_runtime_config(path)
         assert len(applied) == 20
 
     def test_cancelled_request_is_still_applied(self, path, monkeypatch):
