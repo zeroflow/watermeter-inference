@@ -35,9 +35,9 @@ Start after `harden-behind-auth` is finished. Order follows the style guide.
 ## 4. Label
 
 - [x] 4.1 Add undo, collision-safe names, `exclude` and `filename` to the label routes (D9); verify tests for label and delete undo with helper image, second undo, changed target, same names, path traversal and only skipped images left
-- [ ] 4.2 Rebuild the page with image, keypad, Undo and Skip (D10); verify in a browser: digits, NAN, dials, Backspace, suggestion, held key, touch
-- [ ] 4.3 Show the remaining images as numbers and remove the progress bars; verify they change after label, delete and undo
-- [ ] 4.4 Describe keys and undo in the README; verify against the page
+- [x] 4.2 Rebuild the page with image, keypad, Undo and Skip (D10); verify in a browser: digits, NAN, dials, Backspace, suggestion, held key, touch
+- [x] 4.3 Show the remaining images as numbers and remove the progress bars; verify they change after label, delete and undo
+- [x] 4.4 Describe keys and undo in the README; verify against the page
 
 ## 5. Training and Explore
 

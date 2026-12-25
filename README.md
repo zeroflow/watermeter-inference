@@ -29,7 +29,7 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 - **Smart Validation**: Multi-stage correction engine — spatial consistency checks, cross-arrow validation, temporal plausibility limits
 - **MQTT Integration**: Publishes readings and status to Home Assistant via paho-mqtt v2; supports MQTT Discovery (20 entities auto-configured)
 - **Benchmarking**: Evaluate models against labeled ground truth datasets; persistent benchmark results per model
-- **Interactive Labeling**: Browser-based labeling UI with keyboard shortcuts, mislabel detection, and deduplication
+- **Interactive Labeling**: One press labels a digit, two label a dial, with undo and skip (see [Labeling images](#labeling-images)); mislabel detection and deduplication
 - **ROI Configuration**: 5-step visual wizard for defining digit, analog arrow, and alignment marker regions
 - **Leak Detection**: Continuous consumption monitoring using a rate history ring buffer; configurable threshold and window
 - **User Confirmation**: Route uncertain readings to Home Assistant for manual verification; configurable timeout and fallback
@@ -257,6 +257,24 @@ docker exec -it -u watermeter <container> python3 -m watermeter set-password
 Running the command without `-u watermeter` also works, because the file is handed back to the app user afterwards. As an alternative, delete `./data/auth.json` on the host; the setup page then returns, and anyone who can open the page can set a new password, so do this only on a network you trust. If you use a password seed, restart the container after deleting the file.
 
 If `auth.json` is damaged or unreadable, the web UI answers HTTP 503 until the file is fixed or deleted; `/health` keeps working.
+
+## Labeling images
+
+The Label page shows one unlabeled image after the other, digits before dials. A complete value is saved at once and the next image appears. The keypad works with mouse and touch, the keyboard does the same:
+
+| Key | Effect |
+|-----|--------|
+| `0` to `9` | Digit: saves it. Dial: first the whole number, then the tenth, so `3` `7` saves 3.7 |
+| `N` | Digit that cannot be read: saves NAN |
+| `Backspace` | Dial: clears the first digit |
+| `Enter` | Uses the suggested value, if the image has one |
+| `U` | Undo |
+| `S` | Skip: the image stays unlabeled and comes back after the others |
+| `D` | Deletes an unusable image |
+
+Undo takes back the last label or deletion and shows that image again. Only one step can be undone. It still works after a reload in the same browser tab, but not once another image was labeled or deleted.
+
+For a quarter of a second after a new image appears, entries are ignored, so a double tap does not label an image you have not seen.
 
 ## Key API Endpoints
 
