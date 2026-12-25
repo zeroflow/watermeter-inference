@@ -170,10 +170,10 @@ def test_refused_reading_changes_nothing_during_a_hold(tmp_path, monkeypatch, un
         if unreadable:
             await b.read(digits=("0", "ERROR", "2"))
         else:
-            await read(b, 90.0)
+            await read(b, 90.5)
         message = b.sent()[-1]
         assert message["status"] == "rejected"
-        assert (message["water_usage"], message["water_usage_raw"]) == (12.44, 12.34 if unreadable else 90.0)
+        assert (message["water_usage"], message["water_usage_raw"]) == (12.44, 12.34 if unreadable else 90.5)
 
     run(tmp_path, monkeypatch, scenario)
 
@@ -209,11 +209,10 @@ def test_update_of_an_install_stuck_at_its_maximum(tmp_path, monkeypatch):
 
 
 def test_rollover_and_restart(tmp_path, monkeypatch):
-    """At rest after the rollover, so that the baseline follows; the direct way comes with D4."""
-
     async def scenario(b):
         await read(b, 999.9)
-        await read(b, 0.01, times=6)
+        await read(b, 0.01)
+        assert b.service.previous_value == 0.01 and b.service.current_state["status"] == "ok"
         message = b.sent()[-1]
         assert message["water_usage"] == 0.01
         cycle = message["last_reset"]
@@ -232,10 +231,10 @@ def test_rollover_and_restart(tmp_path, monkeypatch):
 def test_second_cycle_gets_a_new_time(tmp_path, monkeypatch):
     async def scenario(b):
         await b.service.set_manual_value(999.9)
-        await read(b, 0.01, times=6)
+        await read(b, 0.01)
         first = b.sent()[-1]["last_reset"]
         await b.service.set_manual_value(999.9)
-        await read(b, 0.01, times=6)
+        await read(b, 0.01)
         assert b.sent()[-1]["last_reset"] > first
 
     run(tmp_path, monkeypatch, scenario)
@@ -246,8 +245,10 @@ def test_second_cycle_gets_a_new_time(tmp_path, monkeypatch):
     [
         (0, 0.9, 0.01, True),  # dials only: the range is 1 m³
         (0, 0.5, 0.0, False),  # exactly half
-        (3, 600.0, 99.0, True),
-        (3, 599.0, 99.0, False),  # exactly half: a correction
+        (3, 999.9, 300.0, True),  # stuck at the maximum since a rollover
+        (3, 900.0, 399.0, True),
+        (3, 900.0, 400.0, False),  # exactly half: a correction
+        (3, 899.0, 99.0, False),  # not from the top: a correction
         (5, 60000.0, 20000.0, False),
     ],
 )
@@ -257,6 +258,72 @@ def test_rollover_depends_on_the_range_of_the_meter(digit_count, published, acce
     state.published_value = published
     follow_accepted(state, accepted, config)
     assert state.published_value == accepted and (state.last_reset is not None) is cycle
+
+
+@pytest.mark.parametrize("wrong, right", [(712.5, 112.5), (612.5, 12.5), (812.5, 12.5)])
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_correction_of_the_first_digit_is_not_a_rollover(tmp_path, monkeypatch, wrong, right, by_hand):
+    async def scenario(b):
+        await read(b, wrong)
+        await (b.service.set_manual_value(right) if by_hand else read(b, right, times=6))
+        message = b.sent()[-1]
+        assert message["water_usage"] == right and "last_reset" not in message
+        assert statistics_sum(*as_home_assistant_sees_it(b.sent())) == right - wrong
+
+    run(tmp_path, monkeypatch, scenario)
+
+
+def test_rollover_entered_by_hand(tmp_path, monkeypatch):
+    async def scenario(b):
+        await read(b, 999.5)
+        await b.service.set_manual_value(3.2)
+        assert usage(b) == 3.2 and b.sent()[-1]["last_reset"]
+
+    run(tmp_path, monkeypatch, scenario)
+
+
+def test_rollover_while_water_runs(tmp_path, monkeypatch):
+    """Every step counts at once, and the values before zero do not disturb the flow afterwards."""
+
+    async def scenario(b):
+        for number in range(12):
+            value = round((999.9 + number * 0.02) % 1000, 4)
+            await read(b, value)
+            assert usage(b) == b.service.previous_value == value
+            assert b.service.current_state["last_rejected_value"] is None
+        assert all(v < 1 for v, _ in b.service._rate_tracker.history)
+        assert len({m.get("last_reset") for m in b.sent()}) == 2
+
+    run(tmp_path, monkeypatch, scenario)
+
+
+def test_rollover_during_a_downtime(tmp_path, monkeypatch):
+    """The fall alone would not show it: the reading passed zero. The usual number of readings must agree."""
+
+    async def scenario(b):
+        await read(b, 890.5)
+        await read(b, 5.3, after=60 * 86400)
+        assert usage(b) == 890.5 and "114.8000" in b.service.current_state["warnings"][0]
+        await read(b, 5.3, times=5)
+        assert usage(b) == 5.3 and b.sent()[-1]["last_reset"]
+        assert "890.5000" in b.service.current_state["warnings"][0]
+
+    run(tmp_path, monkeypatch, scenario)
+
+
+def test_step_over_zero_by_mistake_is_one_cycle(tmp_path, monkeypatch):
+    """The first dial is read 0.1 too far just before zero. The value waits at zero for the meter."""
+
+    async def scenario(b):
+        await read(b, 999.95)
+        await b.read(digits=("9", "9", "9"), dials=dials(0.05))
+        cycle = b.sent()[-1]["last_reset"]
+        await read(b, 999.95, times=6)
+        assert (b.service.previous_value, usage(b)) == (0.0, 0.05)
+        await read(b, 999.98, 0.02, 0.08)
+        assert usage(b) == 0.08 and b.sent()[-1]["last_reset"] == cycle
+
+    run(tmp_path, monkeypatch, scenario)
 
 
 async def by_reading(b, value):
@@ -324,6 +391,7 @@ def test_cycle_that_could_not_be_sent_comes_after_the_reconnect(tmp_path, monkey
 # ----- Confirmation -----
 
 CONFIRM = {"confirmation": {"enabled": True}}
+UNSURE_DIALS = {"confidence": {"analog_1": 0.5, "analog_2": 0.5}}
 UNSURE = {"confidence": {"digit_3": 0.5, "digit_2": 0.5}}
 
 
@@ -341,6 +409,20 @@ def test_first_value_after_a_reset_waits_for_a_confirmation(tmp_path, monkeypatc
         assert usage(b) == published and ("last_reset" in b.sent()[-1]) is cycle
         assert stored(tmp_path)["published_value"] == published
         assert ("last_reset" in stored(tmp_path)) is cycle
+
+    run(tmp_path, monkeypatch, scenario, **CONFIRM)
+
+
+@pytest.mark.parametrize("answer, cycle", [("confirm", True), ("reject", False), ("correct:999.95", False)])
+def test_rollover_waits_for_a_confirmation(tmp_path, monkeypatch, answer, cycle):
+    async def scenario(b):
+        await read(b, 999.9)
+        await read(b, 0.01, **UNSURE_DIALS)
+        assert b.service._pending_confirmation and "last_reset" not in b.sent()[-1]
+        await b.answer(answer)
+        assert ("last_reset" in b.sent()[-1]) is cycle and usage(b) == {"confirm": 0.01, "reject": 999.9}.get(
+            answer, 999.95
+        )
 
     run(tmp_path, monkeypatch, scenario, **CONFIRM)
 
@@ -435,8 +517,8 @@ class NoTruthTest(jinja2.Undefined):
         ([12.34, 12.44, *[12.34] * 6], 0.1),  # held
         ([12.34, 12.44, *[12.34] * 6, 12.4, 12.45], 0.11),  # and caught up
         ([12.34, 12.4, 12.5, 12.6, *[12.34] * 6, 12.35], 0.01),  # corrected
-        ([999.9, *[0.01] * 6, 0.02], 0.02),  # rollover: 0.1 up to the zero are not counted, never too much
-        ([999.9, *[0.01] * 6, "restart", 0.02], 0.02),
+        ([999.9, 0.01, 0.02], 0.02),  # rollover: 0.1 up to the zero are not counted, never too much
+        ([999.9, 0.01, "restart", 0.02], 0.02),
         ([512.0, "reset", 0.3, 0.31], 0.31),  # new meter
         ([512.0, "reset", 512.02], 0.02),  # same meter
         ([18.5, ("hand", 13.5)], -5),

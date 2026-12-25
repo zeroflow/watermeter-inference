@@ -256,7 +256,6 @@ def inputs(tmp_path_factory):
     regressor = root / "models" / "regressor"
     shutil.copytree(root / "models" / "arrows", regressor)
     (regressor / "metadata.json").write_text('{"training_mode": "continuous"}')
-    config["plausibility"]["max_rate_per_reading"] = 10000  # the start value of 0 is far from the snapshot
     # Settings that must have no effect in a replay
     config["homeassistant"]["enabled"] = True
     config["confirmation"].update(enabled=True, min_warnings=0)
@@ -274,7 +273,7 @@ def inputs(tmp_path_factory):
         for name in ("a.jpg", "b.jpg", "c.jpg"):
             shutil.copy(snapshot, root / "crops" / kind / "0" / name)
     spec = {
-        "sequences": [{"name": "day", "frames": "frames", "start_value": 0.0}],
+        "sequences": [{"name": "day", "frames": "frames", "start_value": 35.9}],
         "setups": [
             {"name": "classifier"},
             {"name": "regressor", "inference": {"arrows_model": f"models/regressor/{models['arrows']}.xml"}},
@@ -348,10 +347,9 @@ def test_start_value_and_clock_reach_the_service(inputs, tmp_path):
         (root / "spec.json").write_text(json.dumps(spec))
         return list(_run(root, tmp_path / f"{start_value}.json")["frames"]["opencv"]["day"].values())
 
-    far = replay(5000.0)
-    assert {r["status"] for r in far} == {"rejected"}
-    near = replay(far[0]["rejected"])
-    assert [r["accepted"] for r in near] == [far[0]["rejected"]] * 3
+    assert {r["status"] for r in replay(5000.0)} == {"rejected"}
+    near = {r["accepted"] for r in replay(35.9)}
+    assert len(near) == 1 and 35.9 < near.pop() < 36.05
 
 
 def test_failed_inference_fails_the_run(inputs, tmp_path):

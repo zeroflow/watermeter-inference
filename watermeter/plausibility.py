@@ -134,8 +134,16 @@ class PlausibilityChecker:
         new_value: float,
         previous_value: Optional[float],
         last_update_time: Optional[datetime],
+        *,
+        clear: bool = True,
+        rolled_over: bool = False,
     ) -> PlausibilityResult:
-        """Validate a new reading; return validity, warnings and the baseline to adopt."""
+        """Validate a new reading; return validity, warnings and the baseline to adopt.
+
+        ``clear``: every digit was read clearly. On a meter without dials, a reading that is not does not count
+        towards a move of the baseline. With dials, an unclear digit has already been settled or refused.
+        ``rolled_over``: the meter passed its highest value and started at zero again since ``previous_value``.
+        """
         warnings: List[str] = []
         config = self.config["plausibility"]
 
@@ -145,9 +153,13 @@ class PlausibilityChecker:
             return PlausibilityResult(True, warnings, baseline=new_value)
 
         tolerance = float(config.get("reverse_tolerance", 0.002))
+        # Seen from the new cycle, the previous value of a meter that rolled over lies below zero
+        digit_ids, arrow_ids = get_position_ids(self.config)
+        start = previous_value - 10 ** len(digit_ids) if rolled_over else previous_value
+        counts = clear or bool(arrow_ids)
 
         # Reverse detection with jitter band and re-anchoring
-        if config["enable_reverse_detection"] and new_value < previous_value:
+        if config["enable_reverse_detection"] and new_value < start:
             if new_value >= previous_value - tolerance:
                 msg = f"Minor reverse (jitter): {previous_value:.4f} → {new_value:.4f}, holding previous value"
                 warnings.append(note(msg, "small_step_back", value=new_value, previous=previous_value))
@@ -156,7 +168,7 @@ class PlausibilityChecker:
                 return PlausibilityResult(True, warnings, baseline=previous_value)
 
             tracker = self._get_reanchor_tracker(config, tolerance)
-            if tracker is not None and tracker.add(new_value):
+            if tracker is not None and counts and tracker.add(new_value):
                 msg = (
                     f"Re-anchoring baseline {previous_value:.4f} → {new_value:.4f} "
                     f"after {tracker.required} consistent readings"
@@ -176,11 +188,13 @@ class PlausibilityChecker:
 
         # Rate check
         if config["enable_rate_limit"]:
-            value_diff = new_value - previous_value
+            value_diff = new_value - start
 
             # Max rate per reading - immediate rejection (time-independent)
             if value_diff > config["max_rate_per_reading"]:
-                caught_up = self._forward_reanchor(new_value, previous_value, last_update_time, config)
+                caught_up = None
+                if counts:
+                    caught_up = self._forward_reanchor(new_value, value_diff, previous_value, last_update_time, config)
                 if caught_up is not None:
                     return caught_up
                 msg = f"Change per reading too high: {value_diff:.4f} m³ (max: {config['max_rate_per_reading']})"
@@ -223,11 +237,14 @@ class PlausibilityChecker:
                             logger.warning(msg)
 
         self.reset_reanchor()
+        if rolled_over:
+            self._rate_tracker.reset()  # its values belong to the cycle before
         return PlausibilityResult(True, warnings, baseline=new_value)
 
     def _forward_reanchor(
         self,
         new_value: float,
+        value_diff: float,
         previous_value: float,
         last_update_time: Optional[datetime],
         config: dict,
@@ -252,7 +269,7 @@ class PlausibilityChecker:
             return None
 
         hours = (datetime.now() - last_update_time).total_seconds() / 3600
-        if new_value - previous_value > config["max_rate_per_hour"] * hours:
+        if value_diff > config["max_rate_per_hour"] * hours:
             return None
 
         # Lowest value of the run, so the next reading does not look like a reverse

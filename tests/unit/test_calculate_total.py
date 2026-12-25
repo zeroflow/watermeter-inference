@@ -4,9 +4,15 @@ import logging
 
 import pytest
 
-from watermeter.position_utils import calculate_total, resolve_arrows
+from watermeter import position_utils
+from watermeter.position_utils import resolve_arrows
 
 CONFIG = {"images": {"process_separate": False}, "detection": {"digits": {"count": 3}, "analogs": {"count": 4}}}
+
+
+def calculate_total(*args, **kwargs):
+    """A reading five minutes after the last accepted one. Gaps: test_whole_number.py."""
+    return position_utils.calculate_total(*args, hours=5 / 60, **kwargs)
 
 
 def preds(digits, arrows):

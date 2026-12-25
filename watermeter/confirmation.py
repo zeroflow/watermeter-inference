@@ -286,7 +286,8 @@ class ConfirmationManager:
         if payload == "confirm":
             self._logger.info("User confirmed the reading")
             # Reading was already optimistically applied -- store it as confirmed and publish to HA
-            follow_accepted(state, pending["value"], self.config)
+            rolled_over = (pending.get("raw_values") or {}).get("rolled_over", False)
+            follow_accepted(state, pending["value"], self.config, rolled_over=rolled_over)
             if self._state_store:
                 self._state_store.save(
                     state.previous_value,

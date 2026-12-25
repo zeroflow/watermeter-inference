@@ -559,14 +559,14 @@ def test_value_is_never_accepted_after_the_camera_failed(tmp_path, monkeypatch):
 def test_rejected_reading_keeps_the_rollers_and_shows_the_new_evidence(tmp_path, monkeypatch):
     async def scenario(b):
         await b.read()
-        await b.read(digits=("0", "1", "5"), dials=("9.0", "0.0", "0.0", "0.0"))
+        await b.read(digits=("0", "1", "5"), dials=("5.0", "0.0", "0.0", "0.0"))
         return b.service.reading_view(), b.service.current_state["total_value"]
 
     result, total = follow(tmp_path, monkeypatch, scenario)
-    assert total == 15.9, "the API field keeps its meaning"
+    assert total == 15.5, "the API field keeps its meaning"
     assert "".join(c.digit for c in result.columns) == "0123000" and result.value_text == "12.3000"
-    assert [c.raw for c in result.columns[:4]] == ["0", "1", "5", "9.0"]
-    assert "15.9000" in result.status.text and "12.3000 m³ still counts" in result.status.text
+    assert [c.raw for c in result.columns[:4]] == ["0", "1", "5", "5.0"]
+    assert "15.5000" in result.status.text and "12.3000 m³ still counts" in result.status.text
 
 
 def test_pending_value_is_flagged_and_goes_back_when_declined(tmp_path, monkeypatch):
