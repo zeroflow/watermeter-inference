@@ -38,6 +38,7 @@ def waits(b):
 @pytest.mark.parametrize("errors", [1, 2])
 def test_misread_first_dial_changes_nothing(tmp_path, monkeypatch, interval, errors):
     async def scenario(b):
+        await b.start(12.34)
         await read(b, 12.34, times=6, after=interval)
         for _ in range(errors):
             await read(b, 12.44, after=interval)
@@ -53,7 +54,8 @@ def test_misread_first_dial_while_water_flows(tmp_path, monkeypatch):
     """Every minute the error stands out. Every five minutes it does not: it is accepted, then corrected."""
 
     async def scenario(b):
-        await read(b, 12.3, 12.32, after=MINUTE)
+        await b.start(12.3)
+        await read(b, 12.32, after=MINUTE)
         await read(b, 12.44, after=MINUTE)
         assert waits(b)
         await read(b, 12.36, after=MINUTE)
@@ -77,6 +79,7 @@ def test_misread_first_dial_while_water_flows(tmp_path, monkeypatch):
 def test_normal_use_counts_at_once(tmp_path, monkeypatch, interval, flow):
     async def scenario(b):
         value = 12.3
+        await b.start(value)
         for _ in range(12):
             await read(b, value, after=interval)
             assert usage(b) == b.service.previous_value == value and state(b)["status"] in ("ok", "warning")
@@ -90,6 +93,7 @@ def test_fast_flow_counts_with_the_third_reading(tmp_path, monkeypatch, interval
     """1.8, 1.56 and, for the steps of exactly 0.1, 0.4 m³ per hour. The steps add up to more than one may be."""
 
     async def scenario(b):
+        await b.start(12.75)
         await read(b, 12.75, times=20, after=interval)
         accepted = 12.75
         for number in range(1, 13):
@@ -108,6 +112,7 @@ def test_fast_flow_counts_with_the_third_reading(tmp_path, monkeypatch, interval
 
 def test_short_burst_counts_with_the_third_reading_too(tmp_path, monkeypatch):
     async def scenario(b):
+        await b.start(12.3)
         await read(b, 12.3, times=3, after=MINUTE)
         await read(b, 12.33, times=2, after=MINUTE)
         assert waits(b)
@@ -119,7 +124,7 @@ def test_short_burst_counts_with_the_third_reading_too(tmp_path, monkeypatch):
 
 def test_noise_between_two_quick_readings_does_not_wait(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 12.3)
+        await b.start(12.3)
         await read(b, 12.3015, after=2)
         assert usage(b) == 12.3015
 
@@ -128,6 +133,7 @@ def test_noise_between_two_quick_readings_does_not_wait(tmp_path, monkeypatch):
 
 def test_fast_flow_across_zero(tmp_path, monkeypatch):
     async def scenario(b):
+        await b.start(999.95)
         await read(b, 999.95, times=5, after=MINUTE)
         await read(b, 999.98, 0.01, after=MINUTE)
         assert waits(b) and usage(b) == 999.95
@@ -142,6 +148,7 @@ def test_meter_with_one_dial_moves_by_a_tenth(tmp_path, monkeypatch):
     detection = {"digits": {"count": 3, "rois": [roi] * 3}, "analogs": {"count": 1, "rois": [roi]}}
 
     async def scenario(b):
+        await b.start(12.3)
         for number in range(5):
             value = round(12.3 + number / 10, 1)
             await b.read(dials=dials(value, 1))
@@ -152,7 +159,8 @@ def test_meter_with_one_dial_moves_by_a_tenth(tmp_path, monkeypatch):
 
 def test_no_wait_without_the_limits(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 12.3, 12.4, after=MINUTE)
+        await b.start(12.3)
+        await read(b, 12.4, after=MINUTE)
         assert usage(b) == 12.4
 
     run(tmp_path, monkeypatch, scenario, plausibility={"enable_rate_limit": False})
@@ -164,7 +172,7 @@ def test_no_wait_without_the_limits(tmp_path, monkeypatch):
 @pytest.mark.parametrize("other", ["unreadable", "lower", "same", "jump", "restart", "manual value"])
 def test_wait_starts_again_after(tmp_path, monkeypatch, other):
     async def scenario(b):
-        await read(b, 12.3)
+        await b.start(12.3)
         await read(b, 12.4, times=2)
         if other == "unreadable":
             await b.read(digits=("0", "ERROR", "2"), dials=dials(12.4))
@@ -185,7 +193,7 @@ def test_wait_starts_again_after(tmp_path, monkeypatch, other):
 @pytest.mark.parametrize("kind", ["camera", "alignment", "recognition"])
 def test_failure_without_a_reading_does_not_end_the_wait(tmp_path, monkeypatch, kind):
     async def scenario(b):
-        await read(b, 12.3)
+        await b.start(12.3)
         await read(b, 12.4, times=2)
         await b.fail(kind)
         await read(b, 12.4)
@@ -197,7 +205,7 @@ def test_failure_without_a_reading_does_not_end_the_wait(tmp_path, monkeypatch, 
 @pytest.mark.parametrize("before, value, after", [(12.3, 14.5, 48 * HOURS), (14.5, 12.3, 300)])
 def test_waiting_step_ends_the_run_of_a_correction(tmp_path, monkeypatch, before, value, after):
     async def scenario(b):
-        await read(b, before)
+        await b.start(before)
         await read(b, value, after=after)
         await read(b, value, times=4)
         await read(b, round(before + 0.1, 4))
@@ -232,7 +240,7 @@ def test_age_of_the_value_is_no_problem_during_a_usual_wait(tmp_path, monkeypatc
     """The third reading comes just after the limit of three intervals, and the health is checked every minute."""
 
     async def scenario(b):
-        await read(b, 12.3)
+        await b.start(12.3)
         await read(b, 12.4, times=2, after=interval)
         Clock.advance(interval)
         before = Clock.now()
@@ -248,7 +256,7 @@ def test_age_of_the_value_is_no_problem_during_a_usual_wait(tmp_path, monkeypatc
 @INTERVALS
 def test_dial_that_never_agrees_is_reported(tmp_path, monkeypatch, interval):
     async def scenario(b):
-        await read(b, 12.3)
+        await b.start(12.3)
         first_problem = None
         for number in range(1, 41):
             await read(b, 12.4 if number % 2 else 12.5, after=interval)
@@ -266,7 +274,7 @@ def test_dial_that_never_agrees_is_reported(tmp_path, monkeypatch, interval):
 
 def test_unreadable_readings_between_waiting_ones_still_count(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 12.3)
+        await b.start(12.3)
         for _ in range(10):
             assert not problem(b)
             await read(b, 12.4, after=MINUTE)
@@ -278,7 +286,7 @@ def test_unreadable_readings_between_waiting_ones_still_count(tmp_path, monkeypa
 
 def test_waiting_is_not_a_rejection_for_the_strictest_setting(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 12.3)
+        await b.start(12.3)
         await read(b, 12.4, times=2)
         assert waits(b)
 
@@ -290,6 +298,7 @@ def test_waiting_is_not_a_rejection_for_the_strictest_setting(tmp_path, monkeypa
 
 def test_question_comes_when_the_step_is_accepted(tmp_path, monkeypatch):
     async def scenario(b):
+        await b.start(12.3)
         await read(b, 12.3, times=20, after=MINUTE)
         unsure = {"confidence": {"analog_1": 0.5, "analog_2": 0.5}}
         await read(b, 12.34, after=MINUTE, **unsure)
@@ -305,7 +314,7 @@ def test_question_comes_when_the_step_is_accepted(tmp_path, monkeypatch):
 
 def test_home_names_the_waiting_value(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 12.3)
+        await b.start(12.3)
         await read(b, 12.4)
         text = status_text(b)
         assert "12.4000 m³" in text and "12.3000 m³ still counts" in text and "2 more readings" in text
@@ -322,7 +331,7 @@ def test_home_names_the_waiting_value(tmp_path, monkeypatch):
 
 def test_run_upwards_takes_the_lowest_value(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 12.3)
+        await b.start(12.3)
         await read(b, 14.503, after=48 * HOURS)
         await read(b, 14.504, 14.501, 14.5, 14.502, 14.505)
         assert b.service.previous_value == usage(b) == 14.5
@@ -333,7 +342,7 @@ def test_run_upwards_takes_the_lowest_value(tmp_path, monkeypatch):
 @pytest.mark.parametrize("before, value", [(12.3, 14.5), (14.5, 12.3)])
 def test_setting_0_switches_both_runs_off(tmp_path, monkeypatch, before, value):
     async def scenario(b):
-        await read(b, before)
+        await b.start(before)
         await read(b, value, after=48 * HOURS)
         await read(b, value, times=20)
         assert b.service.previous_value == usage(b) == before and problem(b)

@@ -51,6 +51,7 @@ class WatermeterService:
     _started_at: Optional[datetime] = None
     _reset_at: Optional[datetime] = None
     _recovery_due = False  # a STALE notification was sent and the pipeline was not OK since
+    _state_store: Optional[StateStore] = None
     _camera_refusal: Optional[Tuple[str, str]] = None  # refused images.src (may hold credentials) and the reason
 
     # Merging of triggers; only used on the event loop
@@ -487,7 +488,7 @@ class WatermeterService:
             new_value,
             self.previous_value,
             self.last_update_time,
-            clear=raw_values.get("clear", True),
+            unread=raw_values.get("unread", ()),
             rolled_over=raw_values.get("rolled_over", False),
         )
 
@@ -673,6 +674,7 @@ class WatermeterService:
                 consecutive_rejections=self.consecutive_rejections,
                 rejection_reason=reasons[0] if reasons else None,
                 waiting_since=self._state.waiting_since,
+                value_lost=bool(self.state_store and self.state_store.value_lost),
             ),
             limits_from_config(self.config),
             now,
@@ -1338,6 +1340,7 @@ class WatermeterService:
 
         # Clear persisted state
         if self.state_store:
+            self.state_store.forget_lost_value()
             self.state_store.clear()
 
         self.update_health()

@@ -5,6 +5,7 @@ WatermeterService.validate_plausibility().
 """
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
@@ -13,6 +14,7 @@ from .findings import note
 from .position_utils import get_position_ids
 from .rate_tracker import RateTracker
 from .reanchor import AgreeingSteps, ReanchorTracker
+from .whole_number import UNKNOWN_GAP_HOURS, wheel_at_rest
 
 logger = logging.getLogger(__name__)
 
@@ -150,29 +152,28 @@ class PlausibilityChecker:
         previous_value: Optional[float],
         last_update_time: Optional[datetime],
         *,
-        clear: bool = True,
+        unread: Sequence[str] = (),
         rolled_over: bool = False,
     ) -> PlausibilityResult:
         """Validate a new reading; return validity, warnings and the baseline to adopt.
 
-        ``clear``: every digit was read clearly. On a meter without dials, a reading that is not does not count
-        towards a move of the baseline. With dials, an unclear digit has already been settled or refused.
+        ``unread``: positions of the digits that were not read clearly. On a meter without dials, a reading with such
+        a digit does not count towards a move of the baseline. With dials, the digit has already been settled or
+        refused, except without a previous value.
         ``rolled_over``: the meter passed its highest value and started at zero again since ``previous_value``.
         """
         warnings: List[str] = []
         config = self.config["plausibility"]
 
-        if previous_value is None:
-            logger.info("No previous value - accepting first reading")
-            self._rate_tracker.add(new_value)
-            return PlausibilityResult(True, warnings, baseline=new_value)
-
         tolerance = float(config.get("reverse_tolerance", 0.002))
         max_step = config["max_rate_per_reading"]
+        if previous_value is None:
+            return self._first_value(new_value, unread, tolerance, max_step)
+
         # Seen from the new cycle, the previous value of a meter that rolled over lies below zero
         digit_ids, arrow_ids = get_position_ids(self.config)
         start = previous_value - 10 ** len(digit_ids) if rolled_over else previous_value
-        counts = clear or bool(arrow_ids)
+        counts = not unread or bool(arrow_ids)
 
         # Reverse detection with jitter band and re-anchoring
         if config["enable_reverse_detection"] and new_value < start:
@@ -270,6 +271,34 @@ class PlausibilityChecker:
             self._rate_tracker.reset()  # its values belong to the cycle before
         return PlausibilityResult(True, warnings, baseline=new_value)
 
+    def _first_value(
+        self, new_value: float, unread: Sequence[str], tolerance: float, max_step: float
+    ) -> PlausibilityResult:
+        """Without a previous value nothing would notice a mistake: only a certain reading that repeats counts.
+
+        No setting switches this off. A value entered by hand ends it.
+        """
+        digit_ids, arrow_ids = get_position_ids(self.config)
+        position = None
+        if unread:
+            position, why = unread[0], "is not clear"
+        elif digit_ids and arrow_ids and not wheel_at_rest(round(new_value % 1, len(arrow_ids))):
+            position, why = digit_ids[-1], "can be turning"
+        if position is not None:
+            self.reset_reanchor()
+            msg = f"First value not certain: {position} {why}"
+            logger.error(msg)
+            finding = note(msg, "first_value_unclear", position=position, value=new_value, turning=not unread)
+            return PlausibilityResult(False, [finding])
+
+        waiting = self._wait(new_value, new_value, None, tolerance, max_step, True)
+        if waiting is not None:
+            return waiting
+        logger.info(f"First value {new_value:.4f} accepted after {STEP_READINGS} agreeing readings")
+        self.reset_reanchor()
+        self._rate_tracker.add(new_value)
+        return PlausibilityResult(True, [], baseline=new_value)
+
     @staticmethod
     def _is_single_dial_step(step: float, tolerance: float, dial_count: int) -> bool:
         """The first dial moved while all finer ones stand still: more often a misread dial than water."""
@@ -287,7 +316,8 @@ class PlausibilityChecker:
     ) -> Optional[PlausibilityResult]:
         """Collect a doubtful reading. None as soon as ``STEP_READINGS`` readings in a row agree.
 
-        ``step`` is the distance to the previous value; compared are only the steps with each other.
+        ``step`` is the distance to the previous value, or the first value itself; compared are only the steps with
+        each other.
         """
         self._end_runs()
         agreeing = 0
@@ -298,7 +328,8 @@ class PlausibilityChecker:
         if agreeing >= STEP_READINGS:
             return None
         missing = STEP_READINGS - agreeing
-        msg = f"Step of {step:.4f} m³ to {new_value:.4f} waits for {missing} more agreeing reading(s)"
+        what = "First value" if previous_value is None else f"Step of {step:.4f} m³ to"
+        msg = f"{what} {new_value:.4f} waits for {missing} more agreeing reading(s)"
         logger.info(msg)
         finding = note(msg, "step_waits", value=new_value, previous=previous_value, change=step, missing=missing)
         return PlausibilityResult(False, [finding], waiting=True)
@@ -317,7 +348,8 @@ class PlausibilityChecker:
         ``max_rate_per_reading``. Re-anchor once ``reanchor_after`` consecutive rejected
         readings agree with each other (steps within ``max_rate_per_reading``, so 0.1-dial
         flips do not break the run) and the jump fits ``max_rate_per_hour`` over the time
-        since the last accepted reading. Returns None while the reading stays rejected.
+        since the last accepted reading. An unknown time counts as a day, as for the whole number.
+        Returns None while the reading stays rejected.
         """
         if self._reanchor is not None:
             self._reanchor.reset()
@@ -327,10 +359,12 @@ class PlausibilityChecker:
             self._forward_run.append(new_value)
         else:
             self._forward_run = [new_value]
-        if required <= 0 or last_update_time is None or len(self._forward_run) < required:
+        if required <= 0 or len(self._forward_run) < required:
             return None
 
-        hours = (datetime.now() - last_update_time).total_seconds() / 3600
+        hours = UNKNOWN_GAP_HOURS
+        if last_update_time is not None:
+            hours = (datetime.now() - last_update_time).total_seconds() / 3600
         if value_diff > config["max_rate_per_hour"] * hours:
             return None
 

@@ -71,6 +71,8 @@ On first run the container will:
 > [!IMPORTANT]
 > **Do not trust the readings of the start models.** They were trained on synthetic images and are only meant for collecting the first images. On one real meter they got about 4 of 10 digits right, and some wrong ones with high confidence, so a wrong value can be accepted and sent to Home Assistant. Before you use the value: label images of your meter on the Label page, train your own models on the Training page, activate them, then enter the meter value once on the Config page.
 
+After the setup, enter the value of your meter on the Config page. Without it the [first value](#the-first-value) can take a while.
+
 The compose file uses the image tag `dev`, the latest state of `main`, because there is no release yet. `docker compose pull && docker compose up -d` updates it.
 
 ## Configuration
@@ -130,6 +132,7 @@ The app decides once a minute, and after every reading, whether the displayed va
 | `setup_incomplete` | Camera address, digit regions or models are missing | |
 | `camera_address_refused` | The camera address is [not allowed](#addresses-the-server-contacts), so no reading can run until it is changed | `images.src` |
 | `pipeline_failed`, `pipeline_stale` | The camera, the alignment or the recognition failed; `stale` after many alignment failures in a row. A [missing or damaged reference image](#reference-image-and-alignment) counts as an alignment failure | `alignment.max_consecutive_failures` |
+| `value_lost` | The stored meter value could not be read at the start, see [Lost value](#the-first-value). Reported at once | |
 | `rejected_repeatedly` | 10 readings in a row were rejected | `health.max_consecutive_rejections` |
 | `reading_too_old` | No reading was accepted for 3 reading intervals (at least 30 minutes), or for 12 hours if `trigger.mode` is `mqtt`. While a [doubtful step](#doubtful-steps) waits, the time counts from its first reading | `health.max_reading_age_minutes` |
 
@@ -163,6 +166,22 @@ A single failed reading already turns the problem sensor on, so let automations 
 
 For automations on raw MQTT, `<publish_topic>/event` carries one `pipeline_stale` event when the alignment keeps failing and one `pipeline_recovered` event when readings work again.
 
+### The First Value
+
+After an install or a reset there is no earlier value that would show a mistake. So a reading counts as the first value only if
+
+- all digits are clear,
+- the last digit cannot be turning, which means the first dial is between 1 and 9, and
+- three such readings in a row agree.
+
+Until then nothing is sent to Home Assistant, and Home names what is missing. **Entering the value of the meter on the Config page ends the wait at once.** With one reading every 5 minutes the first value takes 10 to 15 minutes. If the last digit is just turning, which is the case in about one of five installs, it takes until enough water was used, so enter the value then. The same applies if readings are rare.
+
+- **Problem sensor.** It turns on after the usual limits: 10 rejected readings, or no accepted reading for `health.max_reading_age_minutes`.
+- **Other meters.** Without dials, only clear digits and three readings that agree are needed. With dials only, just the three readings.
+- **Settings.** `plausibility.enable_rate_limit` and `reanchor_after` do not switch this off. Questions of the [confirmation](#confidence-of-a-dial) come after it. The one-shot mode takes a single reading and does not check it.
+
+**Lost value.** If the stored value cannot be read, for example because the file was cut off in a power failure, the problem sensor is on at once with the reason `value_lost`. Home Assistant still shows the value from before. Enter the value of the meter on the Config page, or wait until readings count as described above. Both end the problem, and so does a reset; a restart does not. The damaged file is kept as `state.json.damaged` in the data directory until then. The next value continues the statistics and does not count as a new meter.
+
 ### Doubtful Steps
 
 A misread first dial looks like 0.1 m³ of water. So a step up does not count at once if
@@ -193,7 +212,7 @@ It counts when three readings in a row agree: none falls, and none rises by more
 - **After a longer downtime.** The dials do not show how often they went round. If the last digit is just turning, two values can be possible, for example 12.95 and 13.95. The reading is then refused, and Home names both values. It ends by itself when the digit is clear, or at once when you enter the meter value on the Config page.
 - **Negative bar.** A correction appears in the energy dashboard as negative use in that hour. That is intended: it takes back what was counted too much, and the sum is right.
 - **Utility meters.** A `utility_meter` helper ignores negative steps, so it keeps a corrected error until its next cycle. With its option *Net consumption* it follows corrections.
-- **When to use Reset.** Only after the meter was replaced, before the first reading of the new one. Without a reset, the value of the old meter can be subtracted from the statistics. If only the reading is wrong, enter the right one under *Correct the reading* instead: after a reset, a clearly lower value would count as the use of a new meter.
+- **When to use Reset.** Only after the meter was replaced, before the first reading of the new one. The next value then counts like a [first value](#the-first-value). Without a reset, the value of the old meter can be subtracted from the statistics. If only the reading is wrong, enter the right one under *Correct the reading* instead: after a reset, a clearly lower value would count as the use of a new meter.
 
 **Upgrading (breaking for some automations).** Earlier versions never sent a lower value, and a reading that was once too high stayed until the meter had caught up. Now `Water Usage` can fall, and its state class changes from `total_increasing` to `total`. The entity keeps its id and history, and no setting changes. If the old version held a value that was more than 0.15 m³ too high, the first accepted reading corrects it. Check automations that rely on a value that never falls, and your `utility_meter` helpers.
 

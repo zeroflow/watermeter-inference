@@ -241,8 +241,29 @@ def _jump_too_high(f: dict, c: _Context) -> Item:
     )
 
 
+# The rule for a value that nothing can be compared with, and the way around it
+_FIRST_RULE = "The first value counts when all digits are clear and three readings in a row agree."
+_ENTER_FIRST = "Enter the value of the meter on the Config page. That ends the wait at once."
+
+
+def _first_value_unclear(f: dict, c: _Context) -> Item:
+    position = c.label(f["position"])
+    if f["turning"]:
+        text = f"{position} can be turning right now, so it is not certain which digit counts."
+    else:
+        text = f"{position} shows no clear digit."
+    return Item(f"{position} is not certain", text, _ENTER_FIRST, f["position"])
+
+
 def _step_waits(f: dict, c: _Context) -> Item:
     missing = f"{f['missing']} more reading{'' if f['missing'] == 1 else 's'} in a row"
+    if f["previous"] is None:
+        return Item(
+            "The first value is being checked",
+            f"The camera read {c.amount(f['value'])}. There is no earlier value to compare it with, so it counts only "
+            f"when {missing} agree{'s' if f['missing'] == 1 else ''}.",
+            f"The next readings decide. If you do not want to wait: {_ENTER_FIRST[0].lower()}{_ENTER_FIRST[1:]}",
+        )
     return Item(
         "A step is being checked",
         f"The camera read {c.amount(f['value'])}, {c.number(f['change'])} more than the last value. A step like this "
@@ -281,8 +302,12 @@ def _possible_leak(f: dict, c: _Context) -> Item:
 def _rejected_in_a_row(f: dict, c: _Context) -> Item:
     return Item(
         f"{f['count']} readings in a row were rejected",
-        "Later readings are compared with the same value and can be rejected too.",
-        _COMPARE_VALUE,
+        (
+            "Later readings are compared with the same value and can be rejected too."
+            if c.value
+            else "None of them could be the first value."
+        ),
+        _COMPARE_VALUE if c.value else _ENTER_FIRST,
     )
 
 
@@ -301,7 +326,7 @@ def _discarded(f: dict, c: _Context, reason: str) -> Item:
     return Item(
         "Reading rejected",
         f"{named} discarded, because {reason}. {kept}",
-        "If the value is wrong, correct it on the Config page.",
+        "If the value is wrong, correct it on the Config page." if c.value else _ENTER_FIRST,
     )
 
 
@@ -328,8 +353,8 @@ def _corrected_by_user(f: dict, c: _Context) -> Item:
 def _value_reset(f: dict, c: _Context) -> Item:
     return Item(
         "No value after the reset",
-        "The stored value was deleted. The next reading is accepted without a comparison.",
-        "Select Read now, then compare the value with the meter.",
+        f"The stored value was deleted. {_FIRST_RULE}",
+        f"{_ENTER_FIRST} Or select Read now until three readings agree.",
     )
 
 
@@ -348,6 +373,7 @@ SENTENCES: dict[str, Callable[[dict, _Context], Item]] = {
     "below_previous": _below_previous,
     "jump_too_high": _jump_too_high,
     "step_waits": _step_waits,
+    "first_value_unclear": _first_value_unclear,
     "flow_too_high": _flow_too_high,
     "flow_high": _flow_high,
     "possible_leak": _possible_leak,
@@ -365,9 +391,11 @@ _FIRST = ("declined", "confirmation_timed_out", "no_models", "step_waits")
 _LEAK = ("possible_leak",)
 _POSITIONS = ("dials_mismatch", "half_mismatch", "digits_from_dials", "corrected", "digit_unresolved")
 _WAITS_FOR_DIGIT = ("digit_ambiguous", "digit_contradicts")
-_POSITIONS += (*_WAITS_FOR_DIGIT, "not_read")
+_POSITIONS += (*_WAITS_FOR_DIGIT, "first_value_unclear", "not_read")
 _LOW_CONFIDENCE = ("low_confidence",)
-_PREVENTS = ("digit_unresolved", *_WAITS_FOR_DIGIT, "not_read", "below_previous", "jump_too_high", "flow_too_high")
+_PREVENTS = ("digit_unresolved", *_WAITS_FOR_DIGIT, "first_value_unclear", "not_read")
+_PREVENTS += ("below_previous", "jump_too_high", "flow_too_high")
+_NO_FIRST_VALUE = ("step_waits", "first_value_unclear", "digit_unresolved", "not_read")
 # The user decided about the value: this does not need a look
 _BY_HAND = ("manual_value", "corrected_by_user")
 # Worth knowing, but nothing to do: a note does not need a look either
@@ -418,18 +446,18 @@ def _rejected(state: dict, findings: list[dict], context: _Context) -> tuple[Ite
     items = [_sentence(f, context) for f in causes]
     value = state.get("last_rejected_value")
     read = "The images gave no complete reading." if value is None else f"The camera read {context.amount(value)}."
-    kept = f"{context.value} {context.unit} still counts." if context.value else "There is no earlier value."
+    kept = f"{context.value} {context.unit} still counts." if context.value else _FIRST_RULE
     action = "Compare the images with the meter. "
-    if value is not None:
+    if not context.value:
+        action = f"{_ENTER_FIRST} If the images are dark or show something else, check the camera and the regions too."
+    elif value is not None:
         action += f"If {context.number(value)} is right, set it on the Config page."
     elif context.value and any(f.get("kind") in _WAITS_FOR_DIGIT for f in causes):
         action += _ENTER_NOW
-    elif context.value:
-        action += "If the value is wrong, correct it on the Config page."
     else:
-        action += "If this stays, set the value on the Config page."
+        action += "If the value is wrong, correct it on the Config page."
     item = Item(
-        "Reading rejected",
+        "Reading rejected" if context.value else "No meter value yet",
         " ".join([read, *(i.text for i in items), kept]),
         action,
         next((i.position for i in items if i.position), None),
@@ -588,13 +616,17 @@ def _status(
             counts = "The value shown is not confirmed."
         else:
             counts = "The value shown is the last accepted one and can be out of date."
+        hint = health.hint
+        if value is None and health.reason in ("rejected_repeatedly", "reading_too_old"):
+            if any(f.get("kind") in _NO_FIRST_VALUE for f in findings):
+                hint = _ENTER_FIRST  # readings arrive, but none of them can be the first value
         message = plain(health.message, context.labels)
         return Status(
             FAULT,
             _key(FAULT, health.reason),
             message.rstrip("."),
             counts,
-            health.hint,
+            hint,
             None,
             health.reason,
             tuple(checks),

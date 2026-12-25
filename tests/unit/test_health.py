@@ -107,6 +107,11 @@ def ago(**kwargs):
             "",
         ),
         ({"consecutive_rejections": 99, "last_good_reading": ago(days=9)}, CYCLIC, "rejected_repeatedly", ""),
+        ({"value_lost": True, "last_good_reading": None, "started_at": NOW}, CYCLIC, "value_lost", "is lost"),
+        ({"value_lost": True, "consecutive_rejections": 99, "last_good_reading": None}, CYCLIC, "value_lost", ""),
+        ({"value_lost": True, "pipeline_status": "FAILED"}, CYCLIC, "pipeline_failed", ""),
+        ({"value_lost": True, "camera_refused": "x"}, CYCLIC, "camera_address_refused", ""),
+        ({"value_lost": True, "setup_missing": "x"}, CYCLIC, "setup_incomplete", ""),
     ],
 )
 def test_reason(changes, config, reason, text):

@@ -30,7 +30,7 @@ def recorded_outputs(tmp_path, monkeypatch):
             "total_value": state["total_value"],
             "warnings": list(state["warnings"]),
             "published": len(sent),
-            "sha256": hashlib.sha256(json.dumps([sent, json.dumps(state)]).encode()).hexdigest(),
+            "sha256": hashlib.sha256(json.dumps([sent, json.dumps(state, sort_keys=True)]).encode()).hexdigest(),
         }
 
     run_scenarios(tmp_path, monkeypatch, visit)
@@ -49,6 +49,12 @@ def test_warnings_mqtt_payloads_and_status_fields_are_unchanged(tmp_path, monkey
     Fourteen new ones, all with "waits", belong to doubtful steps, which count with the third reading. The third reading
     comes when the single one came before, so its entry is unchanged. Except "after a manual value: high without history":
     it is no longer the first reading of the service, so its message has a processing_duration.
+    A first value counts with the third reading too: 22 new entries with "waits", and the ten that follow them are no
+    longer the first reading of the service either. "last digit can be turning" is new. "first after the reset" follows a waiting reading, not a rejected
+    one, so it reports the pipeline status OK. "rolling digit" starts with a value entered by hand, because a turning
+    wheel cannot give the first value; the average flow of its three readings starts there. The hashes no longer
+    depend on the order of the keys in the status, which changed with the waiting readings; all of them were computed
+    again with the code before that and differed only in the entries named here.
     """
     recorded = json.loads(GOLDEN.read_text())
     with patch.dict(health.ALIGNMENT_TEXTS, clear=True):
@@ -141,6 +147,7 @@ def test_findings_always_belong_to_the_stored_warnings(tmp_path, monkeypatch):
 def test_findings_stay_while_the_next_reading_runs(tmp_path, monkeypatch):
     async def scenario():
         with bench(tmp_path, monkeypatch) as b:
+            await b.start(12.3)
             await b.read(dials=("3.5", "0.1", "1.0", "0.0"))
             during = {}
 

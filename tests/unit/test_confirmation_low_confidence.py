@@ -31,7 +31,7 @@ def test_what_asks_for_a_confirmation(tmp_path, monkeypatch, reading, confirmati
         # Not the subject: a high flow asks too
         sections["confirmation"]["max_rate_jump_factor"] = 1e9
         with bench(tmp_path, monkeypatch, **sections) as b:
-            await b.read()
+            await b.start(12.3)
             assert b.service._pending_confirmation is None
             await b.read(**reading)
             pending = b.service._pending_confirmation

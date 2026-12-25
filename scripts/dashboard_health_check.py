@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Browser checks of the fault state on Home, lost connections and the update handling on a throwaway container.
 
-A second container of the same image serves the test image as the camera, so that Home shows an accepted reading.
+A second container of the same image serves the test image as the camera, so that Home shows an accepted
+reading once its first value was entered.
 
     docker build -t watermeter-dashboard .
     uv run --no-project --with playwright==1.66.1 python scripts/dashboard_health_check.py --out /tmp/health-check
@@ -25,6 +26,7 @@ from playwright.sync_api import sync_playwright
 LOST, UPDATED = "#connection-banner", "#update-banner"
 STATUS = ".home .wm-status:visible"
 ACCEPTED = "#reading .wm-status.accepted"
+FIRST_VALUE = "#reading .wm-status.check:has-text('No meter value yet')"
 CONFIG = SNAPSHOT.with_name("oneshot_config.yaml")  # its regions match the test image
 
 
@@ -143,16 +145,39 @@ def start_camera(image: str, name: str) -> str:
 
 
 def set_up_readings(container: str, base: str, camera_url: str, out: Path) -> None:
-    """Give the container a camera and regions. It takes a reading at every start."""
+    """Give the container a camera and regions. It takes a reading at every start, but none gives the first value."""
     config = re.sub(r'(?m)^  src: .*$', f'  src: "{camera_url}"', CONFIG.read_text())
     # The test image has two positions the models are less sure of. They must not turn "Accepted" into a check.
     config = re.sub(r"(?m)^  confidence_threshold: 0\.8$", "  confidence_threshold: 0.3", config)
+    # The value that is entered by hand must be there after a restart
+    config = re.sub(r"(?m)^persistence:\n  enabled: false$", "persistence:\n  enabled: true", config)
     (out / "config.yaml").write_text(config)
     subprocess.run(["docker", "cp", "-q", str(out / "config.yaml"), f"{container}:/config/config.yaml"], check=True)
     # Without models the start installs the supplied ones again and enters their paths in the new config
     subprocess.run(["docker", "exec", container, "sh", "-c", "rm -rf /app/models/*"], check=True)
     subprocess.run(["docker", "restart", "-t", "5", container], check=True, capture_output=True)
     wait_healthy(base)
+
+
+def enter_first_value(browser, base, password, out) -> None:
+    """The test image cannot give the first value: one digit is not clear, the last one turns. Enter what it shows."""
+    page = open_page(browser, base, password, viewport={"width": 360, "height": 780})
+    page.wait_for_selector(FIRST_VALUE, timeout=60000)
+    text = page.locator(STATUS).inner_text()
+    check("Enter the value of the meter on the Config page" in text, "first value: Home says how to end the wait")
+    check(page.locator(ACCEPTED).count() == 0, "first value: nothing is called accepted")
+    page.screenshot(path=out / "first-value-360.png", full_page=True)
+    value = page.evaluate("fetch('/api/status').then(r => r.json()).then(s => s.total_value)")
+
+    page.goto(base + "/config-editor")
+    page.fill("#meter-value-input", str(value))
+    page.click("#set-value-form button[type=submit]")
+    page.click("#correct-dialog-confirm")
+    page.wait_for_selector("#message-toast:has-text('Meter set to')", timeout=30000)
+    page.goto(base + "/")
+    page.wait_for_selector(ACCEPTED, timeout=10000)
+    check(f"{value:.4f}" in shown_value(page), "first value: the entered one counts at once")
+    page.context.close()
 
 
 def shown_value(page) -> str:
@@ -259,6 +284,7 @@ def main() -> int:
                 expired_session(browser, base, password)
                 pictures(browser, base, password, args.out)
                 set_up_readings(container, base, start_camera(args.image, camera), args.out)
+                enter_first_value(browser, base, password, args.out)
                 refresh_fails(browser, base, password, args.out)
                 restart_and_update(browser, base, password, container, args.out)
             except Exception:

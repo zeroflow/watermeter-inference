@@ -98,11 +98,12 @@ class TestCheckConsistency:
 # ---------------------------------------------------------------------------
 
 class TestValidatePlausibility:
-    def test_first_reading_accepted(self, checker, rate_tracker):
-        """No previous value -> accept and add to rate history."""
-        is_valid, warnings = checker.validate_plausibility(
-            new_value=100.0, previous_value=None, last_update_time=None,
-        )
+    def test_first_value_needs_three_readings(self, checker, rate_tracker):
+        """No previous value -> wait for agreeing readings, then add to rate history."""
+        first = {"new_value": 100.3, "previous_value": None, "last_update_time": None}
+        assert not any(checker.validate_plausibility(**first)[0] for _ in range(2))
+        assert len(rate_tracker) == 0
+        is_valid, warnings = checker.validate_plausibility(**first)
         assert is_valid is True
         assert warnings == []
         assert len(rate_tracker) == 1
@@ -252,9 +253,10 @@ class TestEvaluateJitterAndReanchor:
         results = [chk.evaluate(v, 100.0, last_accept) for v in values]
         assert not any(r.is_valid for r in results)
 
-    def test_forward_reanchor_needs_last_update_time(self, chk):
-        results = [chk.evaluate(110.0, 100.0, None) for _ in range(5)]
-        assert not any(r.is_valid for r in results)
+    @pytest.mark.parametrize("value, moves", [(110.0, True), (100.0 + 24 * 5 + 1, False)])
+    def test_forward_reanchor_counts_an_unknown_time_as_a_day(self, chk, value, moves):
+        results = [chk.evaluate(value, 100.0, None) for _ in range(3)]
+        assert [r.is_valid for r in results] == [False, False, moves]
 
     def test_forward_reanchor_disabled_with_zero(self, chk, cfg):
         cfg['plausibility']['reanchor_after'] = 0

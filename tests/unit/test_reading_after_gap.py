@@ -48,7 +48,7 @@ def test_wheel_between_two_digits_after_a_downtime(tmp_path, monkeypatch, before
     """Refused and reported while the wheel rests there; right after it has moved on, without the owner."""
 
     async def scenario(b):
-        await read(b, before)
+        await b.start(before)
         await turning(b, value, shown, after=21 * DAYS)
         await turning(b, value, shown, times=575)
         assert usage(b) == before and problem(b)
@@ -64,7 +64,7 @@ def test_wheel_between_two_digits_after_a_downtime(tmp_path, monkeypatch, before
 
 def test_digits_that_contradict_the_last_value(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 12.3)
+        await b.start(12.3)
         await turning(b, 40.5, ("0", "4", "NAN"))
         assert b.service.current_state["findings"][0]["kind"] == "digit_contradicts"
         view = b.service.reading_view().status
@@ -120,7 +120,7 @@ def test_no_reading_is_refused_while_the_wheel_turns(tmp_path, monkeypatch, whee
 @pytest.mark.parametrize("before, value, after", [(12.3, 14.5, 2 * DAYS), (14.5, 12.3, 300)])
 def test_unresolved_reading_does_not_end_the_run(tmp_path, monkeypatch, before, value, after, in_between):
     async def scenario(b):
-        await read(b, before)
+        await b.start(before)
         await read(b, value, after=after)
         await read(b, value, times=2)
         if in_between == "camera":
@@ -140,6 +140,7 @@ def test_unresolved_reading_does_not_end_the_run(tmp_path, monkeypatch, before, 
 @pytest.mark.parametrize("shown", ["8", "0"])
 def test_digit_misread_for_eight_hours(tmp_path, monkeypatch, shown):
     async def scenario(b):
+        await b.start(13.5)
         await read(b, 13.5, times=5)
         for _ in range(96):
             await turning(b, 13.5, ("0", "1", shown), confidence={"digit_3": 0.45})
@@ -152,7 +153,8 @@ def test_digit_misread_for_eight_hours(tmp_path, monkeypatch, shown):
 
 def test_unclear_digit_does_not_stop_a_correction_by_the_dials(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 12.34, 12.44)
+        await b.start(12.34)
+        await read(b, 12.44)
         await turning(b, 12.34, ("0", "1", "2"), times=6, confidence={"digit_3": 0.5})
         assert b.service.previous_value == 12.34
 

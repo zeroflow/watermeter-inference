@@ -135,7 +135,7 @@ async function entry(typed, sent, shown) {
     assert.match(page.text(), /No reading was accepted yet/);
     page = open();
     await page.run('resetReadings()');
-    assert.match(page.text(), /12\.3000.*accepted unchecked/);
+    assert.match(page.text(), /12\.3000.*three readings in a row agree/);
     page = open({ reading: { ...READING, pending: true } });
     await page.run('setMeterValue()');
     assert.match(page.text(), /waits for a confirmation/);

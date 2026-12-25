@@ -40,7 +40,7 @@ def after_restart(tmp_path):
 
 
 async def wait_offline(b):
-    await b.read()
+    await b.start(12.3)
     await connect(b, False)
     await b.read(**ODD)
 
@@ -110,7 +110,7 @@ def test_unanswered_reading_is_discarded_and_reading_goes_on(tmp_path, monkeypat
 @pytest.mark.parametrize("payload", ["correct:12,4", "correct:nan", "correct:inf", "correct:-1", "correct:1e6", "maybe"])
 def test_answer_that_is_not_understood_does_not_stop_the_time_limit(tmp_path, monkeypatch, payload):
     async def scenario(b):
-        await b.read()
+        await b.start(12.3)
         await b.read(**ODD)
         await b.answer(payload)
         assert b.service._pending_confirmation and b.service._confirmation_timer.is_alive()
@@ -124,7 +124,7 @@ def test_answer_that_is_not_understood_does_not_stop_the_time_limit(tmp_path, mo
 @pytest.mark.parametrize("connected", [True, False])
 def test_restart_while_waiting_goes_back_to_the_last_confirmed_value(tmp_path, monkeypatch, connected):
     async def scenario(b):
-        await b.read()
+        await b.start(12.3)
         await connect(b, connected)
         stored = (tmp_path / "state.json").read_bytes()
         confirmed = after_restart(tmp_path)
@@ -138,7 +138,8 @@ def test_restart_while_waiting_goes_back_to_the_last_confirmed_value(tmp_path, m
 
 def test_restart_while_the_first_value_ever_waits(tmp_path, monkeypatch):
     async def scenario(b):
-        await b.read(**ODD)
+        for _ in range(3):
+            await b.read(**ODD)
         assert b.service._pending_confirmation
         assert after_restart(tmp_path) == (None, None, [], None)
         await b.answer("confirm")
@@ -148,12 +149,12 @@ def test_restart_while_the_first_value_ever_waits(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "end, value, history",  # the first reading is in the history twice
+    "end, value, history",
     [
-        (lambda b: b.answer("confirm"), 12.404, [12.3, 12.3, 12.404]),
-        (lambda b: b.answer("reject"), 12.3, [12.3, 12.3]),
-        (lambda b: b.answer("correct:12.3040"), 12.304, [12.3, 12.3, 12.304]),
-        (lambda b: b.time_out(), 12.3, [12.3, 12.3]),
+        (lambda b: b.answer("confirm"), 12.404, [12.3, 12.404]),
+        (lambda b: b.answer("reject"), 12.3, [12.3]),
+        (lambda b: b.answer("correct:12.3040"), 12.304, [12.3, 12.304]),
+        (lambda b: b.time_out(), 12.3, [12.3]),
         (lambda b: b.service.set_manual_value(12.35), 12.35, [12.35]),
         (lambda b: b.service.reset_previous_value(), None, []),
     ],
@@ -162,7 +163,7 @@ def test_restart_while_the_first_value_ever_waits(tmp_path, monkeypatch):
 @pytest.mark.parametrize("connected", [True, False])
 def test_restart_after_the_waiting_ended(tmp_path, monkeypatch, end, value, history, connected):
     async def scenario(b):
-        await b.read()
+        await b.start(12.3)
         await b.read(**ODD)
         b.client.is_connected.return_value = connected
         await end(b)
@@ -176,7 +177,7 @@ def test_restart_after_the_waiting_ended(tmp_path, monkeypatch, end, value, hist
 
 def test_state_file_keeps_the_shape_that_older_versions_read(tmp_path, monkeypatch):
     async def scenario(b):
-        await b.read()
+        await b.start(12.3)
         await b.read(**ODD)
         assert set(json.loads((tmp_path / "state.json").read_text())) == {
             "previous_value",

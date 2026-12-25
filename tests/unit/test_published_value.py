@@ -35,7 +35,12 @@ async def read(b, *values, times=1, **kwargs):
 
 
 async def accept(b, *values):
-    """Read each value until it counts: at once, or with the third reading for a doubtful step."""
+    """Read each value until it counts: at once, or with the third reading for a doubtful step.
+
+    The first one is entered by hand if there is no value yet.
+    """
+    if b.service.previous_value is None:
+        await b.start(values[0])
     for value in values:
         for _ in range(3):
             await read(b, value)
@@ -150,7 +155,7 @@ def test_restart_during_a_hold(tmp_path, monkeypatch):
 @pytest.mark.parametrize("value", [12.4399, 12.34, 10.0, 13.0])
 def test_value_entered_by_hand_applies_at_once(tmp_path, monkeypatch, value, connected):
     async def scenario(b):
-        await read(b, 12.44)
+        await b.start(12.44)
         b.client.is_connected.return_value = connected
         await b.service.set_manual_value(value)
         assert stored(tmp_path)["published_value"] == value
@@ -163,7 +168,7 @@ def test_value_entered_by_hand_applies_at_once(tmp_path, monkeypatch, value, con
 
 def test_reverse_flow(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 12.35)
+        await b.start(12.35)
         await read(b, 12.3, times=5)
         assert (b.service.previous_value, usage(b)) == (12.35, 12.35)
         await read(b, 12.3)
@@ -208,7 +213,7 @@ def test_update_of_an_install_with_a_held_value(tmp_path, monkeypatch, published
 
 def test_update_of_an_install_stuck_at_its_maximum(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 5.01)
+        await b.start(5.01)
         assert usage(b) == 5.01 and b.sent()[-1]["last_reset"]
 
     run(tmp_path, monkeypatch, scenario, state=old_file(5.0, 999.98))
@@ -219,7 +224,7 @@ def test_update_of_an_install_stuck_at_its_maximum(tmp_path, monkeypatch):
 
 def test_rollover_and_restart(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 999.9)
+        await b.start(999.9)
         await read(b, 0.01)
         assert b.service.previous_value == 0.01 and b.service.current_state["status"] == "ok"
         message = b.sent()[-1]
@@ -273,7 +278,7 @@ def test_rollover_depends_on_the_range_of_the_meter(digit_count, published, acce
 @pytest.mark.parametrize("by_hand", [False, True])
 def test_correction_of_the_first_digit_is_not_a_rollover(tmp_path, monkeypatch, wrong, right, by_hand):
     async def scenario(b):
-        await read(b, wrong)
+        await b.start(wrong)
         await (b.service.set_manual_value(right) if by_hand else read(b, right, times=6))
         message = b.sent()[-1]
         assert message["water_usage"] == right and "last_reset" not in message
@@ -284,7 +289,7 @@ def test_correction_of_the_first_digit_is_not_a_rollover(tmp_path, monkeypatch, 
 
 def test_rollover_entered_by_hand(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 999.5)
+        await b.start(999.5)
         await b.service.set_manual_value(3.2)
         assert usage(b) == 3.2 and b.sent()[-1]["last_reset"]
 
@@ -295,6 +300,7 @@ def test_rollover_while_water_runs(tmp_path, monkeypatch):
     """Every step counts at once, and the values before zero do not disturb the flow afterwards."""
 
     async def scenario(b):
+        await b.start(999.9)
         for number in range(12):
             value = round((999.9 + number * 0.02) % 1000, 4)
             await read(b, value)
@@ -310,7 +316,7 @@ def test_rollover_during_a_downtime(tmp_path, monkeypatch):
     """The fall alone would not show it: the reading passed zero. The usual number of readings must agree."""
 
     async def scenario(b):
-        await read(b, 890.5)
+        await b.start(890.5)
         await read(b, 5.3, after=60 * 86400)
         assert usage(b) == 890.5 and "114.8000" in b.service.current_state["warnings"][0]
         await read(b, 5.3, times=5)
@@ -324,7 +330,7 @@ def test_step_over_zero_by_mistake_is_one_cycle(tmp_path, monkeypatch):
     """The first dial is read 0.1 too far three times just before zero. The value waits at zero for the meter."""
 
     async def scenario(b):
-        await read(b, 999.95)
+        await b.start(999.95)
         for _ in range(3):
             assert usage(b) == 999.95
             await b.read(digits=("9", "9", "9"), dials=dials(0.05))
@@ -338,7 +344,7 @@ def test_step_over_zero_by_mistake_is_one_cycle(tmp_path, monkeypatch):
 
 
 async def by_reading(b, value):
-    await read(b, value)
+    await read(b, value, times=3)
 
 
 async def by_hand(b, value):
@@ -350,16 +356,16 @@ async def by_hand(b, value):
 @pytest.mark.parametrize(
     "before, after, published, cycle",
     [
-        (512.0, 0.3, 0.3, True),  # new meter
+        (512.3, 0.3, 0.3, True),  # new meter
         (312.0, 0.3, 0.3, True),  # new meter, a fall of less than half the range
         (0.3, 0.2, 0.2, True),  # new meter within the limit: the cycle takes precedence over the hold
-        (512.0, 512.02, 512.02, False),  # same meter
-        (512.0, 511.0, 511.0, False),  # same meter after a wrong value
+        (512.3, 512.32, 512.32, False),  # same meter
+        (512.3, 511.3, 511.3, False),  # same meter after a wrong value
     ],
 )
 def test_reset(tmp_path, monkeypatch, enter, before, after, published, cycle, restart):
     async def scenario(b):
-        await read(b, before)
+        await b.start(before)
         await b.service.reset_previous_value()
         assert stored(tmp_path)["previous_value"] is None and stored(tmp_path)["published_value"] == before
         if restart:
@@ -375,9 +381,9 @@ def test_reset(tmp_path, monkeypatch, enter, before, after, published, cycle, re
 
 def test_small_excess_is_held_after_a_reset_too(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 12.44)
+        await b.start(12.44)
         await b.service.reset_previous_value()
-        await read(b, 12.34)
+        await read(b, 12.34, times=3)
         assert usage(b) == 12.44 and "last_reset" not in b.sent()[-1]
         assert differs(b) is not None
 
@@ -386,10 +392,10 @@ def test_small_excess_is_held_after_a_reset_too(tmp_path, monkeypatch):
 
 def test_cycle_that_could_not_be_sent_comes_after_the_reconnect(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 512.0)
+        await b.start(512.0)
         b.client.is_connected.return_value = False
         await b.service.reset_previous_value()
-        await read(b, 0.3)
+        await read(b, 0.3, times=3)
         assert usage(b) == 512.0
         b.restart()
         b.client.is_connected.return_value = True
@@ -412,9 +418,9 @@ UNSURE = {"confidence": {"digit_3": 0.5, "digit_2": 0.5}}
 )
 def test_first_value_after_a_reset_waits_for_a_confirmation(tmp_path, monkeypatch, answer, published, cycle):
     async def scenario(b):
-        await read(b, 512.0)
+        await b.start(512.0)
         await b.service.reset_previous_value()
-        await read(b, 0.3, **UNSURE)
+        await read(b, 0.3, times=3, **UNSURE_DIALS)
         assert b.service._pending_confirmation and usage(b) == 512.0
         await b.answer(answer)
         assert usage(b) == published and ("last_reset" in b.sent()[-1]) is cycle
@@ -427,7 +433,7 @@ def test_first_value_after_a_reset_waits_for_a_confirmation(tmp_path, monkeypatc
 @pytest.mark.parametrize("answer, cycle", [("confirm", True), ("reject", False), ("correct:999.95", False)])
 def test_rollover_waits_for_a_confirmation(tmp_path, monkeypatch, answer, cycle):
     async def scenario(b):
-        await read(b, 999.9)
+        await b.start(999.9)
         await read(b, 0.01, **UNSURE_DIALS)
         assert b.service._pending_confirmation and "last_reset" not in b.sent()[-1]
         await b.answer(answer)
@@ -441,13 +447,13 @@ def test_rollover_waits_for_a_confirmation(tmp_path, monkeypatch, answer, cycle)
 @pytest.mark.parametrize("end", ["reject", "timeout"])
 def test_declined_first_value_after_a_reset_forgets_nothing(tmp_path, monkeypatch, end):
     async def scenario(b):
-        await read(b, 512.0)
+        await b.start(512.0)
         await b.service.reset_previous_value()
-        await read(b, 0.7, **UNSURE)
+        await read(b, 0.7, times=3, **UNSURE_DIALS)
         await (b.answer("reject") if end == "reject" else b.time_out())
         assert usage(b) == stored(tmp_path)["published_value"] == 512.0
         b.restart()
-        await read(b, 0.3)
+        await read(b, 0.3, times=3)
         assert usage(b) == 0.3 and b.sent()[-1]["last_reset"]
 
     run(tmp_path, monkeypatch, scenario, **CONFIRM)
@@ -455,7 +461,7 @@ def test_declined_first_value_after_a_reset_forgets_nothing(tmp_path, monkeypatc
 
 def test_slightly_lower_correction_in_home_assistant(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 12.34)
+        await b.start(12.34)
         await read(b, 12.43, **UNSURE)
         await b.answer("correct:12.33")
         assert usage(b) == stored(tmp_path)["published_value"] == 12.33
@@ -530,14 +536,15 @@ class NoTruthTest(jinja2.Undefined):
         ([12.34, 12.4, *[12.5] * 3, *[12.6] * 3, *[12.34] * 6, 12.35], 0.01),  # corrected
         ([999.9, 0.01, 0.02], 0.02),  # rollover: 0.1 up to the zero are not counted, never too much
         ([999.9, 0.01, "restart", 0.02], 0.02),
-        ([512.0, "reset", 0.3, 0.31], 0.31),  # new meter
-        ([512.0, "reset", 512.02], 0.02),  # same meter
+        ([512.0, "reset", 0.3, 0.3, 0.3, 0.31], 0.31),  # new meter
+        ([512.3, "reset", 512.32, 512.32, 512.32], 0.02),  # same meter
         ([18.5, ("hand", 13.5)], -5),
     ],
 )
 def test_statistics_of_the_sent_messages(tmp_path, monkeypatch, steps, expected):
     async def scenario(b):
-        for step in steps:
+        await b.start(steps[0])
+        for step in steps[1:]:
             if step == "restart":
                 b.restart()
             elif step == "reset":
@@ -556,7 +563,7 @@ def test_statistics_of_the_sent_messages(tmp_path, monkeypatch, steps, expected)
 
 def test_file_after_a_reset_reads_as_a_first_start(tmp_path, monkeypatch):
     async def scenario(b):
-        await read(b, 512.0)
+        await b.start(512.0)
         await b.service.reset_previous_value()
         assert StateStore(str(tmp_path / "state.json")).load() == (None, None)
 
