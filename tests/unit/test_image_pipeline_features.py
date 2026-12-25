@@ -115,13 +115,100 @@ class TestFeatureMethod:
         assert alignment.method == "template"
         assert images is not None
 
-    def test_missing_reference_without_markers_passes_through(self, pipeline_factory, reference_img, tmp_path):
+
+def _broken_reference(kind: str, path: Path) -> None:
+    whole = FIXTURE.read_bytes()
+    if kind == "missing":
+        path.unlink()
+    elif kind == "grey":
+        path.write_bytes(encode(np.full((480, 640, 3), 128, np.uint8)))
+    elif kind == "directory":
+        path.unlink()
+        path.mkdir()
+    else:
+        path.write_bytes({"empty": b"", "half": whole[: len(whole) // 2], "text": b"<html>Not found</html>"}[kind])
+
+
+BROKEN_REFERENCES = {
+    "missing": "reference_missing",
+    "empty": "reference_unusable",
+    "half": "reference_unusable",
+    "text": "reference_unusable",
+    "grey": "reference_unusable",
+    "directory": "reference_unusable",
+}
+MARKER = {"x": 0.1, "y": 0.1, "width": 0.05, "height": 0.05}
+
+
+class TestReferenceNotUsable:
+    """Configured alignment never switches itself off."""
+
+    @pytest.mark.parametrize("markers", [[], [MARKER]], ids=["no marker", "one marker"])
+    @pytest.mark.parametrize("kind, reason", BROKEN_REFERENCES.items())
+    def test_without_two_markers_the_reading_fails(self, pipeline_factory, reference_img, kind, reason, markers):
+        pipeline = pipeline_factory(make_config(markers=markers))
+        _broken_reference(kind, pipeline.REFERENCE_PATH)
+        images, alignment = pipeline.process_whole_image(encode(shifted(reference_img)))
+        assert images is None and alignment.image is None
+        assert (alignment.success, alignment.method, alignment.error_reason) == (False, "features", reason)
+
+    @pytest.mark.parametrize("kind", BROKEN_REFERENCES)
+    def test_two_markers_are_the_second_method(self, pipeline_factory, reference_img, kind):
+        pipeline = pipeline_factory(make_config(markers=[MARKER] * 2))
+        _broken_reference(kind, pipeline.REFERENCE_PATH)
+        template_ok = ip.AlignmentResult(success=True, image=reference_img, marker_confidences=[0.9, 0.9])
+        with patch.object(pipeline, "_align_with_markers", return_value=template_ok) as tmpl:
+            images, alignment = pipeline.process_whole_image(encode(reference_img))
+        tmpl.assert_called_once()
+        assert images is not None and alignment.method == "template"
+
+    def test_reference_lost_and_replaced_while_running(self, pipeline_factory, reference_img):
+        """The cached aligner of the lost image is not used, and a new image needs no restart."""
         pipeline = pipeline_factory(make_config())
-        pipeline.REFERENCE_PATH = tmp_path / "does_not_exist.jpg"
+        frame = encode(reference_img)
+        assert pipeline.process_whole_image(frame)[1].success is True
+        good = pipeline.REFERENCE_PATH.read_bytes()
+        pipeline.REFERENCE_PATH.unlink()
+        assert pipeline.process_whole_image(frame)[1].error_reason == "reference_missing"
+        pipeline.REFERENCE_PATH.write_bytes(good)
+        assert pipeline.process_whole_image(frame)[1].success is True
+
+
+class TestAlignmentNotConfigured:
+    """Installs without alignment, or with markers only, never look at the reference image."""
+
+    @pytest.mark.parametrize("kind", BROKEN_REFERENCES)
+    @pytest.mark.parametrize("markers", [[], [MARKER]], ids=["no marker", "one marker"])
+    @pytest.mark.parametrize(
+        "alignment_cfg", [None, {}, {"method": "template"}], ids=["absent", "no method", "template"]
+    )
+    def test_reading_goes_on_without_alignment(self, pipeline_factory, reference_img, alignment_cfg, markers, kind):
+        config = make_config(markers=markers)
+        del config["alignment"]
+        if alignment_cfg is not None:
+            config["alignment"] = alignment_cfg
+        pipeline = pipeline_factory(config)
+        _broken_reference(kind, pipeline.REFERENCE_PATH)
         images, alignment = pipeline.process_whole_image(encode(reference_img))
         assert images is not None
-        assert alignment.success is True
-        assert alignment.method == "none"
+        assert (alignment.success, alignment.method) == (True, "none")
+
+    @pytest.mark.parametrize("kind", BROKEN_REFERENCES)
+    def test_template_with_two_markers(self, pipeline_factory, reference_img, kind):
+        markers = [
+            {"x": 0.3, "y": 0.3, "width": 0.1, "height": 0.1},
+            {"x": 0.6, "y": 0.6, "width": 0.1, "height": 0.1},
+        ]
+        pipeline = pipeline_factory(make_config(method="template", markers=markers))
+        _broken_reference(kind, pipeline.REFERENCE_PATH)
+        h, w = reference_img.shape[:2]
+        grey = cv2.cvtColor(reference_img, cv2.COLOR_BGR2GRAY)
+        pipeline._marker_templates = [
+            grey[int(m["y"] * h) :, int(m["x"] * w) :][: int(m["height"] * h), : int(m["width"] * w)] for m in markers
+        ]
+        images, alignment = pipeline.process_whole_image(encode(reference_img))
+        assert images is not None
+        assert (alignment.success, alignment.method) == (True, "template")
 
 
 class TestAlignerCache:

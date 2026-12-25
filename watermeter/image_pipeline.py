@@ -42,8 +42,10 @@ class AlignmentResult:
     ``failed_marker`` is 1-indexed when a single marker is at fault, else None.
 
     ``method`` is ``"features"``, ``"template"`` or ``"none"`` (nothing to align
-    against). For ``"features"``, ``marker_confidences`` holds ``[inlier_ratio]``
-    and the feature error reasons from ``feature_alignment.AlignmentOutcome`` apply.
+    against, because the config asks for no alignment). For ``"features"``,
+    ``marker_confidences`` holds ``[inlier_ratio]`` and the feature error reasons from
+    ``feature_alignment.AlignmentOutcome`` apply, plus ``"reference_missing"`` and
+    ``"reference_unusable"``. Every reason needs a text in ``health.ALIGNMENT_TEXTS``.
     """
 
     success: bool
@@ -55,6 +57,17 @@ class AlignmentResult:
     inliers: int = 0
     inlier_ratio: Optional[float] = None
     homography: Optional[np.ndarray] = None
+
+
+class ReferenceNotUsable(Exception):
+    """Feature alignment has no usable reference image. The text is the error reason of the alignment."""
+
+
+def decode_image(data: bytes) -> np.ndarray | None:
+    """Decoded BGR image, None unless the data is a complete one. ``cv2.imread`` fills what is missing with grey."""
+    if not data:
+        return None  # imdecode raises
+    return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
 
 
 def apply_fisheye_correction(image, k1):
@@ -247,8 +260,7 @@ class ImagePipeline:
             BrokenImage: the data cannot be decoded.
         """
         # Decode image
-        nparr = np.frombuffer(image_bytes, np.uint8)
-        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        img = decode_image(image_bytes)
         if img is None:
             raise BrokenImage("The received data is not a complete image")
         height, width = img.shape[:2]
@@ -312,30 +324,38 @@ class ImagePipeline:
         return img
 
     def _align(self, img: np.ndarray, markers: List[Dict]) -> AlignmentResult:
-        """Pick the alignment method from config, falling back from features to templates."""
+        """Pick the alignment method from config, falling back from features to templates.
+
+        Configured alignment that cannot run fails: only a config without any alignment goes on without.
+        """
         method = self.config.get("alignment", {}).get("method", "template")
         if method == "features":
             result = self._align_with_features(img)
-            if result is not None and result.success:
+            if result.success or len(markers) < 2:
                 return result
-            if len(markers) >= 2:
-                reason = result.error_reason if result is not None else "reference_missing"
-                logger.warning(f"Feature alignment unavailable ({reason}); falling back to marker templates")
-                return self._align_with_markers(img, markers)
-            if result is not None:
-                return result
-        elif len(markers) >= 2:
+            logger.warning(
+                f"Feature alignment unavailable ({result.error_reason}); falling back to marker templates"
+            )
             return self._align_with_markers(img, markers)
-        # Nothing to align against: treat as trivially aligned for caller.
+        if len(markers) >= 2:
+            return self._align_with_markers(img, markers)
+        # No alignment configured: treat as trivially aligned for caller.
         return AlignmentResult(success=True, image=img, marker_confidences=[], method="none")
 
-    def _get_feature_aligner(self) -> Optional[FeatureAligner]:
-        """Return a FeatureAligner for the current reference/config, or None if no usable reference."""
+    def _get_feature_aligner(self) -> FeatureAligner:
+        """Return a FeatureAligner for the current reference/config.
+
+        Raises:
+            ReferenceNotUsable: there is no reference image, or it cannot be used.
+        """
         try:
             stat = self.REFERENCE_PATH.stat()
-        except OSError:
+        except FileNotFoundError:
             logger.warning(f"Feature alignment: reference image not found at {self.REFERENCE_PATH}")
-            return None
+            raise ReferenceNotUsable("reference_missing") from None
+        except OSError as e:
+            logger.warning(f"Feature alignment: failed to read reference image ({e})")
+            raise ReferenceNotUsable("reference_unusable") from None
 
         detection = self.config.get("detection", {})
         alignment_cfg = self.config.get("alignment", {})
@@ -354,10 +374,14 @@ class ImagePipeline:
         if self._feature_aligner is not None and key == self._feature_aligner_key:
             return self._feature_aligner
 
-        reference = cv2.imread(str(self.REFERENCE_PATH), cv2.IMREAD_COLOR)
+        try:
+            reference = decode_image(self.REFERENCE_PATH.read_bytes())
+        except OSError as e:
+            logger.warning(f"Feature alignment: failed to read reference image ({e})")
+            raise ReferenceNotUsable("reference_unusable") from None
         if reference is None:
-            logger.warning(f"Feature alignment: failed to read reference image {self.REFERENCE_PATH}")
-            return None
+            logger.warning(f"Feature alignment: {self.REFERENCE_PATH} is not a complete image")
+            raise ReferenceNotUsable("reference_unusable")
         try:
             aligner = FeatureAligner(
                 self._apply_geometry(reference),
@@ -367,16 +391,17 @@ class ImagePipeline:
             )
         except ValueError as e:
             logger.warning(f"Feature alignment: unusable reference ({e})")
-            return None
+            raise ReferenceNotUsable("reference_unusable") from None
         self._feature_aligner, self._feature_aligner_key = aligner, key
         logger.info(f"Feature aligner built from reference ({len(aligner.reference_keypoints)} keypoints)")
         return aligner
 
-    def _align_with_features(self, img: np.ndarray) -> Optional[AlignmentResult]:
-        """Align via AKAZE + homography. Returns None when no usable reference exists."""
-        aligner = self._get_feature_aligner()
-        if aligner is None:
-            return None
+    def _align_with_features(self, img: np.ndarray) -> AlignmentResult:
+        """Align via AKAZE + homography. Fails when no usable reference exists."""
+        try:
+            aligner = self._get_feature_aligner()
+        except ReferenceNotUsable as e:
+            return AlignmentResult(success=False, error_reason=str(e), method="features")
         outcome = aligner.align(img)
         ratio = outcome.inlier_ratio
         if not outcome.success:

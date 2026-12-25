@@ -1,12 +1,14 @@
 """The health decision: every reason, both trigger modes, the grace period, manual values and reset."""
 
+import re
 from dataclasses import replace
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from watermeter.config_utils import load_config_string, validate_config_schema
-from watermeter.health import HealthSnapshot, evaluate, format_age, limits_from_config
+from watermeter.health import ALIGNMENT_TEXTS, HealthSnapshot, evaluate, format_age, limits_from_config
 
 NOW = datetime(2026, 11, 5, 12, 0, 0)
 CYCLIC = {"trigger": {"mode": "cyclic", "cyclic_interval": 60}}
@@ -112,6 +114,46 @@ def test_reason(changes, config, reason, text):
     assert (result.reason, result.problem) == (reason, reason != "ok")
     assert text in result.message
     assert bool(result.hint) == result.problem
+
+
+def _alignment_reasons() -> set[str]:
+    """Every error reason in the code of the alignment."""
+    package = Path(__file__).resolve().parents[2] / "watermeter"
+    code = "".join((package / name).read_text() for name in ("image_pipeline.py", "feature_alignment.py"))
+    return set(re.findall(r'(?:error_reason=|ReferenceNotUsable\()"(\w+)"', code))
+
+
+def test_every_alignment_reason_has_a_text():
+    assert {"reference_missing", "reference_unusable", "low_confidence", "low_inliers"} <= _alignment_reasons()
+    assert set(ALIGNMENT_TEXTS) == _alignment_reasons()
+
+
+@pytest.mark.parametrize("reason", sorted(_alignment_reasons()))
+@pytest.mark.parametrize(
+    "status, start",
+    [
+        ("FAILED", "The camera image could not be aligned: "),
+        ("STALE", "The camera image could not be aligned 12 times in a row: "),
+    ],
+)
+def test_alignment_message_is_a_sentence_without_the_code(status, start, reason):
+    snapshot = replace(
+        HEALTHY, pipeline_status=status, failure_stage="alignment", failure_detail=reason, consecutive_failures=12
+    )
+    result = evaluate(snapshot, limits_from_config(CYCLIC), NOW)
+    assert result.message.startswith(start) and result.message.endswith(".")
+    assert reason not in result.message + result.hint and "_" not in result.message
+    assert len(result.message) > len(start) + 10 and result.hint.endswith(".")
+
+
+def test_missing_reference_says_how_to_repair_it():
+    snapshot = replace(
+        HEALTHY, pipeline_status="FAILED", failure_stage="alignment", failure_detail="reference_missing"
+    )
+    result = evaluate(snapshot, limits_from_config(CYCLIC), NOW)
+    assert result.message == "The camera image could not be aligned: the reference image is missing."
+    assert "Take a new reference image on the ROI page, then check that all regions still fit." in result.hint
+    assert "alignment.method: template" in result.hint
 
 
 def test_result_carries_age_and_timezone_aware_time():

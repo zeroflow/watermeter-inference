@@ -108,7 +108,7 @@ The app decides once a minute, and after every reading, whether the displayed va
 |----------|------|---------|
 | `setup_incomplete` | Camera address, digit regions or models are missing | |
 | `camera_address_refused` | The camera address is [not allowed](#addresses-the-server-contacts), so no reading can run until it is changed | `images.src` |
-| `pipeline_failed`, `pipeline_stale` | The camera, the alignment or the recognition failed; `stale` after many alignment failures in a row | `alignment.max_consecutive_failures` |
+| `pipeline_failed`, `pipeline_stale` | The camera, the alignment or the recognition failed; `stale` after many alignment failures in a row. A [missing or damaged reference image](#reference-image-and-alignment) counts as an alignment failure | `alignment.max_consecutive_failures` |
 | `rejected_repeatedly` | 10 readings in a row were rejected | `health.max_consecutive_rejections` |
 | `reading_too_old` | No reading was accepted for 3 reading intervals (at least 30 minutes), or for 12 hours if `trigger.mode` is `mqtt` | `health.max_reading_age_minutes` |
 
@@ -142,9 +142,19 @@ A single failed reading already turns the problem sensor on, so let automations 
 
 For automations on raw MQTT, `<publish_topic>/event` carries one `pipeline_stale` event when the alignment keeps failing and one `pipeline_recovered` event when readings work again.
 
+### Reference Image and Alignment
+
+With `alignment.method: features`, the setting of new installs, every camera image is aligned with the reference image, the picture on which the regions were drawn. It is stored as `reference_raw.jpg` in the data directory. If it is missing, damaged or shows too little detail, no value is accepted, because the digits could be cut out at the wrong place. The last accepted value stays. If two markers with their images exist, they are used instead.
+
+- **Repair.** Open the ROI page, click *Reload image*, and check that every region still fits. Draw the regions again if the camera has moved since they were set. The next reading then works without a restart. While the reference image is missing, Home opens the ROI page.
+- **Reading without alignment.** Set `alignment.method: template` and remove the markers under `detection.markers`. The regions then only fit as long as the camera does not move at all.
+- **A new reference image** replaces the old one only if the camera sent a complete image and it could be stored.
+
 **Second instance on the same broker** (for example a debug container): give it its own `mqtt.client_id`, `homeassistant.publish_topic` and `homeassistant.device_id`, and a different `homeassistant.device.name`. With a shared client id the two disconnect each other all the time; with a shared publish topic, stopping one marks the entities of the other unavailable. Use different `mqtt.trigger_topic` and `mqtt.reset_topic` values too, unless both should react to the same messages. An instance with `homeassistant.enabled: false` only needs its own client id.
 
 **Upgrading.** Existing entities keep their ids and history. The JSON on `<publish_topic>` no longer contains `mqtt_connected`, because a retained message cannot know whether the service is alive; if you read it yourself, use `<publish_topic>/availability` (`online` or `offline`) instead. After a downgrade, the entities Problem and Last Good Reading stay behind until you delete them in Home Assistant.
+
+If `alignment.method` is `features`, there are no two markers and the reference image is missing or unusable, earlier versions went on without alignment. Readings now stop and the problem sensor turns on until you [take a new reference image or switch the alignment off](#reference-image-and-alignment). Installs set up on the ROI page have a reference image and need no change.
 
 ## Authentication
 

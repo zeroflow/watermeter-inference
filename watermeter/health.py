@@ -29,6 +29,38 @@ FAILURE_TEXTS = {
 }
 
 
+_NEW_REFERENCE = (
+    "Take a new reference image on the ROI page, then check that all regions still fit. "
+    "To read without alignment, set alignment.method: template and remove the markers in the configuration."
+)
+_CAMERA_VIEW = (
+    "Check that the camera has not moved, the lens is clean and the light works. "
+    "After an intended move, take a new reference image on the ROI page and set the regions again."
+)
+_MARKERS = (
+    "Save the markers again on the ROI page. If the reference image is missing too, take a new one first and check "
+    "that all regions still fit."
+)
+
+# Error reason of the alignment: what is wrong (completes "could not be aligned: ...") and what to do
+ALIGNMENT_TEXTS = {
+    "reference_missing": ("the reference image is missing", _NEW_REFERENCE),
+    "reference_unusable": ("the reference image is damaged or shows too little detail", _NEW_REFERENCE),
+    "insufficient_matches": ("it has too little in common with the reference image", _CAMERA_VIEW),
+    "low_inliers": ("it does not match the reference image well enough", _CAMERA_VIEW),
+    "transform_failed": ("no position was found at which it fits", _CAMERA_VIEW),
+    "implausible_transform": ("the view differs too much from the reference image", _CAMERA_VIEW),
+    "high_reprojection_error": ("it does not match the reference image exactly enough", _CAMERA_VIEW),
+    "low_confidence": ("a marker was not found", _CAMERA_VIEW),
+    "insufficient_markers": ("fewer than two markers are set", _MARKERS),
+    "templates_missing": ("the saved images of the markers are missing or damaged", _MARKERS),
+    "search_region_too_small": (
+        "a marker is too large or too close to the edge",
+        "Set smaller markers, further away from the edge, on the ROI page.",
+    ),
+}
+
+
 @dataclass(frozen=True)
 class HealthLimits:
     """When a rejected or missing reading becomes a problem."""
@@ -143,13 +175,16 @@ def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> H
 
     if snapshot.pipeline_status in ("STALE", "FAILED"):
         text, hint = FAILURE_TEXTS.get(snapshot.failure_stage or "", FAILURE_TEXTS["internal"])
+        detail = snapshot.failure_detail
+        if snapshot.failure_stage == "alignment":
+            detail, hint = ALIGNMENT_TEXTS.get(detail or "", (detail, hint))
         if snapshot.pipeline_status == "STALE":
             reason = "pipeline_stale"
             if snapshot.failure_stage == "alignment":
                 text += f" {snapshot.consecutive_failures} times in a row"
         else:
             reason = "pipeline_failed"
-        return result(reason, _with_detail(text, snapshot.failure_detail), hint)
+        return result(reason, _with_detail(text, detail), hint)
 
     if snapshot.consecutive_rejections >= limits.max_rejections:
         return result(
