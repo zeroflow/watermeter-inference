@@ -124,7 +124,7 @@ async def trigger_reading():
     "/api/reset",
     tags=["Status & Reading"],
     summary="Reset previous value",
-    description="Reset the stored previous meter value used for change detection. Answers after a running reading",
+    description="Forget the stored meter value after the meter was replaced. Answers after a running reading",
 )
 async def reset_previous_value():
     """Reset the previous value."""
