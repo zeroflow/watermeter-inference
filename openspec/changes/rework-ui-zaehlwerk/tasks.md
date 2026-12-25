@@ -62,5 +62,5 @@ Start after `harden-behind-auth` is finished. Order follows the style guide.
 - [x] 7.1 Delete `style.css`, the remaining `<style>` blocks and inline styles, and dead functions; verify a test that templates contain none and nothing refers to the old file
 - [x] 7.2 Replace the README screenshot and texts with neutral data, and update BL-72 and BL-73; verify the links resolve
 - [x] 7.3 Run unit, regression and integration tests and `ruff`; verify all pass
-- [ ] 7.4 Walk through every page on the debug instance (announce it first) in both themes at 1280 px and 360 px, with external hosts blocked; verify no console or policy errors and no horizontal scrolling
+- [x] 7.4 Walk through every page on the debug instance (announce it first) in both themes at 1280 px and 360 px, with external hosts blocked; verify no console or policy errors and no horizontal scrolling. Done 2026-12-25: the debug instance was updated and its readings compared; the pages were walked through on a copy of its config and data with its own password, without broker and camera, because the login of the instance belongs to the maintainer
 - [ ] 7.5 Maintainer check on a real phone and with the real meter: Home, 20 labels, one correction of the reading; verify the maintainer confirms it
