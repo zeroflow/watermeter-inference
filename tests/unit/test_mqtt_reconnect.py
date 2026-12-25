@@ -271,9 +271,12 @@ def test_old_values_are_not_repeated_after_a_reconnect(broker, make_publisher):
     publish(publisher, 2.0)  # lost with the connection, or sent on the next one
     second = connected(broker, 2)
     publish(publisher, 3.0)
-    wait_for(lambda: "3.0" in str(second.published(STATE)))
-    values = [json.loads(p)["water_usage"] for _, p in second.published(STATE)]
-    assert 1.0 not in values and values[-1] == 3.0
+
+    def values():
+        return [json.loads(p)["water_usage"] for _, p in second.published(STATE)]
+
+    wait_for(lambda: values()[-1:] == [3.0])
+    assert 1.0 not in values()
     assert len(second.published(f"{STATE}/health")) == 1
 
 

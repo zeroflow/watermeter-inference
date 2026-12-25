@@ -204,7 +204,9 @@ def restart_and_update(browser, base, password, container, out) -> None:
     subprocess.run(["docker", "start", container], check=True, capture_output=True)
     wait_healthy(base)
     for page in (dashboard, editor):
-        tick(page)
+        for _ in range(3):  # a request that hung during the restart costs one more round
+            if page.locator(LOST).count():
+                tick(page)
         ok = page.locator(LOST).count() == 0 and page.locator(UPDATED).count() == 0 and same_document(page)
         check(ok, "server back with the same version: banner gone, page not reloaded")
     dashboard.wait_for_selector(ACCEPTED, timeout=60000)
