@@ -34,10 +34,17 @@ Notes for the next groups:
 
 ## 3. Accepting a step (D2)
 
-- [ ] 3.1 Let doubtful steps wait for three readings; verify sequences: single and double error of the first dial, real fast flow at 1 and 5 minutes, normal use without delay, an error while water flows, one dial only, `enable_rate_limit: false`
-- [ ] 3.2 Verify the run upwards takes the lowest value and that `reanchor_after: 0` switches both runs off; both tests must fail when the rule is changed by hand
-- [ ] 3.3 Text for `step_waits`, state "check" and not a fault; verify in `test_reading_view.py` and `test_reading_findings.py`
-- [ ] 3.4 Update the comments in `config.yaml` and the README section on plausibility; verify the config comment tests
+- [x] 3.1 Let doubtful steps wait for three readings; verify sequences: single and double error of the first dial, real fast flow at 1 and 5 minutes, normal use without delay, an error while water flows, one dial only, `enable_rate_limit: false`
+- [x] 3.2 Verify the run upwards takes the lowest value and that `reanchor_after: 0` switches both runs off; both tests must fail when the rule is changed by hand
+- [x] 3.3 Text for `step_waits`, state "check" and not a fault; verify in `test_reading_view.py` and `test_reading_findings.py`
+- [x] 3.4 Update the comments in `config.yaml` and the README section on plausibility; verify the config comment tests
+
+Notes for the next groups:
+
+- The wait is `PlausibilityChecker._wait`; `AgreeingSteps` in `reanchor.py` only compares values with each other. For the first value call it in the branch `previous_value is None`, with the reading itself as the step, and accept when it returns None. This must not depend on `enable_rate_limit`. A wheel that is turning (`first_value_unclear`) is a rejection and must call `end_wait`; an unresolved reading already does.
+- `PlausibilityResult.waiting` is all the service needs: status `waiting`, no rejection, and `MeterState.waiting_since` for the age limit. Without a previous value nothing is sent over MQTT, as for a rejection.
+- The sentence of `step_waits` needs a second text for `previous: None` (`_step_waits` in `reading_view.py`; it formats `previous` now).
+- In tests, `accept` in `test_published_value.py` reads a value until it counts. A step of exactly 0.1 m³ always waits; use 0.09 where the wait is not the subject.
 
 ## 4. First value and lost value (D5, D9)
 

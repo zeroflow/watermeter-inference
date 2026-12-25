@@ -72,15 +72,26 @@ Group 1 had only "falls by more than half of the range". Then 712 corrected to 1
 The finding "Home Assistant shows another value" stays for the time of a hold and names both values. The question that waits for a confirmation keeps its own text.
 
 ### D2: A doubtful step waits for two more readings
-In `PlausibilityChecker.evaluate`, for steps within `max_rate_per_reading`. A step is doubtful if
+In `PlausibilityChecker.evaluate`, as part of `enable_rate_limit`, for steps within `max_rate_per_reading`. A step is doubtful if
 
 - its flow is above `max_rate_per_hour`, or
 - it is within `reverse_tolerance` of a multiple of 0.1 m³, and the meter has at least two dials.
 
-It is accepted when three readings in a row agree: none falls by more than the tolerance, and none rises by more than `max_rate_per_reading`. Any other reading ends the wait. The existing check of the average flow stays. The new finding is `step_waits`.
+It is accepted when three readings in a row agree: none falls by more than the tolerance, and none rises by more than `max_rate_per_reading`. Any other reading ends the wait, also one that cannot be resolved. A camera or alignment failure gives no reading and does not end it. The existing check of the average flow stays, and comes first: a flow that is refused anyway does not wait. The new finding is `step_waits`.
+
+Settled during the implementation:
+
+- **Steps add up.** With 1.6 m³ per hour and a reading every five minutes, the second reading is already more than `max_rate_per_reading` above the previous value. So each reading is compared with the one before it, and a reading that continues a wait is not checked against the previous value. The prototype refused these readings.
+- **Once waiting, always three.** A reading that fits a wait counts for it, even if the step alone would no longer be doubtful after the longer time.
+- **Steps up to `reverse_tolerance` are never doubtful.** Otherwise dial noise between two readings within seconds would wait.
+- **Unclear digits** (meters without dials) do not support a wait, as they do not support a re-anchor.
+- **A waiting reading ends the runs of the re-anchor,** because it is a readable reading that does not agree with them. `reanchor_after: 0` does not switch the wait off; `enable_rate_limit: false` does, because then every step is accepted.
+- **Not a rejection.** The state is `waiting`, a new option of the status sensor. `consecutive_rejections` and the last rejected value stay as they are, the pipeline status is `OK`, and the raw sensor carries the waiting value.
+- **Age limit.** The third reading comes a little later than three intervals after the last accepted one, which is exactly the age limit from 10 minutes between readings on. So while a step waits, the age counts from the first waiting reading since the last accepted value. Further waits do not move that time. A wait without an end, such as a dial that flips between two values, is therefore reported as `reading_too_old`, at most about one interval later than without a wait.
+- **Restart.** The wait is not stored and starts again.
 
 - **Alternatives:** the flow limit alone misses the error at a 5-minute interval (0.1 m³ is 1.2 m³/h); two readings instead of three let one of 20 errors of the archive through; holding every step delays normal use.
-- **Not covered:** an error of 0.1 m³ while water flows. The re-anchor corrects the accepted value; the published one is held until the meter has caught up (D1).
+- **Not covered:** an error of 0.1 m³ while water flows, or in the third reading of a real fast flow. The re-anchor corrects the accepted value; the published one is held until the meter has caught up (D1).
 
 ### D3: What counts as a read digit
 The digits classifier returns, besides class and confidence, the digit it has read or none. It takes the most likely class except NAN. This digit counts if its share of all digits, without NAN, is at least 0.8 and its own probability at least 0.1. Class, confidence, saved crops and warnings stay as they are.
@@ -243,10 +254,28 @@ The planner's scripts, run on the code before group 2 and after it:
 - **Invented household, off by more than 0.5 m³ without a problem reported:** every minute 0–40 % → 0 %; every 5 minutes 0–12 % → 0 %; every 5 minutes with gaps 0.1–12 % → 0.05–0.13 %; every hour 3.2–3.8 % → 2.7–3.1 %. (The numbers before include the high-water mark, as in the table above.)
 - **Refused:** every minute 3.0–3.8 % → 2.1 %; every 5 minutes 3.3–3.5 % → 2.4 %; with gaps 3.3–3.6 % → 2.5–3.2 %. The longest refusal after a gap was 19 hours at 5 minutes.
 
+### After group 3 (D2)
+
+The same scripts, on the code before group 3 and after it. The published value follows every fall here, as in the tables above.
+
+- **Archive, every frame:** calibrated 5 refused → 1 waiting; model 112 → 55, 20 of them waiting; opencv 0 → 0. Longest wait 5 → 1, 5 → 5 and 0 → 0 readings. Frames with a wrong published value: 6 → 0, 97 → 0, 0 → 0. Every fifth frame in model mode: 37 → 22 refused, 33 → 10 of 175 wrong. All as in "Measured effect".
+- **Debug log:** unchanged for the error of 4 m³ (0.4 hours, all reported). Off by more than 0.05 m³ without a problem reported: 4.8 → 4.0 hours.
+- **Invented household** (120 days instead of the length used for group 2, so the numbers before differ slightly):
+
+| | Refused or waiting | Off by 0.05 to 0.5 m³ | Off by more than 0.5 m³ without a problem reported |
+|---|---|---|---|
+| every minute, normal | 2.1 % → 0.4 % | 0.4 % → 0 % | 0 % → 0 % |
+| every 5 minutes, normal | 2.2–2.3 % → 0.5–0.6 % | 0.4 % → 0.02–0.03 % | 0 % → 0 % |
+| every 5 minutes, with gaps | 2.5–3.4 % → 0.9–1.7 % | 0.4 % → 0.03–0.04 % | 0.08–0.12 % → 0.08–0.12 % |
+| every hour, normal | 10.3–10.5 % → 10.7–10.9 % | 1.2–1.3 % → 1.1 % | 1.7–2.1 % → 1.8–2.1 % |
+
+**Steady flow for two hours,** at 1, 5 and 15 minutes between readings: up to 1.4 m³ per hour nothing waits at 1 and 5 minutes, except steps of exactly 0.1 m³ (1.2 m³ per hour at 5 minutes). No wait was longer than two readings. Not changed by D2: a flow above the hourly limit is refused as soon as the average is above it too, and at 15 minutes every flow above 0.6 m³ per hour is above `max_rate_per_reading` and refused until it ends.
+
 ## Risks / Trade-offs
 
 - [A correction shows as a negative bar in the energy dashboard] → Intended; the sum is right. README explains it.
 - [A `utility_meter` keeps a corrected error] → Rare because of D2. README names the option "net consumption".
+- [Automations that know all values of the status sensor meet the new value `waiting`] → README.
 - [A held value is up to 0.15 m³ too high for some hours] → Decision of the owner. The status names it, and the raw sensor has the accepted value.
 - [Automations expect a value that never falls] → Upgrade note: it falls only for large corrections, values entered by hand and new cycles.
 - [After an install or a reset the first value comes three readings later, or only by hand] → The status says so. With rare triggers, entering the value is quicker.
