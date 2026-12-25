@@ -34,7 +34,7 @@ None. `dashboard-health` keeps its requirements; it only gets an automated test.
 - **The last wheel turns while the first dial stands at 9 or 0.** Verified for one meter in the log. Other meters: unverified; a wheel that turns earlier is handled in normal operation and is a remaining risk after a gap.
 - **Households use less than a tenth of the peak flow over hours.** Unverified; it only decides when a gap counts as long.
 - **Unusable images give no clear digit.** Verified for the pretrained and the debug model on black, white, grey and noise images: the best digit had at most 0.56 of all digits.
-- **The GitHub runner has Chrome and Docker.** Verified in the readme of the image `ubuntu-24.04`.
+- **The GitHub runner has Chrome and Docker.** Verified in the readme of the image `ubuntu-26.04`, which `ubuntu-latest` stands for.
 
 ## Out of Scope
 
