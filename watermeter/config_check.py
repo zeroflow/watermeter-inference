@@ -163,10 +163,11 @@ def check(config: dict[str, Any], schema: dict[str, Any]) -> tuple[dict[str, Any
     _use_all_regions_without_a_count(config, usable)
     unusable = [replace(entry, stops_readings=_locates(entry.setting, separate)) for entry in unusable]
     if any(entry.stops_readings for entry in unusable):
-        # No default can tell where the digits are. Without digit regions no reading starts, and Home and Home Assistant
-        # show a problem. Reading on could give a wrong value, for example without the dials.
+        # No default can tell where the digits are. Without regions no reading starts, and Home and Home Assistant show a
+        # problem. Reading on could give a wrong value, for example without the dials.
         detection = usable["detection"] = dict(_at(usable, "detection"))
-        detection["digits"] = {k: v for k, v in _at(detection, "digits").items() if k != "rois"}
+        for kind in ("digits", "analogs"):
+            detection[kind] = {k: v for k, v in _at(detection, kind).items() if k != "rois"}
     return usable, unusable
 
 

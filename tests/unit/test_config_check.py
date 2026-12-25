@@ -175,7 +175,7 @@ class TestWhereTheDigitsAre:
     def test_nothing_is_read(self, setting, value):
         config, unusable = check(with_settings((setting, value)))
         assert unusable[0].stops_readings and "No reading starts" in unusable[0].message
-        assert not config["detection"].get("digits", {}).get("rois")
+        assert "rois" not in config["detection"]["digits"] and "rois" not in config["detection"]["analogs"]
 
     def test_image_names(self):
         assert used("images.arrows", "main_ana1")[1] == ["images.arrows"]
