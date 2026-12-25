@@ -324,6 +324,12 @@ docker compose restart
 - `config.yaml` is mounted read-only or the disk is full, so the default models are not installed and there are no
   readings. Make the file writable, or enter the two lines from the message yourself, then restart the container.
 
+**The log says "Cannot write to /config" or "/app/models/...":**
+- The app does not run as root and may not write to the mounted directory. Set `PUID` and `PGID` to its owner. On an
+  SMB or NFS share, also check the `uid`, `gid` and write options of the mount.
+- Without a writable `/config` the first start stops, because there is no `config.yaml` yet. Without writable models the
+  web UI starts, but there are no readings.
+
 **Forgot the admin password:**
 - Run `docker exec -it -u watermeter watermeter python3 -m watermeter set-password`
   (logs out every session, no restart needed), or delete `./data/auth.json` so the setup

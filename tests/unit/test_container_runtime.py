@@ -214,7 +214,7 @@ def test_interrupted_write_is_undone_first(config_file):
 def test_first_start_setup_goes_on_after_a_failure_and_never_runs_as_root():
     init = (ROOT / "docker-init.sh").read_text()
     assert "sed -i" not in init
-    assert len(re.findall(r"^    elif python3 /docker-set-model\.py ", init, re.M)) == 2
+    assert re.search(r"^    python3 /docker-set-model\.py .* \|\| return 0$", init, re.M)
 
     entrypoint = (ROOT / "docker-entrypoint.sh").read_text()
     assert re.search(r"^gosu watermeter /docker-init\.sh$", entrypoint, re.M)
