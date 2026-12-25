@@ -19,10 +19,18 @@ Notes for the next groups:
 
 ## 2. Forming the value (D3, D4)
 
-- [ ] 2.1 Let the digits classifier return the digit it has read; verify tests for a clear digit, NAN with a clear second class, two digits close together and a confident NAN; repeat the measurement on the labelled digits with the pretrained and the debug model and record both in design.md
-- [ ] 2.2 Replace `resolve_digits` by the rules of D4, pass the time since the last accepted reading, accept a rollover as a step; verify a table test per rule, and for all wheel positions, 1 to 4 dials and gaps of 5 minutes and 5 days that the result is right or refused
-- [ ] 2.3 Keep the runs of agreeing readings over an unresolved one; an unclear digit does not count for a run on meters without dials; verify sequences for a gap, NAN in between, recovery once the wheel is clear, and a digit misread for eight hours
-- [ ] 2.4 Texts for `digit_ambiguous` and `digit_contradicts` in `reading_view.py`; verify that each names the position, what happens next and the manual value, and that Home shows them in the scenarios of 2.3
+- [x] 2.1 Let the digits classifier return the digit it has read; verify tests for a clear digit, NAN with a clear second class, two digits close together and a confident NAN; repeat the measurement on the labelled digits with the pretrained and the debug model and record both in design.md
+- [x] 2.2 Replace `resolve_digits` by the rules of D4, pass the time since the last accepted reading, accept a rollover as a step; verify a table test per rule, and for all wheel positions, 1 to 4 dials and gaps of 5 minutes and 5 days that the result is right or refused
+- [x] 2.3 Keep the runs of agreeing readings over an unresolved one; an unclear digit does not count for a run on meters without dials; verify sequences for a gap, NAN in between, recovery once the wheel is clear, and a digit misread for eight hours
+- [x] 2.4 Texts for `digit_ambiguous` and `digit_contradicts` in `reading_view.py`; verify that each names the position, what happens next and the manual value, and that Home shows them in the scenarios of 2.3
+
+Notes for the next groups:
+
+- `calculate_total` takes `hours` and returns two new facts next to the total: `clear` (every digit counts as read, also without a previous value: 4.1 can use it) and `rolled_over`. `evaluate` gets both. For a rollover the step must be measured from `start`, not from `previous_value`.
+- Unresolved readings do not touch the runs any more. The run of D2 needs its own rule: every other reading ends it.
+- Test readings with dials at .0 or .9 and digits that do not fit are now refused as `digit_contradicts`, not as a jump. Use values such as 90.5 for a jump.
+- A digit changed by the correction engine has a low confidence, so it counts as unread on a meter with dials.
+- `tests/fixtures/reading_outputs.json` names its changed entries in `test_reading_findings.py`. The hint of STUCK is done.
 
 ## 3. Accepting a step (D2)
 

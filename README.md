@@ -161,6 +161,7 @@ For automations on raw MQTT, `<publish_topic>/event` carries one `pipeline_stale
 | The meter rolled over, for example from 999 to 0 | The new value | A new cycle begins (`last_reset`); the use before stays |
 | You selected *Reset reading*, and the first new value is below 90 % of the last one | The new value | A new cycle begins; the use before stays |
 
+- **After a longer downtime.** The dials do not show how often they went round. If the last digit is just turning, two values can be possible, for example 12.95 and 13.95. The reading is then refused, and Home names both values. It ends by itself when the digit is clear, or at once when you enter the meter value on the Config page.
 - **Negative bar.** A correction appears in the energy dashboard as negative use in that hour. That is intended: it takes back what was counted too much, and the sum is right.
 - **Utility meters.** A `utility_meter` helper ignores negative steps, so it keeps a corrected error until its next cycle. With its option *Net consumption* it follows corrections.
 - **When to use Reset.** Only after the meter was replaced, before the first reading of the new one. Without a reset, the value of the old meter can be subtracted from the statistics. If only the reading is wrong, enter the right one under *Correct the reading* instead: after a reset, a clearly lower value would count as the use of a new meter.
@@ -447,6 +448,7 @@ watermeter/
 ├── persistence.py            # State persistence (JSON)
 ├── correction.py             # Value correction engine
 ├── plausibility.py           # Temporal plausibility checks
+├── whole_number.py           # Whole m³ from digit wheels, dials and the last value
 ├── confirmation.py           # HA user confirmation flow
 ├── mqtt_publisher.py         # MQTT publishing + HA auto-discovery
 ├── image_pipeline.py         # Image preprocessing pipeline

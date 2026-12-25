@@ -51,6 +51,14 @@ A correction SHALL count in the long-term statistics of Home Assistant as its di
 - **WHEN** the published value falls from 18.5000 to 13.5000 without a reset
 - **THEN** no new cycle is announced and the statistics fall by 5
 
+#### Scenario: Correction of the first digit
+- **WHEN** 712.5000 was published by mistake on a meter with three digits and is corrected to 112.5000, by hand or by the readings
+- **THEN** no new cycle is announced and the statistics fall by 600
+
+#### Scenario: Rollover during a downtime
+- **WHEN** 890.5000 was accepted, the service was down for weeks, and the meter now shows 5.3000
+- **THEN** a new cycle is announced as soon as the reading is accepted
+
 #### Scenario: New meter
 - **WHEN** the owner resets the value and the new meter shows 0.3000 after 512.0000
 - **THEN** a new cycle is announced
