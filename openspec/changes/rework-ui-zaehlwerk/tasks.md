@@ -17,12 +17,12 @@ Start after `harden-behind-auth` is finished. Order follows the style guide.
 - [x] 2.1 Return structured findings from `calculate_total` and store them in the service state (D6); verify tests for kind, position and expected value, and that notes, MQTT payloads and existing API fields are unchanged
 - [x] 2.2 Add `reading_view.py` (D5); verify a table test over all service states for status order, texts and marked position, plus one that feeds every existing warning through it
 - [x] 2.3 Test the register columns for 1 to 6 digits and 0 to 6 dials, a reading of 0, a rejected reading, a pending confirmation and a restart without images
-- [ ] 2.4 Rebuild `dashboard.html` and `status_fragment.html` with register and status line, and adapt `test_status_fragment.py`; verify exactly one status element in every state
-- [ ] 2.5 Add the enlarged view with "Send to labelling" (D7); verify in a browser that it survives a refresh and the image arrives in labelling
-- [ ] 2.6 Animate changed digits, announce changed status once and replace the status on connection loss (D7); verify in a browser, also with reduced motion
-- [ ] 2.7 Restyle the pipeline metrics below the status; verify they still load and stay open during a refresh
-- [ ] 2.8 Make `dashboard.auto_refresh_interval` effective (D8); verify tests for absent, valid, too small, too large and non-numeric values
-- [ ] 2.9 Adapt `scripts/dashboard_health_check.py`; verify it passes on a throwaway container
+- [x] 2.4 Rebuild `dashboard.html` and `status_fragment.html` with register and status line, and adapt `test_status_fragment.py`; verify exactly one status element in every state
+- [x] 2.5 Add the enlarged view with "Send to labelling" (D7); verify in a browser that it survives a refresh and the image arrives in labelling
+- [x] 2.6 Animate changed digits, announce changed status once and replace the status on connection loss (D7); verify in a browser, also with reduced motion
+- [x] 2.7 Restyle the pipeline metrics below the status; verify they still load and stay open during a refresh
+- [x] 2.8 Make `dashboard.auto_refresh_interval` effective (D8); verify tests for absent, valid, too small, too large and non-numeric values
+- [x] 2.9 Adapt `scripts/dashboard_health_check.py`; verify it passes on a throwaway container
 
 ## 3. Navigation and shared controls
 

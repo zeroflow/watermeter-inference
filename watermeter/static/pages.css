@@ -1,1 +1,21 @@
 /* Styles that only one page needs, one section per page. Shared components are in zaehlwerk.css. */
+
+/* Home */
+.home header { flex-direction: row; justify-content: flex-start; align-items: center; padding: 0; border: 0; }
+.home main { display: grid; gap: 24px; padding: 0; }
+.home #reading-time { min-height: 18px; margin-top: 4px; }
+.home #action-message { flex: 1 0 100%; }
+.home #action-message:empty { margin-top: -12px; }
+.home #refresh-failed { display: none; }
+.home.outdated #refresh-failed { display: flex; }
+.home.unconfirmed main .wm-status, .home.unconfirmed .age { display: none; }
+[data-connection-lost] .home main .wm-status, [data-connection-lost] .home #refresh-failed, [data-connection-lost] .home .age { display: none; }
+.home-metrics summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; cursor: pointer; }
+.home-metrics summary::before { content: ""; width: 8px; height: 8px; margin: 0 4px; border: solid var(--ink-2); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.home-metrics[open] summary::before { transform: rotate(45deg); }
+.home-metrics dl { max-width: 480px; }
+.home-metrics dl > div, #crop-dialog dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.home-metrics dd, #crop-dialog dd { text-align: right; }
+#crop-image { width: 100%; max-height: 50vh; object-fit: contain; background: var(--well); border-radius: var(--radius-1); }
+#crop-dialog dl > div[hidden], #crop-newer[hidden] { display: none; }
+#crop-message:empty { margin-top: -16px; }
