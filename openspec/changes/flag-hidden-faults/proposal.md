@@ -50,7 +50,7 @@ None.
 
 ## Impact
 
-- Code: `image_pipeline.py`, `health.py`, `watermeter_service.py`, `persistence.py`, `metrics.py`, `data_collector.py`, `low_confidence_capture.py`, `config_utils.py`, `inference.py`, `plausibility.py`, `confirmation.py`, `correction.py`, `app.py`, `routes/{roi,service,config}.py`, `config-editor.js`; new modules for the check of the settings and for repeated images.
+- Code: `image_pipeline.py`, `health.py`, `watermeter_service.py`, `persistence.py`, `metrics.py`, `data_collector.py`, `low_confidence_capture.py`, `config_utils.py`, `inference.py`, `plausibility.py`, `confirmation.py`, `correction.py`, `app.py`, `routes/{roi,service,config}.py`, `config-editor.js`; new modules for the check of the settings, for repeated images, for saving training images and for the recognition thread.
 - MQTT: two new values of `reason` in the health message, `image_repeated` and `value_not_stored`. No new entities or topics.
 - API: `/api/set-value` and `/api/reset` can answer 500.
 - Docs: README (health table, upgrade note), `DOCKER.md` (health check, troubleshooting), `backlog.md`.

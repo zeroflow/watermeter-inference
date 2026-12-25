@@ -70,7 +70,9 @@ async def dashboard(request: Request):
 )
 async def label_page(request: Request):
     """Render the labeling interface page."""
-    return templates.TemplateResponse(request, "label.html", context={"nav_active": "label"})
+    images = watermeter_service.get_service().training_images
+    context = {"nav_active": "label", "not_saved": images.error if images else None}
+    return templates.TemplateResponse(request, "label.html", context=context)
 
 
 @router.get(

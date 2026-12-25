@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.templating import Jinja2Templates
 
+from watermeter.routes import pages
 from watermeter.routes.pages import register_template_globals
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,3 +53,13 @@ def test_behaviour(html):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "label page: all checks passed" in result.stdout
+
+
+def test_images_that_cannot_be_saved_are_named(test_client, mock_service, monkeypatch):
+    tmpl = Jinja2Templates(directory=str(ROOT / "watermeter" / "templates"))
+    register_template_globals(tmpl)
+    monkeypatch.setattr(pages, "templates", tmpl)
+    mock_service.training_images.error = "No space left on device"
+    assert "Images are not saved: No space left on device" in test_client.get("/label").text
+    mock_service.training_images.error = None
+    assert "not saved" not in test_client.get("/label").text

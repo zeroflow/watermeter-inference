@@ -93,11 +93,9 @@ def make_succeeding(svc, *, accepted=True):
         PlausibilityResult(True, [], baseline=1.234) if accepted else PlausibilityResult(False, ["too high"])
     ))
     svc._check_sustained_consumption = MagicMock(return_value=None)
-    svc.save_low_confidence = AsyncMock()
     svc._compute_raw_total = MagicMock(return_value=1.234)
     svc._should_request_confirmation = MagicMock(return_value=None)
-    # No data collector / state store / arrow ids needed for the path; stub them out.
-    svc._data_collector = None
+    # No state store needed for the path
     svc._state_store = None
     svc._rate_tracker = MagicMock()
 

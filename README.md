@@ -388,6 +388,8 @@ The Label page shows one unlabeled image after the other, digits before dials. A
 
 Undo takes back the last label or deletion and shows that image again. Only one step can be undone. It still works after a reload in the same browser tab, but not once another image was labeled or deleted.
 
+If new images cannot be saved, for example because the disk is full, the page says so in one line. Readings go on, and images are saved again as soon as that works.
+
 For a quarter of a second after a new image appears, entries are ignored, so a double tap does not label an image you have not seen.
 
 ## Key API Endpoints
@@ -529,6 +531,7 @@ watermeter/
 ├── meter_state.py            # Meter state dataclass
 ├── scheduling.py             # Cyclic trigger scheduling
 ├── position_utils.py         # ROI position geometry
+├── training_images.py        # Images of a reading for the training, errors stay in there
 ├── low_confidence_capture.py # Auto-save uncertain readings
 ├── dial_confidence.py        # Confidence of regression dial models
 ├── synthetic_generator.py    # Synthetic training data generation

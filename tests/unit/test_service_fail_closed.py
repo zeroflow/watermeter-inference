@@ -111,7 +111,6 @@ def _make_service_with_alignment_success():
     svc._metrics = MagicMock()
     svc.consecutive_alignment_failures = 0
     svc._stale_notified = False
-    svc._data_collector = None
     svc._rate_tracker = MagicMock()
     svc._rate_tracker.add = MagicMock()
     svc._state_store = None
@@ -216,7 +215,6 @@ def test_plausibility_rejection_reports_rejected_not_failed():
         return_value=PlausibilityResult(False, ["Reverse detected: 56.3682 → 56.3624"])
     )
     svc._check_sustained_consumption = MagicMock(return_value=None)
-    svc._data_collector = None
     svc.previous_value = 56.3682
     svc._compute_raw_total = MagicMock(return_value=56.40679)
 

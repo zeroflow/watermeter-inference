@@ -14,6 +14,7 @@ from pathlib import Path
 
 from watermeter import json_files
 from watermeter.image_hash import HashCache, compute_dhash
+from watermeter.label_files import save_image
 
 logger = logging.getLogger(__name__)
 
@@ -91,8 +92,8 @@ class DataCollector:
         self._dedup_enabled = config.get("dedup_enabled", False)
         self._dedup_threshold = config.get("dedup_threshold", 10)
         self._save_path = Path(save_path)
-        self._save_path.mkdir(parents=True, exist_ok=True)
         self._data_dir = Path(data_dir)
+        self._counters_failed = False
 
         self._counters = _nested_defaultdict()
         self._load_counters()
@@ -144,6 +145,9 @@ class DataCollector:
 
         Returns:
             True if image was saved, False if skipped (quota or duplicate).
+
+        Raises:
+            OSError: The image could not be saved. It does not count then.
         """
         predicted_class = _training_label(model_type, predicted_class)
 
@@ -169,12 +173,10 @@ class DataCollector:
 
         # 3. Save image
         input_dir = self._save_path / model_type / "input"
-        input_dir.mkdir(parents=True, exist_ok=True)
-
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S%f")
         filename = f"{roi_id}_{timestamp}_label={predicted_class}.jpg"
         filepath = input_dir / filename
-        filepath.write_bytes(image_bytes)
+        save_image(filepath, image_bytes)
         logger.debug("Saved collection image: %s", filepath)
 
         # 4. Update hash cache
@@ -217,8 +219,18 @@ class DataCollector:
     def _save_counters(self) -> None:
         """Persist counters to disk.
 
-        Converts defaultdicts to regular dicts for clean JSON serialization.
+        Converts defaultdicts to regular dicts for clean JSON serialization. If that fails, the counts go on in
+        memory, and the next image writes them all.
         """
         data = _defaultdict_to_dict(self._counters)
-        json_files.write_json(self._counters_path, data)
+        try:
+            json_files.write_json(self._counters_path, data)
+        except OSError as e:
+            if not self._counters_failed:
+                logger.warning(
+                    f"The collection counters cannot be saved ({json_files.cause(e)}). They are lost at a restart"
+                )
+            self._counters_failed = True
+            return
+        self._counters_failed = False
         logger.debug("Collection counters saved to %s", self._counters_path)

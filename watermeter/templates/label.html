@@ -17,6 +17,11 @@
             </dl>
         </header>
 
+        {% if not_saved %}
+        <div id="not-saved" class="wm-status check"><div><b>Images are not saved: {{ not_saved }}</b>
+            Readings go on. New images appear here again as soon as they can be saved.</div></div>
+        {% endif %}
+
         {# Problems only. What was saved stands beside Undo #}
         <div id="message" class="wm-status wm-toast fault" role="status"></div>
 

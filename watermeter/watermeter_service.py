@@ -27,18 +27,17 @@ from .image_pipeline import AlignmentResult, BrokenImage, ImagePipeline
 from .inference import get_inference_service
 from .leak_detector import LeakDetector
 from .log_file import add_log_file
-from .low_confidence_capture import LowConfidenceCapture
 from .meter_state import MeterState
 from .metrics import PipelineMetrics
 from .mqtt_publisher import RETAINED_QOS, MqttPublisher
 from .persistence import FailureStore, StateStore
 from .plausibility import PlausibilityChecker, PlausibilityResult
 from .position_utils import calculate_total as _calculate_total_impl
-from .position_utils import get_position_ids
 from .published_value import follow_accepted
 from .rate_tracker import RateTracker
 from .reading_view import ReadingView, build_view
 from .scheduling import SchedulingManager, trigger_settings
+from .training_images import TrainingImages
 from .url_guard import UrlRefused
 
 logger = logging.getLogger(__name__)
@@ -50,6 +49,7 @@ class WatermeterService:
     # Health bookkeeping. Class-level defaults: the tests build bare instances without __init__.
     _recovery_due = False  # a STALE notification was sent and the pipeline was not OK since
     _state_store: Optional[StateStore] = None
+    training_images: Optional[TrainingImages] = None
     _camera_refusal: Optional[Tuple[str, str]] = None  # refused images.src (may hold credentials) and the reason
 
     # Merging of triggers; only used on the event loop
@@ -112,19 +112,16 @@ class WatermeterService:
         # episode triggers a fresh notification.
         self._stale_notified = False
 
-        # Low confidence capture
-        self._low_confidence = LowConfidenceCapture(self.config)
-
-        # Data collection mode
+        # Training images: uncertain ones, and all of them up to a quota in the data collection mode
+        collector = None
         dc_config = self.config.get("inference", {}).get("data_collection", {})
         if dc_config.get("enabled", False):
             save_path = self.config["low_confidence"]["save_path"]
             state_file = persistence_config.get("state_file", "/data/state.json")
             data_dir = str(Path(state_file).parent)
-            self._data_collector = DataCollector(dc_config, save_path=save_path, data_dir=data_dir)
+            collector = DataCollector(dc_config, save_path=save_path, data_dir=data_dir)
             logger.info("Data collection mode enabled (quota: %d per class)", dc_config["quota_per_class"])
-        else:
-            self._data_collector = None
+        self.training_images = TrainingImages(collector)
 
         # Rate history for plausibility checks
         self._rate_tracker = RateTracker(max_size=self.config["plausibility"].get("rate_history_size", 5))
@@ -583,12 +580,6 @@ class WatermeterService:
         """Delegate to CorrectionEngine."""
         return self._correction.correct_predictions(predictions, raw_total, raw_values)
 
-    async def save_low_confidence(
-        self, image_id: str, image_bytes: bytes, prediction: Dict, next_image_bytes: bytes = None
-    ) -> None:
-        """Delegate to LowConfidenceCapture."""
-        return await self._low_confidence.save_low_confidence(image_id, image_bytes, prediction, next_image_bytes)
-
     def _notify_stale(self) -> None:
         """One-shot notification when pipeline transitions into STALE (Task 4).
 
@@ -796,8 +787,9 @@ class WatermeterService:
         3. Calculate value
         4. Consistency check
         5. Plausibility check
-        6. Handle low confidence
-        7. Update state
+        6. Report low confidence
+        7. Update state and publish
+        8. Save training images
 
         Returns:
             Current state dict
@@ -980,38 +972,14 @@ class WatermeterService:
                     all_warnings.append(leak_msg)
                     logger.warning(leak_msg)
 
-                # 6. Handle low confidence images
+                # 6. Report low confidence
                 threshold = self.config["inference"]["confidence_threshold"]
                 low_conf_config = self.config["low_confidence"]
 
-                # Get arrow IDs list for finding "next" arrow
-                _, arrow_ids = get_position_ids(self.config)
-
                 for pred in predictions.values():
-                    # Data collection (saves regardless of confidence)
-                    if self._data_collector is not None:
-                        self._data_collector.collect(
-                            pred["model"],  # "digits" or "arrows"
-                            pred["id"],  # e.g., "analog_1", "digit_2"
-                            pred["class"],  # predicted class string
-                            pred["image_bytes"],
-                        )
-
                     if pred["confidence"] < threshold:
                         logger.warning(f"Low confidence: {pred['id']} = {pred['class']} ({pred['confidence']:.3f})")
 
-                        # For arrows, try to get the next smaller dial's image
-                        next_image_bytes = None
-                        if pred["model"] == "arrows" and pred["id"] in arrow_ids:
-                            idx = arrow_ids.index(pred["id"])
-                            if idx + 1 < len(arrow_ids):
-                                next_arrow_id = arrow_ids[idx + 1]
-                                if next_arrow_id in predictions:
-                                    next_image_bytes = predictions[next_arrow_id]["image_bytes"]
-                                    logger.debug(f"Including next dial {next_arrow_id} for annotation help")
-
-                        # Save low confidence images if enabled
-                        await self.save_low_confidence(pred["id"], pred["image_bytes"], pred, next_image_bytes)
                         # Add warning if enabled
                         if low_conf_config.get("warn_enabled", True):
                             all_warnings.append(
@@ -1182,6 +1150,10 @@ class WatermeterService:
                             leak_warning=self.leak_warning,
                             raw_value=raw_total,
                         )
+
+                # 8. Save training images. The value is out already, and an error stays in there
+                if self.training_images:
+                    await asyncio.to_thread(self.training_images.save, self.config, predictions)
 
                 logger.info("=" * 60)
 
@@ -1557,9 +1529,6 @@ class WatermeterService:
 
         # Sync config to image pipeline
         self._image_pipeline.config = new_config
-
-        # Sync config to low confidence capture
-        self._low_confidence.config = new_config
 
         # Re-sync cached scalars
         self.trigger_mode, self.cyclic_interval = trigger_settings(new_config)

@@ -98,7 +98,6 @@ def _make_reading_service(previous_value):
     svc._metrics = MagicMock()
     svc.consecutive_alignment_failures = 0
     svc._stale_notified = False
-    svc._data_collector = None
     svc._rate_tracker = RateTracker(max_size=25)
     svc._plausibility_checker = PlausibilityChecker(config=svc.config, rate_tracker=svc._rate_tracker)
     svc._state_store = None

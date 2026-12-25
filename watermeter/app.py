@@ -92,6 +92,20 @@ def _start_service():
         os._exit(1)
 
 
+def _purge_duplicates(settings: dict) -> None:
+    """Delete images that wait for a label and look like another one."""
+    if not settings.get("dedup_enabled", True):
+        return
+    training_path = Path(settings.get("save_path", "/training"))
+    for model_type in ("digits", "arrows"):
+        gt_dirs = None
+        if settings.get("dedup_scope", "input+ground_truth") == "input+ground_truth":
+            gt_base = training_path / model_type / "ground_truth"
+            if gt_base.is_dir():
+                gt_dirs = [d for d in gt_base.iterdir() if d.is_dir()]
+        purge_duplicates(training_path / model_type / "input", settings.get("dedup_threshold", 10), gt_dirs)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle manager for FastAPI app."""
@@ -124,20 +138,10 @@ async def lifespan(app: FastAPI):
 
     logger.info(f"Water Meter Dashboard started (trigger_mode={service.trigger_mode})")
 
-    # Purge duplicate images from input folders on startup
-    lc_config = service.config.get("low_confidence", {})
-    if lc_config.get("dedup_enabled", True):
-        training_path = Path(lc_config.get("save_path", "/training"))
-        threshold = lc_config.get("dedup_threshold", 10)
-        scope = lc_config.get("dedup_scope", "input+ground_truth")
-        for model_type in ("digits", "arrows"):
-            input_dir = training_path / model_type / "input"
-            gt_dirs = None
-            if scope == "input+ground_truth":
-                gt_base = training_path / model_type / "ground_truth"
-                if gt_base.is_dir():
-                    gt_dirs = [d for d in gt_base.iterdir() if d.is_dir()]
-            purge_duplicates(input_dir, threshold, gt_dirs)
+    try:
+        _purge_duplicates(service.config.get("low_confidence", {}))
+    except Exception as e:  # the readings do not need these images
+        logger.warning(f"Duplicate training images could not be removed: {e}")
 
     # Initial reading on startup (only if models are loaded)
     if inference_svc.models_loaded:
