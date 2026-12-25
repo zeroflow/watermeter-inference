@@ -43,6 +43,7 @@ LOW = note("Low confidence: digit_2 = 1 (41.0%)", "low_confidence", position="di
 LEAK = note("Sustained consumption", "possible_leak", rate=0.12, minutes=45, readings=3)
 REVERSE = note("Reverse detected: 12.3000 → 12.2000", "below_previous", value=12.2, previous=12.3)
 STEP_BACK = note("Small backward jitter ignored", "small_step_back", value=12.2995, previous=12.3)
+STEP_WAITS = note("Step waits", "step_waits", value=12.4, previous=12.3, change=0.1, missing=2)
 PENDING = {"value": 12.3, "reason": "2 position(s) below confidence threshold", "timeout_minutes": 5}
 
 
@@ -270,6 +271,20 @@ TABLE = {
         "No recognition models were loaded",
         None,
         "12.3000 m³ is the last accepted value",
+    ),
+    "step waits": (
+        {"state": make_state([STEP_WAITS, LOW], status="waiting")},
+        CHECK,
+        "A step is being checked",
+        None,
+        "it counts only when 2 more readings in a row agree. 12.3000 m³ still counts. Nothing to do",
+    ),
+    "step waits while the next reading runs": (
+        {"state": make_state([STEP_WAITS], processing=True, status="processing")},
+        CHECK,
+        "A step is being checked",
+        None,
+        "The camera read 12.4000 m³, 0.1000 more than the last value.",
     ),
     "unknown status": (
         {"state": make_state(status="new state")},
@@ -572,15 +587,15 @@ def test_rejected_reading_keeps_the_rollers_and_shows_the_new_evidence(tmp_path,
 def test_pending_value_is_flagged_and_goes_back_when_declined(tmp_path, monkeypatch):
     async def scenario(b):
         await b.read()
-        await b.read(dials=("3.6", "0.1", "1.0", "0.0"))
+        await b.read(dials=("3.6", "0.4", "4.0", "0.0"))
         waiting = b.service.reading_view()
         await b.answer("reject")
         return waiting, b.service.reading_view()
 
     waiting, declined = follow(tmp_path, monkeypatch, scenario, confirmation={"enabled": True})
-    assert waiting.pending and waiting.value_text == "12.4010" and "does not count yet" in waiting.status.text
+    assert waiting.pending and waiting.value_text == "12.4040" and "does not count yet" in waiting.status.text
     assert not declined.pending and declined.value_text == "12.3000"
-    assert "12.4010 was discarded" in declined.status.text and "12.3000 m³ still counts" in declined.status.text
+    assert "12.4040 was discarded" in declined.status.text and "12.3000 m³ still counts" in declined.status.text
 
 
 def test_manual_value_and_reset_do_not_pretend_a_reading(tmp_path, monkeypatch):

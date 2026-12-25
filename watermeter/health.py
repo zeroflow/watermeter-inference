@@ -85,6 +85,7 @@ class HealthSnapshot:
     consecutive_failures: int = 0
     consecutive_rejections: int = 0
     rejection_reason: str | None = None
+    waiting_since: datetime | None = None  # a doubtful step waits for more readings (plausibility.py)
 
 
 @dataclass(frozen=True)
@@ -199,7 +200,13 @@ def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> H
     reference = last_good or max(t.astimezone() for t in (snapshot.reset_at, started_at) if t is not None)
     waited = (now - reference).total_seconds()
     in_grace = (now - started_at).total_seconds() < STARTUP_GRACE_S
-    if waited > limits.max_reading_age_s and not in_grace:
+    unsettled = waited
+    waiting_since = snapshot.waiting_since.astimezone() if snapshot.waiting_since else None
+    if waiting_since is not None and waiting_since <= now:
+        # A step that waits is accepted about three intervals after the last value: that alone is no problem.
+        # The time does not start again with every new step, so a wait without an end is reported.
+        unsettled = min(waited, (now - waiting_since).total_seconds())
+    if unsettled > limits.max_reading_age_s and not in_grace:
         return result(
             "reading_too_old",
             f"No reading was accepted for {format_age(waited)}.",

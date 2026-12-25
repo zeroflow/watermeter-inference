@@ -7,7 +7,7 @@ import pytest
 from tests.unit.reading_scenarios import bench
 
 SURE = {"dials": ("3.0", "0.1", "1.0", "0.0")}
-ODD = {"dials": ("3.6", "0.1", "1.0", "0.0")}  # the first dial does not match the second
+ODD = {"dials": ("3.6", "0.4", "4.0", "0.0")}  # the first dial does not match the second
 ONE = {"confidence": {"analog_2": 0.4}}
 TWO = {"confidence": {"analog_2": 0.4, "digit_3": 0.5}}
 

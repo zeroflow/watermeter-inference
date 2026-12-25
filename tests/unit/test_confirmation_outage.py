@@ -9,7 +9,7 @@ from tests.unit.reading_scenarios import Clock, bench
 from watermeter.watermeter_service import WatermeterService
 
 REQUEST = "watermeter/confirmation_request"
-ODD = {"dials": ("3.6", "0.1", "1.0", "0.0")}  # 12.4010, and the first two dials do not match
+ODD = {"dials": ("3.6", "0.4", "4.0", "0.0")}  # 12.4040, and the first two dials do not match
 ENABLED = {"confirmation": {"enabled": True}}
 
 
@@ -58,14 +58,14 @@ def test_request_is_sent_once_after_the_reconnect(tmp_path, monkeypatch):
         Clock.advance(120)
         await connect(b)
         (request,) = requests(b)
-        assert (request["value"], request["timestamp"]) == (12.401, asked_at)
+        assert (request["value"], request["timestamp"]) == (12.404, asked_at)
         assert b.service.get_confirmation_status()["sent"] is True
         assert b.service._confirmation_timer is timer, "the time limit counts from the reading"
 
         await connect(b)
         assert len(requests(b)) == 1
         await b.answer("confirm")
-        assert b.service.previous_value == 12.401 and b.service.current_state["status"] == "ok"
+        assert b.service.previous_value == 12.404 and b.service.current_state["status"] == "ok"
 
     run(tmp_path, monkeypatch, scenario)
 
@@ -129,7 +129,7 @@ def test_restart_while_waiting_goes_back_to_the_last_confirmed_value(tmp_path, m
         stored = (tmp_path / "state.json").read_bytes()
         confirmed = after_restart(tmp_path)
         await b.read(**ODD)
-        assert b.service.previous_value == 12.401 and b.service._pending_confirmation
+        assert b.service.previous_value == 12.404 and b.service._pending_confirmation
         assert (tmp_path / "state.json").read_bytes() == stored
         assert after_restart(tmp_path) == confirmed and confirmed[0] == 12.3
 
@@ -142,7 +142,7 @@ def test_restart_while_the_first_value_ever_waits(tmp_path, monkeypatch):
         assert b.service._pending_confirmation
         assert after_restart(tmp_path) == (None, None, [], None)
         await b.answer("confirm")
-        assert after_restart(tmp_path)[0] == 12.401
+        assert after_restart(tmp_path)[0] == 12.404
 
     run(tmp_path, monkeypatch, scenario)
 
@@ -150,7 +150,7 @@ def test_restart_while_the_first_value_ever_waits(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "end, value, history",  # the first reading is in the history twice
     [
-        (lambda b: b.answer("confirm"), 12.401, [12.3, 12.3, 12.401]),
+        (lambda b: b.answer("confirm"), 12.404, [12.3, 12.3, 12.404]),
         (lambda b: b.answer("reject"), 12.3, [12.3, 12.3]),
         (lambda b: b.answer("correct:12.3040"), 12.304, [12.3, 12.3, 12.304]),
         (lambda b: b.time_out(), 12.3, [12.3, 12.3]),

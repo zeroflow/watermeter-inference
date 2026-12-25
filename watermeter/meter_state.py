@@ -20,6 +20,7 @@ class MeterState:
         self.last_reset: Optional[str] = None  # start of the current meter cycle; None before the first new one
         self.first_after_reset: bool = False  # the owner has reset the value and none was accepted since
         self.consecutive_rejections: int = 0
+        self.waiting_since: Optional[datetime] = None  # first reading since the last accepted one that had to wait
         self.max_consecutive_rejections: int = 5
         self.leak_warning: bool = False
         self.ha_publish_enabled: bool = ha_publish_enabled
@@ -47,6 +48,7 @@ class MeterState:
         self.last_update_time = None
         self.first_after_reset = self.published_value is not None  # Home Assistant still has it
         self.consecutive_rejections = 0
+        self.waiting_since = None
         self.leak_warning = False
         self.current_state["leak_warning"] = False
         self.current_state["last_published_value"] = None

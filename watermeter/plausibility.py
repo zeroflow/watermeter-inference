@@ -12,9 +12,12 @@ from typing import Dict, List, Optional, Tuple
 from .findings import note
 from .position_utils import get_position_ids
 from .rate_tracker import RateTracker
-from .reanchor import ReanchorTracker
+from .reanchor import AgreeingSteps, ReanchorTracker
 
 logger = logging.getLogger(__name__)
+
+# A doubtful step counts when this many readings in a row agree
+STEP_READINGS = 3
 
 
 @dataclass
@@ -23,12 +26,14 @@ class PlausibilityResult:
 
     ``baseline`` is the value to adopt as the new previous value when ``is_valid``:
     the new reading, the held previous value (jitter), or the re-anchored reading.
+    ``waiting``: not valid yet, but not rejected either. The next readings decide.
     """
 
     is_valid: bool
     warnings: List[str] = field(default_factory=list)
     baseline: Optional[float] = None
     reanchored: bool = False
+    waiting: bool = False
 
 
 class PlausibilityChecker:
@@ -46,6 +51,8 @@ class PlausibilityChecker:
         self._reanchor_params: Optional[Tuple[int, float, float]] = None
         # Forward-rejected readings that agree with each other (catch-up after downtime)
         self._forward_run: List[float] = []
+        # Doubtful steps up, as the distance to the previous value
+        self._steps = AgreeingSteps()
 
     def check_consistency(self, predictions: Dict[str, Dict]) -> List[str]:
         """Check consistency between adjacent positions.
@@ -114,7 +121,15 @@ class PlausibilityChecker:
         return result.is_valid, result.warnings
 
     def reset_reanchor(self) -> None:
-        """Forget any collected re-anchor candidates (on accept, reset, manual set)."""
+        """Forget all readings that were collected to move the baseline or to accept a step."""
+        self._end_runs()
+        self.end_wait()
+
+    def end_wait(self) -> None:
+        """A reading that could not be resolved ends the wait of a step, but no run that moves the baseline."""
+        self._steps.reset()
+
+    def _end_runs(self) -> None:
         if self._reanchor is not None:
             self._reanchor.reset()
         self._forward_run = []
@@ -153,6 +168,7 @@ class PlausibilityChecker:
             return PlausibilityResult(True, warnings, baseline=new_value)
 
         tolerance = float(config.get("reverse_tolerance", 0.002))
+        max_step = config["max_rate_per_reading"]
         # Seen from the new cycle, the previous value of a meter that rolled over lies below zero
         digit_ids, arrow_ids = get_position_ids(self.config)
         start = previous_value - 10 ** len(digit_ids) if rolled_over else previous_value
@@ -160,6 +176,7 @@ class PlausibilityChecker:
 
         # Reverse detection with jitter band and re-anchoring
         if config["enable_reverse_detection"] and new_value < start:
+            self.end_wait()
             if new_value >= previous_value - tolerance:
                 msg = f"Minor reverse (jitter): {previous_value:.4f} → {new_value:.4f}, holding previous value"
                 warnings.append(note(msg, "small_step_back", value=new_value, previous=previous_value))
@@ -190,8 +207,12 @@ class PlausibilityChecker:
         if config["enable_rate_limit"]:
             value_diff = new_value - start
 
+            # Steps of a run add up: each one is compared with the reading before it, not with the previous value
+            agrees = self._steps.continued_by(value_diff, tolerance, max_step)
+
             # Max rate per reading - immediate rejection (time-independent)
-            if value_diff > config["max_rate_per_reading"]:
+            if value_diff > max_step and not agrees:
+                self.end_wait()
                 caught_up = None
                 if counts:
                     caught_up = self._forward_reanchor(new_value, value_diff, previous_value, last_update_time, config)
@@ -211,12 +232,15 @@ class PlausibilityChecker:
                 logger.error(msg)
                 return PlausibilityResult(False, warnings)
 
+            doubtful = agrees or self._is_single_dial_step(value_diff, tolerance, len(arrow_ids))
+
             # Rate per hour - check against history if available
             if last_update_time:
                 time_diff = (datetime.now() - last_update_time).total_seconds()
                 if time_diff > 0:
                     rate_per_hour = (value_diff / time_diff) * 3600
                     if rate_per_hour > config["max_rate_per_hour"]:
+                        doubtful = True
                         flow = {"value": new_value, "rate": rate_per_hour, "limit": config["max_rate_per_hour"]}
                         if len(self._rate_tracker) >= 2:
                             avg_rate = self._rate_tracker.average_rate_per_hour
@@ -236,10 +260,48 @@ class PlausibilityChecker:
                             warnings.append(note(msg, "flow_high", **flow))
                             logger.warning(msg)
 
+            if doubtful and value_diff > tolerance:
+                waiting = self._wait(new_value, value_diff, previous_value, tolerance, max_step, counts)
+                if waiting is not None:
+                    return waiting
+
         self.reset_reanchor()
         if rolled_over:
             self._rate_tracker.reset()  # its values belong to the cycle before
         return PlausibilityResult(True, warnings, baseline=new_value)
+
+    @staticmethod
+    def _is_single_dial_step(step: float, tolerance: float, dial_count: int) -> bool:
+        """The first dial moved while all finer ones stand still: more often a misread dial than water."""
+        tenths = round(step * 10)
+        return dial_count > 1 and tenths >= 1 and abs(step - tenths / 10) <= tolerance + 1e-9
+
+    def _wait(
+        self,
+        new_value: float,
+        step: float,
+        previous_value: Optional[float],
+        tolerance: float,
+        max_step: float,
+        counts: bool,
+    ) -> Optional[PlausibilityResult]:
+        """Collect a doubtful reading. None as soon as ``STEP_READINGS`` readings in a row agree.
+
+        ``step`` is the distance to the previous value; compared are only the steps with each other.
+        """
+        self._end_runs()
+        agreeing = 0
+        if counts:
+            agreeing = self._steps.add(step, tolerance, max_step)
+        else:
+            self.end_wait()
+        if agreeing >= STEP_READINGS:
+            return None
+        missing = STEP_READINGS - agreeing
+        msg = f"Step of {step:.4f} m³ to {new_value:.4f} waits for {missing} more agreeing reading(s)"
+        logger.info(msg)
+        finding = note(msg, "step_waits", value=new_value, previous=previous_value, change=step, missing=missing)
+        return PlausibilityResult(False, [finding], waiting=True)
 
     def _forward_reanchor(
         self,

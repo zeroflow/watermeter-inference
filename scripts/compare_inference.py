@@ -74,7 +74,7 @@ FORMAT = 1
 ARROW_LIMIT = 0.05
 EPSILON = 1e-9  # float noise of the subtraction, not a tolerance
 MAX_EXAMPLES = 10
-FRAME_STATUSES = ("accepted", "rejected", "alignment_failed")  # everything else is an error
+FRAME_STATUSES = ("accepted", "waiting", "rejected", "alignment_failed")  # everything else is an error
 TIMING_CROPS = 50
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp"}
 _ARCHIVE_NAME = re.compile(r"^(\d{6})_(\d{6})$")
@@ -304,6 +304,8 @@ async def replay(config: dict, frames: list[Path], aligned: dict, start_value: f
         }
         if status == "rejected":
             record.update(rejected=state["last_rejected_value"], reasons=state["last_rejected_reasons"])
+        elif status == "waiting":
+            record.update(rejected=state["total_value"], reasons=[str(w) for w in state["warnings"]])
         elif status != "accepted":
             record["reasons"] = [str(w) for w in state["warnings"]]
         records.append(record)

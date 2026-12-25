@@ -34,6 +34,16 @@ async def read(b, *values, times=1, **kwargs):
             await b.read(digits=digits(value), dials=dials(value), **kwargs)
 
 
+async def accept(b, *values):
+    """Read each value until it counts: at once, or with the third reading for a doubtful step."""
+    for value in values:
+        for _ in range(3):
+            await read(b, value)
+            if b.service.previous_value == value:
+                break
+        assert b.service.previous_value == value
+
+
 def usage(b):
     return b.sent()[-1]["water_usage"]
 
@@ -50,8 +60,7 @@ def differs(b):
 
 async def corrected(b, *before, to):
     """Accept the values ``before``, then six readings that move the baseline back to ``to``."""
-    await read(b, *before)
-    assert b.service.previous_value == before[-1]
+    await accept(b, *before)
     await read(b, to, times=6)
     assert b.service.previous_value == to
 
@@ -129,7 +138,7 @@ def test_restart_during_a_hold(tmp_path, monkeypatch):
         await corrected(b, 12.34, 12.44, to=12.34)
         b.restart()
         assert differs(b) is not None
-        await read(b, 12.35)
+        await read(b, 12.36)
         assert usage(b) == 12.44
         await read(b, 12.45)
         assert usage(b) == 12.45
@@ -312,11 +321,13 @@ def test_rollover_during_a_downtime(tmp_path, monkeypatch):
 
 
 def test_step_over_zero_by_mistake_is_one_cycle(tmp_path, monkeypatch):
-    """The first dial is read 0.1 too far just before zero. The value waits at zero for the meter."""
+    """The first dial is read 0.1 too far three times just before zero. The value waits at zero for the meter."""
 
     async def scenario(b):
         await read(b, 999.95)
-        await b.read(digits=("9", "9", "9"), dials=dials(0.05))
+        for _ in range(3):
+            assert usage(b) == 999.95
+            await b.read(digits=("9", "9", "9"), dials=dials(0.05))
         cycle = b.sent()[-1]["last_reset"]
         await read(b, 999.95, times=6)
         assert (b.service.previous_value, usage(b)) == (0.0, 0.05)
@@ -445,7 +456,7 @@ def test_declined_first_value_after_a_reset_forgets_nothing(tmp_path, monkeypatc
 def test_slightly_lower_correction_in_home_assistant(tmp_path, monkeypatch):
     async def scenario(b):
         await read(b, 12.34)
-        await read(b, 12.44, **UNSURE)
+        await read(b, 12.43, **UNSURE)
         await b.answer("correct:12.33")
         assert usage(b) == stored(tmp_path)["published_value"] == 12.33
 
@@ -514,9 +525,9 @@ class NoTruthTest(jinja2.Undefined):
 @pytest.mark.parametrize(
     "steps, expected",
     [
-        ([12.34, 12.44, *[12.34] * 6], 0.1),  # held
-        ([12.34, 12.44, *[12.34] * 6, 12.4, 12.45], 0.11),  # and caught up
-        ([12.34, 12.4, 12.5, 12.6, *[12.34] * 6, 12.35], 0.01),  # corrected
+        ([12.34, *[12.44] * 3, *[12.34] * 6], 0.1),  # held
+        ([12.34, *[12.44] * 3, *[12.34] * 6, 12.4, 12.45], 0.11),  # and caught up
+        ([12.34, 12.4, *[12.5] * 3, *[12.6] * 3, *[12.34] * 6, 12.35], 0.01),  # corrected
         ([999.9, 0.01, 0.02], 0.02),  # rollover: 0.1 up to the zero are not counted, never too much
         ([999.9, 0.01, "restart", 0.02], 0.02),
         ([512.0, "reset", 0.3, 0.31], 0.31),  # new meter

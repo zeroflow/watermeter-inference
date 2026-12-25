@@ -308,7 +308,7 @@ def test_run_is_repeatable(recorded):
             "frames/2026-01-02/000100_000000.jpg",
         ]
         for record in sequences["day"].values():
-            assert record["status"] in ("accepted", "rejected")
+            assert record["status"] in ("accepted", "waiting", "rejected")
             assert len(record["crops"]) == 7
 
 
@@ -348,8 +348,8 @@ def test_start_value_and_clock_reach_the_service(inputs, tmp_path):
         return list(_run(root, tmp_path / f"{start_value}.json")["frames"]["opencv"]["day"].values())
 
     assert {r["status"] for r in replay(5000.0)} == {"rejected"}
-    near = {r["accepted"] for r in replay(35.9)}
-    assert len(near) == 1 and 35.9 < near.pop() < 36.05
+    near = {r["accepted"] for r in replay(35.92)}
+    assert len(near) == 1 and 35.92 < near.pop() < 36.05
 
 
 def test_failed_inference_fails_the_run(inputs, tmp_path):

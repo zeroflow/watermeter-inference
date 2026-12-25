@@ -324,6 +324,24 @@
   "published": 1,
   "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
  },
+ "consumption: high without history, waits 1": {
+  "status": "waiting",
+  "total_value": 12.4,
+  "warnings": [
+   "Step of 0.1000 m³ to 12.4000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 1,
+  "sha256": "7fcb6ad80876dd2598074df1f32bc2ac49df6af1015bbb5d09b7561f48e76af7"
+ },
+ "consumption: high without history, waits 2": {
+  "status": "waiting",
+  "total_value": 12.4,
+  "warnings": [
+   "Step of 0.1000 m³ to 12.4000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 1,
+  "sha256": "997c98f9802469b43e40b02bf4db34563ac1edb0c62363235794dcef5d759ffc"
+ },
  "consumption: high without history": {
   "status": "warning",
   "total_value": 12.4,
@@ -356,6 +374,24 @@
   "published": 1,
   "sha256": "7a4133f671bd601181db8f81184bd531f452f5bf1aa5b8e6d9b66c719a15c417"
  },
+ "consumption: spike, waits 1": {
+  "status": "waiting",
+  "total_value": 12.6,
+  "warnings": [
+   "Step of 0.0990 m³ to 12.6000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 1,
+  "sha256": "d5a3a5bcdd5d22ee4efc4385dcde999cfab8b9783fc1d1d2c11bef3983bfecfb"
+ },
+ "consumption: spike, waits 2": {
+  "status": "waiting",
+  "total_value": 12.6,
+  "warnings": [
+   "Step of 0.0990 m³ to 12.6000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 1,
+  "sha256": "9db727f2957bc8fd796ef1406941b3511c8ba14083fe77519c3e938c6c12b424"
+ },
  "consumption: spike": {
   "status": "warning",
   "total_value": 12.6,
@@ -371,6 +407,24 @@
   "warnings": [],
   "published": 1,
   "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "too fast: fast, waits 1": {
+  "status": "waiting",
+  "total_value": 12.4,
+  "warnings": [
+   "Step of 0.1000 m³ to 12.4000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 1,
+  "sha256": "7fcb6ad80876dd2598074df1f32bc2ac49df6af1015bbb5d09b7561f48e76af7"
+ },
+ "too fast: fast, waits 2": {
+  "status": "waiting",
+  "total_value": 12.4,
+  "warnings": [
+   "Step of 0.1000 m³ to 12.4000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 1,
+  "sha256": "997c98f9802469b43e40b02bf4db34563ac1edb0c62363235794dcef5d759ffc"
  },
  "too fast: fast": {
   "status": "warning",
@@ -423,6 +477,26 @@
   "warnings": [],
   "published": 1,
   "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "confirmation: waiting, waits 1": {
+  "status": "waiting",
+  "total_value": 12.401,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.41)",
+   "Step of 0.1010 m³ to 12.4010 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 1,
+  "sha256": "e79fe8011b64961e596cb7c6566a31fc66174b8f7d5851ff6d8123eaadd5e4a3"
+ },
+ "confirmation: waiting, waits 2": {
+  "status": "waiting",
+  "total_value": 12.401,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.41)",
+   "Step of 0.1010 m³ to 12.4010 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 1,
+  "sha256": "cb27ba97336d9223f8403eed443a126b4436d3c8d61ecc00bc9abb2d85e53f2b"
  },
  "confirmation: waiting": {
   "status": "pending_confirmation",
@@ -486,6 +560,26 @@
   ],
   "published": 1,
   "sha256": "3fbb40502a506529ca618f38f8dccc743c5ee90dc3ace2f9d13f237df32da80c"
+ },
+ "confirmation: waiting for the fourth time, waits 1": {
+  "status": "waiting",
+  "total_value": 12.406,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.46)",
+   "Step of 0.1020 m³ to 12.4060 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 1,
+  "sha256": "b0ff550d19b96d10bc99a1a11175f3a83d5b40a644f56837d55f646fb3160992"
+ },
+ "confirmation: waiting for the fourth time, waits 2": {
+  "status": "waiting",
+  "total_value": 12.406,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.46)",
+   "Step of 0.1020 m³ to 12.4060 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 1,
+  "sha256": "ac07e6943d3d32205e2fd62368ee7fcb2a4eb30df914e59fe6c4fd5619a390ee"
  },
  "confirmation: waiting for the fourth time": {
   "status": "pending_confirmation",
@@ -585,6 +679,24 @@
   "published": 1,
   "sha256": "4a2b83adda5de41661607f1eba23a72743fcb8d4a27c287a05a2ea2728709b26"
  },
+ "after a manual value: high without history, waits 1": {
+  "status": "waiting",
+  "total_value": 12.4,
+  "warnings": [
+   "Step of 0.1000 m³ to 12.4000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 1,
+  "sha256": "2091833cf0fac4c5404575fb04576486cd78d82cc1de6b2119aa7b1457d43b23"
+ },
+ "after a manual value: high without history, waits 2": {
+  "status": "waiting",
+  "total_value": 12.4,
+  "warnings": [
+   "Step of 0.1000 m³ to 12.4000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 1,
+  "sha256": "cfa62653dc80854f07281f19b4d92cf833f58b18a95151075dce24d2c28a11aa"
+ },
  "after a manual value: high without history": {
   "status": "warning",
   "total_value": 12.4,
@@ -592,7 +704,7 @@
    "Rate per hour high (no history): 6.00 m³/h (max: 1.5)"
   ],
   "published": 1,
-  "sha256": "a928b51d690b2613b943c3114ed810f399bcc6b95460222e8f3bafed7776583a"
+  "sha256": "d17408b82d9428b6059d2b281ef4c36c7ad7e7802ff1c4183a6acde56056f4d8"
  },
  "confirmation without broker: accepted": {
   "status": "ok",
@@ -600,6 +712,26 @@
   "warnings": [],
   "published": 1,
   "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "confirmation without broker: cannot be asked, waits 1": {
+  "status": "waiting",
+  "total_value": 12.401,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.41)",
+   "Step of 0.1010 m³ to 12.4010 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "5530c610da64ab57736c55ce4342c42678c3374a73ac45700cb77cc9e7880a38"
+ },
+ "confirmation without broker: cannot be asked, waits 2": {
+  "status": "waiting",
+  "total_value": 12.401,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.41)",
+   "Step of 0.1010 m³ to 12.4010 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "87562283a8adde937ef79133a0fae6244832f3df5436ebecf2944c4f4cb94926"
  },
  "confirmation without broker: cannot be asked": {
   "status": "pending_confirmation",

@@ -68,7 +68,7 @@ A correction SHALL count in the long-term statistics of Home Assistant as its di
 - **THEN** no new cycle is announced
 
 ### Requirement: Doubtful steps need three readings
-A step up SHALL be doubtful if its flow since the last accepted reading is above the hourly limit, or if it is a multiple of 0.1 m³ while all finer dials stand still. A doubtful step SHALL be accepted only when three readings in a row agree. Until then the accepted value stays, and the status names the waiting value.
+A step up SHALL be doubtful if its flow since the last accepted reading is above the hourly limit, or if it is a multiple of 0.1 m³ while all finer dials stand still. A doubtful step SHALL be accepted only when three readings in a row agree. Until then the accepted value stays, and the status names the waiting value. If the limits per reading and per hour are switched off, no step is doubtful.
 
 #### Scenario: First dial misread once
 - **WHEN** no water flows and the first dial is read one tenth too far in one frame
@@ -81,6 +81,21 @@ A step up SHALL be doubtful if its flow since the last accepted reading is above
 #### Scenario: Normal use
 - **WHEN** the value rises by 0.0200 within five minutes
 - **THEN** it is accepted at once
+
+### Requirement: A waiting step is no fault
+A waiting step SHALL NOT count as a rejection, SHALL NOT be a problem by itself and SHALL NOT ask for a confirmation. Any other reading SHALL end the wait.
+
+#### Scenario: Status while a step waits
+- **WHEN** a doubtful step waits for its third reading
+- **THEN** the status needs a look but is no fault, the problem sensor stays off, and the number of rejections does not change
+
+#### Scenario: Unreadable frame during a wait
+- **WHEN** two readings of a doubtful step agree and the next frame cannot be resolved
+- **THEN** three more agreeing readings are needed
+
+#### Scenario: Readings that never agree
+- **WHEN** the first dial is read differently in every frame, so that every step waits
+- **THEN** the accepted value stays, and the health result becomes a problem after the usual age limit
 
 ### Requirement: Only clear digits count
 A digit SHALL count as read only if the model clearly prefers it to every other digit; the possibility "between two digits" does not make it unclear. An unclear digit SHALL be treated like a wheel between two digits. It SHALL NOT move the baseline.

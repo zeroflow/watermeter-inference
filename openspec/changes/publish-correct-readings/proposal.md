@@ -24,7 +24,9 @@ The production readiness review found eleven ways in which the published value i
 
 ### Modified Capabilities
 
-None. `dashboard-health` keeps its requirements; it only gets an automated test.
+- `reading-health`: while a doubtful step waits, the age of the value counts from the first waiting reading.
+
+`dashboard-health` keeps its requirements; it only gets an automated test.
 
 ## Assumptions
 

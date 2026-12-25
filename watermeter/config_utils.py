@@ -1168,8 +1168,8 @@ CONFIG_SCHEMA = {
             "description": "Reading plausibility checks",
             "properties": {
                 "enable_reverse_detection": {"type": "boolean", "description": "Reject readings that go backwards"},
-                "enable_rate_limit": {"type": "boolean", "description": "Enable rate-based plausibility checks"},
-                "max_rate_per_hour": {"type": "number", "description": "Maximum m³/hour rate"},
+                "enable_rate_limit": {"type": "boolean", "description": "Limit the flow, and let doubtful steps wait for three agreeing readings"},
+                "max_rate_per_hour": {"type": "number", "description": "Maximum m³/hour; a faster step counts only when three readings in a row agree"},
                 "max_rate_per_reading": {"type": "number", "description": "Maximum change per reading"},
                 "rate_history_size": {"type": "integer", "description": "Number of readings for rate averaging"},
                 "reverse_tolerance": {

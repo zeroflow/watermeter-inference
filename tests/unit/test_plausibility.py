@@ -134,11 +134,13 @@ class TestValidatePlausibility:
     def test_rate_per_hour_spike_warning(self, checker, rate_tracker):
         """Rate per hour exceeded but no history -> warn but accept."""
         now = datetime.now()
-        is_valid, warnings = checker.validate_plausibility(
-            new_value=100.8, previous_value=100.0,
-            last_update_time=now - timedelta(minutes=5),
-        )
-        # 0.8 in 5 min = 9.6/h > 5.0 max, but no history -> warn + accept
+        for expected in (False, False, True):
+            is_valid, warnings = checker.validate_plausibility(
+                new_value=100.8, previous_value=100.0,
+                last_update_time=now - timedelta(minutes=5),
+            )
+            assert is_valid is expected
+        # 0.8 in 5 min = 9.6/h > 5.0 max, but no history -> three readings must agree, then warn + accept
         assert is_valid is True
         assert any("high" in w.lower() for w in warnings)
 
@@ -146,7 +148,7 @@ class TestValidatePlausibility:
         """Normal forward reading within limits -> accept."""
         now = datetime.now()
         is_valid, warnings = checker.validate_plausibility(
-            new_value=100.5, previous_value=100.0,
+            new_value=100.52, previous_value=100.0,
             last_update_time=now - timedelta(hours=1),
         )
         assert is_valid is True
@@ -277,7 +279,7 @@ class TestEvaluateJitterAndReanchor:
 
 
 class TestRateSpikeWarning:
-    """A single fast reading after normal ones is accepted with a warning that names the average rate."""
+    """A fast step after normal readings is accepted by the third one, with a warning that names the average rate."""
 
     @pytest.mark.parametrize(
         ("minutes_ago", "average"),
@@ -290,7 +292,9 @@ class TestRateSpikeWarning:
             rate_tracker.add(value, now - timedelta(minutes=minutes))
         assert len(rate_tracker) == 2
 
-        is_valid, warnings = checker.validate_plausibility(100.1, 100.0, now - timedelta(minutes=1))
+        for expected in (False, False, True):
+            is_valid, warnings = checker.validate_plausibility(100.11, 100.0, now - timedelta(minutes=1))
+            assert is_valid is expected
 
         assert is_valid is True
         assert len(warnings) == 1
