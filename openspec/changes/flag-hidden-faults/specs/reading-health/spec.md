@@ -47,6 +47,10 @@ While the service runs, the age of a reading, of a camera image and of the servi
 - **WHEN** the service starts with a stored reading whose time lies in the future
 - **THEN** its age counts as unknown: the age problem counts from the start, and a new value is judged like one after a gap of one day
 
+#### Scenario: Clock reaches the stored time
+- **WHEN** no reading was accepted since such a start, the age problem is on, and the clock passes the stored time
+- **THEN** the problem stays on
+
 #### Scenario: Clock is set back during operation
 - **WHEN** the clock is set back two hours between two readings
 - **THEN** the time between them is still known, and catching up after a jump of the value is not blocked

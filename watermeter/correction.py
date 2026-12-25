@@ -4,9 +4,9 @@ Extracted from watermeter_service.py (Phase 4 refactoring).
 """
 
 import logging
-from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
+from .elapsed import flow_seconds
 from .findings import note
 from .meter_state import MeterState
 from .position_utils import calculate_total, get_position_ids
@@ -35,12 +35,10 @@ class CorrectionEngine:
         avg_rate = self._rate_tracker.average_rate_per_hour
         if avg_rate is None or avg_rate <= 0:
             return None
-        hours_elapsed = 0.0
-        if self._meter_state.last_update_time:
-            hours_elapsed = (datetime.now() - self._meter_state.last_update_time).total_seconds() / 3600
-        if hours_elapsed <= 0:
+        seconds = flow_seconds(self._meter_state)
+        if not seconds or seconds < 0:
             return None
-        expected_delta = avg_rate * hours_elapsed
+        expected_delta = avg_rate * seconds / 3600
         config = self.config.get("correction", {})
         tolerance = config.get("rate_tolerance_factor", 3.0)
         min_expected = self._meter_state.previous_value

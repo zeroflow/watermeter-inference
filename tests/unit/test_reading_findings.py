@@ -55,6 +55,8 @@ def test_warnings_mqtt_payloads_and_status_fields_are_unchanged(tmp_path, monkey
     wheel cannot give the first value; the average flow of its three readings starts there. The hashes no longer
     depend on the order of the keys in the status, which changed with the waiting readings; all of them were computed
     again with the code before that and differed only in the entries named here.
+    Two entries changed with elapsed.py, "confirmation: declined" and "timed out", and only in
+    last_valid_reading_age_seconds: it is the age of the value that counts again, not of the declined one.
     """
     recorded = json.loads(GOLDEN.read_text())
     with patch.dict(health.ALIGNMENT_TEXTS, clear=True):

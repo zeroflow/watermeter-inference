@@ -218,6 +218,9 @@ def start_all(args, folder: Path, password: str) -> None:
     docker(
         "cp", "-q", str(ROOT / "tests/fixtures/meter_snapshot.jpg"), f"{PREFIX}-camera:/usr/share/nginx/html/meter.jpg"
     )
+    # Different bytes for each request, like a live camera: the rejections below would not count otherwise
+    stub_config = str(ROOT / "tests/fixtures/camera_stub.conf")
+    docker("cp", "-q", stub_config, f"{PREFIX}-camera:/etc/nginx/conf.d/default.conf")
     docker("start", f"{PREFIX}-camera")
     docker(
         "run",

@@ -22,6 +22,7 @@ from .config_utils import load_runtime_config
 from .confirmation import ConfirmationManager
 from .correction import CorrectionEngine
 from .data_collector import DataCollector
+from .elapsed import AcceptedAt, flow_seconds, reading_age, seconds_since
 from .findings import note, set_warnings
 from .health import HealthResult, HealthSnapshot, evaluate, limits_from_config
 from .image_pipeline import AlignmentResult, BrokenImage, ImagePipeline
@@ -48,8 +49,6 @@ class WatermeterService:
     """Main service for watermeter reading and inference."""
 
     # Health bookkeeping. Class-level defaults: the tests build bare instances without __init__.
-    _started_at: Optional[datetime] = None
-    _reset_at: Optional[datetime] = None
     _recovery_due = False  # a STALE notification was sent and the pipeline was not OK since
     _state_store: Optional[StateStore] = None
     _camera_refusal: Optional[Tuple[str, str]] = None  # refused images.src (may hold credentials) and the reason
@@ -60,8 +59,6 @@ class WatermeterService:
 
     def __init__(self, config_path: str = "config.yaml"):
         """Initialize the watermeter service."""
-        self._started_at = datetime.now()
-
         # Load configuration
         self.config = load_runtime_config(config_path)
 
@@ -477,23 +474,25 @@ class WatermeterService:
 
     def calculate_total(self, predictions: Dict[str, Dict]) -> Tuple[Optional[float], Dict]:
         """Carry-aware total using the last accepted value as context (None if unresolvable)."""
-        hours = None
-        if self.last_update_time is not None:
-            hours = (datetime.now() - self.last_update_time).total_seconds() / 3600
+        seconds = flow_seconds(self._state)
+        hours = None if seconds is None else seconds / 3600
         return _calculate_total_impl(self.config, predictions, previous_value=self.previous_value, hours=hours)
 
     def evaluate_plausibility(self, new_value: float, raw_values: Dict) -> PlausibilityResult:
         """Plausibility verdict plus the baseline to adopt (held / new / re-anchored value)."""
+        image = self._state.images.current
         return self._plausibility_checker.evaluate(
             new_value,
             self.previous_value,
-            self.last_update_time,
+            flow_seconds(self._state),
             unread=raw_values.get("unread", ()),
             rolled_over=raw_values.get("rolled_over", False),
+            image=image.id if image else None,
         )
 
     def _reset_reanchor_candidates(self) -> None:
-        """Drop re-anchor candidates (reset, manual set)."""
+        """Drop re-anchor candidates (reset, manual set). The last image counts again."""
+        self._state.images.forget_result()
         if hasattr(self, "_plausibility_checker"):
             self._plausibility_checker.reset_reanchor()
 
@@ -506,7 +505,7 @@ class WatermeterService:
         return self._plausibility_checker.validate_plausibility(
             new_value=new_value,
             previous_value=self.previous_value,
-            last_update_time=self.last_update_time,
+            elapsed_s=flow_seconds(self._state),
         )
 
     def _check_sustained_consumption(self) -> Optional[str]:
@@ -659,13 +658,13 @@ class WatermeterService:
         self._derive_pipeline_status()
         state = self.current_state
         reasons = state.get("last_rejected_reasons") or []
-        now = datetime.now()
         health = evaluate(
             HealthSnapshot(
                 pipeline_status=state["pipeline_status"],
                 last_good_reading=self.last_update_time,
-                started_at=self._started_at or now,
-                reset_at=self._reset_at,
+                reading_age_s=reading_age(self._state),
+                uptime_s=seconds_since(self._state.started_at),
+                reset_age_s=seconds_since(self._state.reset_at),
                 setup_missing=self._setup_missing(),
                 camera_refused=self._camera_refused(),
                 failure_stage=state.get("failure_stage"),
@@ -673,11 +672,12 @@ class WatermeterService:
                 consecutive_failures=self.consecutive_alignment_failures,
                 consecutive_rejections=self.consecutive_rejections,
                 rejection_reason=reasons[0] if reasons else None,
-                waiting_since=self._state.waiting_since,
+                waiting_age_s=seconds_since(self._state.waiting_since),
+                image_unchanged_s=self._state.images.unchanged_s,
                 value_lost=bool(self.state_store and self.state_store.value_lost),
             ),
             limits_from_config(self.config),
-            now,
+            datetime.now(),
         )
         state["health"] = health.as_dict()
         state["is_live"] = state["is_live"] and not health.problem
@@ -752,21 +752,8 @@ class WatermeterService:
         self.current_state["pipeline_status"] = pipeline_status
         self.current_state["consecutive_alignment_failures"] = consecutive
 
-        # Age of last successful reading. Read the full ISO timestamp from
-        # last_published_iso (the HH:MM string in last_published_timestamp
-        # has no date and can't be parsed as ISO — see Issue #2 fix).
-        last_pub_iso = self.current_state.get("last_published_iso")
-        age_seconds: Optional[int] = None
-        if last_pub_iso:
-            try:
-                if isinstance(last_pub_iso, str):
-                    ts = datetime.fromisoformat(last_pub_iso)
-                else:
-                    ts = last_pub_iso
-                age_seconds = max(0, int((datetime.now() - ts).total_seconds()))
-            except (ValueError, TypeError):
-                age_seconds = None
-        self.current_state["last_valid_reading_age_seconds"] = age_seconds
+        age = reading_age(self._state)
+        self.current_state["last_valid_reading_age_seconds"] = None if age is None else int(age)
 
         self.current_state["is_live"] = pipeline_status == "OK"
 
@@ -861,6 +848,8 @@ class WatermeterService:
                         raise Exception("No images fetched")
                     camera_answered = True
                     self._camera_refusal = None
+                    names = {*self.config["images"]["digits"], *self.config["images"]["arrows"]}
+                    self._state.images.arrived({name: image[0] for name, image in images.items()}, len(names))
                 else:
                     # Fetch whole image and extract ROIs
                     whole_image = await self.fetch_whole_image()
@@ -875,6 +864,7 @@ class WatermeterService:
                     images, alignment = await asyncio.get_running_loop().run_in_executor(
                         None, self.process_whole_image, whole_image
                     )
+                    self._state.images.arrived({"": whole_image})  # not before: a broken answer is a failed fetch
                     await self._feed_calibration_session(whole_image, alignment.success)
                     if alignment.success:
                         # which ROIs the crops of this reading came from (calibration tab pivot clicks)
@@ -980,6 +970,7 @@ class WatermeterService:
 
                 self._set_failure(None)
                 is_valid = plausibility.is_valid
+                first_result = self._state.images.judge()  # a repeated image is no further rejection
                 plausibility_warnings = plausibility.warnings
                 all_warnings = resolution_notes + correction_warnings + consistency_warnings + plausibility_warnings
 
@@ -1061,16 +1052,19 @@ class WatermeterService:
                 if is_valid:
                     # Snapshot state before applying (needed for confirmation revert)
                     prev_value_before = self.previous_value
-                    prev_time_before = self.last_update_time
+                    accepted_before = self._state.accepted_at
+                    image = self._state.images.current
                     accepted_value = plausibility.baseline if plausibility.baseline is not None else total_value
 
                     self.previous_value = accepted_value
-                    self.last_update_time = datetime.now()
+                    self._state.accepted_at = AcceptedAt.now(image)
                     self.consecutive_rejections = 0  # Reset rejection counter
                     self._state.waiting_since = None
 
-                    # Add to rate history for plausibility checks
-                    self._rate_tracker.add(accepted_value)
+                    # Add to rate history for plausibility checks. The image of the last value shows no further flow
+                    repeated = bool(image and accepted_before and accepted_before.image == image)
+                    if not repeated:
+                        self._rate_tracker.add(accepted_value)
 
                     self.current_state["total_value"] = accepted_value
                     self.current_state["last_update"] = self.last_update_time.isoformat()
@@ -1109,7 +1103,8 @@ class WatermeterService:
                             "reason": confirmation_reason,
                             "timestamp": datetime.now(),
                             "previous_value_before": prev_value_before,
-                            "last_update_time_before": prev_time_before,
+                            "accepted_at_before": accepted_before,
+                            "in_history": not repeated,
                         }
                         self._publish_confirmation_request(
                             accepted_value,
@@ -1142,8 +1137,9 @@ class WatermeterService:
                     # A step that waits is not rejected: it neither counts as a rejection nor ends a row of them
                     waiting = plausibility.waiting
                     if waiting:
-                        self._state.waiting_since = self._state.waiting_since or datetime.now()
-                    else:
+                        if self._state.waiting_since is None:
+                            self._state.waiting_since = time.monotonic()
+                    elif first_result:
                         self.consecutive_rejections += 1
                     self.current_state["status"] = "waiting" if waiting else "rejected"
                     set_warnings(self.current_state, all_warnings)
@@ -1313,7 +1309,7 @@ class WatermeterService:
         logger.info("Resetting previous value, rate history, and rejection counter")
         self.previous_value = None
         self.last_update_time = None
-        self._reset_at = datetime.now()
+        self._state.reset_at = time.monotonic()
         # Home Assistant still has its value: the first new one decides whether this is another meter
         self._state.first_after_reset = self._state.published_value is not None
         self._mqtt.forget_state()
@@ -1363,11 +1359,10 @@ class WatermeterService:
     async def _set_manual_value(self, value: float) -> bool:
         logger.info(f"Manual meter set: {value:.4f} m³")
 
-        now = datetime.now()
-
         # Update core state
         self.previous_value = value
-        self.last_update_time = now
+        self._state.accepted_at = AcceptedAt.now()
+        now = self._state.accepted_at.time
 
         # Clear and re-seed rate history
         self._rate_tracker.seed(value, now)

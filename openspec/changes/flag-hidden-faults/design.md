@@ -48,7 +48,7 @@ A new module `image_watch.py` knows whether an image is a repeat. The service gi
 
 - The limit is the existing one: three reading intervals but at least 30 minutes, 12 hours with `mqtt`, or `health.max_reading_age_minutes`.
 - The time counts between fetches, not until now. If the readings stop, the age check reports that.
-- A failed fetch changes nothing. With separate images, the hash covers all of them.
+- A failed fetch changes nothing, nor does an answer that is no complete image. With separate images, the hash covers all of them. If one is missing, the fetch has failed: the reading is judged as before this change, and the time goes on.
 - The time is kept in memory. After a restart a dead camera is noticed one limit later.
 - Readings with the same image are still accepted and published, and "Last Good Reading" goes on. Within the limit this is normal operation.
 
@@ -65,34 +65,35 @@ A new module `image_watch.py` knows whether an image is a repeat. The service gi
 | Compare the content instead of bytes | A meter at rest looks the same all night |
 | Do not accept a repeated image | Rejections every minute with a normal AI-on-the-edge camera |
 
-**What a repeat does to the acceptance.** The value change accepts a doubtful step, a first value or a moved baseline after several agreeing readings. One picture read three times would fake that. The service passes the image id to `PlausibilityChecker.evaluate`. Each run remembers the id of its last reading and ignores a further one with the same id: it neither extends nor ends the run. Everything else is judged as usual, so a changed setting takes effect on the same picture. For a repeat, two more things stay as they are:
+**What a repeat does to the acceptance.** The value change accepts a doubtful step, a first value or a moved baseline after several agreeing readings. One picture read three times would fake that. The service passes the image id to `PlausibilityChecker.evaluate`. There are three runs: the doubtful steps, which also cover the first value, and the moves of the baseline up and down. Each run remembers the id of its last reading, and a further one with the same id takes its place: with the same result it neither extends nor ends the run. Everything else is judged as usual, so a changed setting or region takes effect on the same picture. For a repeat, two more things stay as they are:
 
 - **The rejection counter.** Otherwise a camera with a picture every 5 minutes, read every minute, would report "rejected repeatedly" while the first value still waits for its third picture.
-- **The time from which the flow is calculated, and the rate history.** Otherwise the water of 5 minutes would count for one minute, and normal use would become a doubtful step.
+- **The time from which the flow is calculated, and the rate history.** Otherwise the water of 5 minutes would count for one minute, and normal use would become a doubtful step. The time ends with the first arrival of the picture that is judged: otherwise a picture that was too fast would count as slow enough some minutes later. Only a picture from before the last value, or the one it was read from, gives the time until now. The whole number, the correction and the confirmation use the same time.
+
+A repeat adds nothing to the rate history, so declining it in the confirmation removes nothing from there.
 
 Ids instead of a flag "is new": after a reset or a manual value the runs are empty, so the same picture counts once. After a restart too. Without an id every reading counts, for callers that have no image.
 
 A camera that is dead from the start is reported by `image_repeated` or the age limit, not by the number of rejections.
 
-**Test setups with one fixed image** get their first value because the stub behaves like a live camera: nginx appends its request id behind the end of the JPEG (`add_after_body`, part of `nginx:alpine`). Tested: three requests, three different hashes, identical pixels. No exception in the app, and no long age limit.
+**Test setups with one fixed image** use a stub that behaves like a live camera: nginx appends its request id behind the end of the JPEG (`add_after_body`, part of `nginx:alpine`). Tested: three requests, three different hashes, identical pixels. No exception in the app, and no long age limit. The test image itself cannot give a first value: one digit is not clear, and the last one is turning. The scripts enter it by hand; the first value was verified with an invented meter at rest, made from the test image (task 3.3).
 
 | Setup | Effect |
 |---|---|
-| `debug_clean.sh`, `scripts/health_check.py` | the new stub config |
+| `debug_clean.sh`, `scripts/health_check.py` | the new stub config (`tests/fixtures/camera_stub.conf`) |
 | `reading_scenarios.py` and other fake cameras in unit tests | add a counter to the bytes, unless the repeat is the subject |
 | One-shot mode (`oneshot_test.sh`, `test_oneshot.py`) | nothing: it has no previous value and does not use the acceptance |
-| CI smoke test, other integration tests, `dashboard_health_check.py` | nothing: no regions or no camera |
+| CI smoke test, other integration tests | nothing: no regions or no camera |
+| `dashboard_health_check.py` | nothing: it enters the value by hand, reads the picture that is shown then, and ends long before the limit |
 
 Alternatives: accept a repeated image if it is the only one ever seen (a frozen camera would set the first value); a setting for tests (would end up in real configs); set the value by hand in every script (hides the normal start).
 
 ### D3: Age from the monotonic clock (F8)
-The service notes `time.monotonic()` at its start, at a reset, with every accepted value and with every image. Snapshot fields become ages in seconds instead of times. The wall clock is used only if the last value is from before the start, or was put back by a declined confirmation. A stored time in the future still counts as unknown, and the age then counts from the start.
+The service notes `time.monotonic()` at its start, at a reset, with every accepted value and with every image. Snapshot fields become ages in seconds instead of times. The wall clock is used only if the last value is from before the start. A declined confirmation puts the noted time of the value before back, so its age stays known. A stored time in the future still counts as unknown, and the age then counts from the start. The same applies as long as a stored value seems to be younger than the service: it was accepted before the start, so one of the times is wrong. Otherwise the problem would end when the clock reaches the stored time. One minute of difference is allowed, for small corrections of the clock.
 
 "Last Good Reading" stays the stored time. If it lies in the future after a correction of the clock, it is shown as now minus the known age. While a host sleeps the monotonic clock stands still; the app does not read then either.
 
-**One answer for all.** The question "how long ago was the last accepted value" has one function, with the answer unknown for a missing or future time. The users of today's `now - last_update_time` take it from there: health, whole number and flow in the plausibility check, confirmation, correction. What unknown means stays with the user: health counts from the start, the value change counts it as one day, everywhere it judges a value. This also solves F18: after the clock was set back, catching up was blocked.
-
-For the flow, the time counts from the first arrival of the accepted image (D2). The times in the rate history stay wall clock times, because they are stored.
+**One answer for all.** The question "how long ago was the last accepted value" is answered in one module, `elapsed.py`, with the answer unknown for a missing or wrong time. It has two functions, because they differ with a slow camera: the age of the reading (health and `last_valid_reading_age_seconds`), and the time in which the water has flowed, from picture to picture (whole number, plausibility check, confirmation, correction). The time from which a waiting step counts in the health result is monotonic too. What unknown means stays with the user: health counts from the start, the value change counts it as one day, everywhere it judges a value. This also solves F18: after the clock was set back, catching up was blocked. The times in the rate history stay wall clock times, because they are stored.
 
 Alternative: notice clock jumps and correct all times. More code, and it has to tell a jump from a long pause.
 
@@ -177,8 +178,9 @@ The value change is implemented first. Groups 3 to 5 of the tasks start after it
 
 | Place | Result of the value change | Added here |
 |---|---|---|
-| `evaluate` | runs of agreeing readings | image id; a repeat does not count |
-| time since the last value | from the clock, unknown is one day | one function, monotonic |
+| `evaluate` | runs of agreeing readings, a wait for a doubtful step and a first value | image id; a repeat does not count; seconds instead of the time of the last value |
+| time since the last value | from the clock, unknown is one day | one module, monotonic |
+| `waiting_since` | when a step began to wait, from the clock | monotonic |
 | `StateStore` | `last_reset`, damaged file, what a reset keeps | content in memory, error, retry |
 | Manual value, reset | what is published | answer on a storage error |
 | `_read_once` | accept and publish steps | image id, order of saving images, worker thread |

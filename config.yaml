@@ -83,6 +83,7 @@ homeassistant:
 # Health: when the reading is reported as a problem (status on Home, Home Assistant "Problem" sensor)
 # health:
 #   max_reading_age_minutes: 30     # default: 3 reading intervals, at least 30; 720 with trigger.mode "mqtt"
+#                                   # also how long the camera may send the same image
 #   max_consecutive_rejections: 10
 
 # Inference Settings

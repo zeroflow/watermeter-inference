@@ -19,6 +19,7 @@ import yaml
 from tests.unit.test_consecutive_failures import make_failing_service, make_succeeding
 from tests.unit.test_job_guard import async_client
 from watermeter import config_utils, url_guard, watermeter_service
+from watermeter.elapsed import AcceptedAt
 from watermeter.image_pipeline import DEFAULT_MAX_FETCH_SECONDS, ImagePipeline
 from watermeter.mqtt_publisher import MqttPublisher
 from watermeter.persistence import StateStore
@@ -85,7 +86,6 @@ def service(tmp_path):
     svc.config["images"]["src"] = "http://camera/img.jpg"
     svc._state_store = StateStore(str(tmp_path / "state.json"))
     svc._rate_tracker = RateTracker()
-    svc._started_at = datetime.now()
     svc.previous_value = 1.0
     svc.last_update_time = datetime.now()
     return svc
@@ -428,7 +428,7 @@ def test_answer_to_a_confirmation_reaches_the_file(config_file, tmp_path, answer
         "warnings": [],
         "predictions": {},
         "previous_value_before": 1.5,
-        "last_update_time_before": before,
+        "accepted_at_before": AcceptedAt(before),
     }
     if answer == "timeout":
         service._do_confirmation_timeout()

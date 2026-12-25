@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from tests.unit.test_consecutive_failures import live_camera
 from watermeter.image_pipeline import AlignmentResult
 from watermeter.meter_state import MeterState
 from watermeter.persistence import StateStore
@@ -104,7 +105,7 @@ def _make_reading_service(previous_value):
     align_ok = AlignmentResult(success=True, image=MagicMock(), marker_confidences=[0.9])
     svc._image_pipeline = MagicMock()
     svc._image_pipeline.process_whole_image = MagicMock(return_value=({"x": (b"", "digits")}, align_ok))
-    svc.fetch_whole_image = AsyncMock(return_value=b"jpeg")
+    svc.fetch_whole_image = AsyncMock(side_effect=live_camera())
     svc.publish_to_mqtt = AsyncMock()
     svc._archive_raw_image = MagicMock()
     svc._notify_stale = MagicMock()

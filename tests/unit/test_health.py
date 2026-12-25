@@ -14,12 +14,13 @@ NOW = datetime(2026, 11, 5, 12, 0, 0)
 CYCLIC = {"trigger": {"mode": "cyclic", "cyclic_interval": 60}}
 MQTT = {"trigger": {"mode": "mqtt"}}
 HEALTHY = HealthSnapshot(
-    pipeline_status="OK", last_good_reading=NOW - timedelta(minutes=1), started_at=NOW - timedelta(days=3)
+    pipeline_status="OK", last_good_reading=NOW - timedelta(minutes=1), reading_age_s=60, uptime_s=3 * 86400
 )
 
 
 def ago(**kwargs):
-    return NOW - timedelta(**kwargs)
+    """Age in seconds."""
+    return timedelta(**kwargs).total_seconds()
 
 
 @pytest.mark.parametrize(
@@ -56,15 +57,15 @@ def ago(**kwargs):
             "rejected_repeatedly",
             "10 readings were rejected: Change too high.",
         ),
-        ({"last_good_reading": ago(minutes=30)}, CYCLIC, "ok", ""),
-        ({"last_good_reading": ago(minutes=31)}, CYCLIC, "reading_too_old", "31 min"),
-        ({"last_good_reading": ago(minutes=31)}, {"trigger": {"mode": "both"}}, "reading_too_old", "31 min"),
-        ({"last_good_reading": ago(hours=2)}, {"trigger": {"mode": "cyclic", "cyclic_interval": 3600}}, "ok", ""),
-        ({"last_good_reading": ago(hours=12)}, MQTT, "ok", ""),
-        ({"last_good_reading": ago(hours=13)}, MQTT, "reading_too_old", "13 h"),
-        ({"last_good_reading": ago(hours=13)}, {}, "reading_too_old", "13 h"),
+        ({"reading_age_s": ago(minutes=30)}, CYCLIC, "ok", ""),
+        ({"reading_age_s": ago(minutes=31)}, CYCLIC, "reading_too_old", "31 min"),
+        ({"reading_age_s": ago(minutes=31)}, {"trigger": {"mode": "both"}}, "reading_too_old", "31 min"),
+        ({"reading_age_s": ago(hours=2)}, {"trigger": {"mode": "cyclic", "cyclic_interval": 3600}}, "ok", ""),
+        ({"reading_age_s": ago(hours=12)}, MQTT, "ok", ""),
+        ({"reading_age_s": ago(hours=13)}, MQTT, "reading_too_old", "13 h"),
+        ({"reading_age_s": ago(hours=13)}, {}, "reading_too_old", "13 h"),
         (
-            {"last_good_reading": ago(minutes=6)},
+            {"reading_age_s": ago(minutes=6)},
             {**CYCLIC, "health": {"max_reading_age_minutes": 5}},
             "reading_too_old",
             "6 min",
@@ -76,14 +77,14 @@ def ago(**kwargs):
             "3",
         ),
         # Never accepted, or reset: the age counts from the start or the reset
-        ({"last_good_reading": None}, CYCLIC, "reading_too_old", "3 d"),
-        ({"last_good_reading": None, "reset_at": ago(minutes=10)}, CYCLIC, "ok", ""),
-        ({"last_good_reading": None, "reset_at": ago(minutes=40)}, CYCLIC, "reading_too_old", "40 min"),
+        ({"reading_age_s": None}, CYCLIC, "reading_too_old", "3 d"),
+        ({"reading_age_s": None, "reset_age_s": ago(minutes=10)}, CYCLIC, "ok", ""),
+        ({"reading_age_s": None, "reset_age_s": ago(minutes=40)}, CYCLIC, "reading_too_old", "40 min"),
         # Grace period after a start; other failures are reported at once
-        ({"last_good_reading": ago(days=2), "started_at": ago(minutes=4)}, CYCLIC, "ok", ""),
-        ({"last_good_reading": ago(days=2), "started_at": ago(minutes=5)}, CYCLIC, "reading_too_old", "2 d"),
+        ({"reading_age_s": ago(days=2), "uptime_s": ago(minutes=4)}, CYCLIC, "ok", ""),
+        ({"reading_age_s": ago(days=2), "uptime_s": ago(minutes=5)}, CYCLIC, "reading_too_old", "2 d"),
         (
-            {"pipeline_status": "FAILED", "failure_stage": "camera", "started_at": ago(seconds=5)},
+            {"pipeline_status": "FAILED", "failure_stage": "camera", "uptime_s": ago(seconds=5)},
             CYCLIC,
             "pipeline_failed",
             "",
@@ -94,24 +95,35 @@ def ago(**kwargs):
                 "setup_missing": "x",
                 "pipeline_status": "STALE",
                 "consecutive_rejections": 99,
-                "last_good_reading": ago(days=9),
+                "reading_age_s": ago(days=9),
             },
             CYCLIC,
             "setup_incomplete",
             "",
         ),
         (
-            {"pipeline_status": "STALE", "consecutive_rejections": 99, "last_good_reading": ago(days=9)},
+            {"pipeline_status": "STALE", "consecutive_rejections": 99, "reading_age_s": ago(days=9)},
             CYCLIC,
             "pipeline_stale",
             "",
         ),
-        ({"consecutive_rejections": 99, "last_good_reading": ago(days=9)}, CYCLIC, "rejected_repeatedly", ""),
-        ({"value_lost": True, "last_good_reading": None, "started_at": NOW}, CYCLIC, "value_lost", "is lost"),
-        ({"value_lost": True, "consecutive_rejections": 99, "last_good_reading": None}, CYCLIC, "value_lost", ""),
+        ({"consecutive_rejections": 99, "reading_age_s": ago(days=9)}, CYCLIC, "rejected_repeatedly", ""),
+        ({"value_lost": True, "reading_age_s": None, "uptime_s": 0}, CYCLIC, "value_lost", "is lost"),
+        ({"value_lost": True, "consecutive_rejections": 99, "reading_age_s": None}, CYCLIC, "value_lost", ""),
         ({"value_lost": True, "pipeline_status": "FAILED"}, CYCLIC, "pipeline_failed", ""),
         ({"value_lost": True, "camera_refused": "x"}, CYCLIC, "camera_address_refused", ""),
         ({"value_lost": True, "setup_missing": "x"}, CYCLIC, "setup_incomplete", ""),
+        ({"image_unchanged_s": 1800}, CYCLIC, "ok", ""),
+        ({"image_unchanged_s": 1801}, CYCLIC, "image_repeated", "The camera has sent the same image for 30 min."),
+        ({"image_unchanged_s": 13 * 3600}, MQTT, "image_repeated", "13 h"),
+        ({"image_unchanged_s": 9999, "pipeline_status": "FAILED"}, CYCLIC, "pipeline_failed", ""),
+        ({"image_unchanged_s": 9999, "value_lost": True}, CYCLIC, "value_lost", ""),
+        (
+            {"image_unchanged_s": 9999, "consecutive_rejections": 99, "reading_age_s": ago(days=9)},
+            CYCLIC,
+            "image_repeated",
+            "",
+        ),
     ],
 )
 def test_reason(changes, config, reason, text):
@@ -168,29 +180,16 @@ def test_result_carries_age_and_timezone_aware_time():
     assert datetime.fromisoformat(result.last_good_reading).tzinfo is not None
 
 
-def test_reading_from_the_future_has_no_age():
-    """Accepted while the clock was wrong: counts from the start instead of being fresh for ever."""
-    result = evaluate(replace(HEALTHY, last_good_reading=NOW + timedelta(days=30)), limits_from_config(CYCLIC), NOW)
+def test_reading_of_unknown_age_counts_from_the_start():
+    result = evaluate(replace(HEALTHY, reading_age_s=None), limits_from_config(CYCLIC), NOW)
     assert result.reason == "reading_too_old"
     assert result.age_seconds is None and result.last_good_reading is None
 
 
-@pytest.fixture
-def vienna(monkeypatch):
-    import time
-
-    monkeypatch.setenv("TZ", "Europe/Vienna")
-    time.tzset()
-    yield
-    monkeypatch.undo()
-    time.tzset()
-
-
-def test_daylight_saving_change_adds_no_hour(vienna):
-    """Clocks jumped from 02:00 to 03:00 on 2026-03-29: two real minutes are not 62."""
-    now = datetime(2026, 3, 29, 3, 1)
-    snapshot = replace(HEALTHY, last_good_reading=datetime(2026, 3, 29, 1, 59), started_at=now - timedelta(days=3))
-    assert evaluate(snapshot, limits_from_config(CYCLIC), now).age_seconds == 120
+def test_time_in_the_future_is_shown_as_now_minus_the_age():
+    result = evaluate(replace(HEALTHY, last_good_reading=NOW + timedelta(days=2)), limits_from_config(CYCLIC), NOW)
+    assert result.reason == "ok" and result.age_seconds == 60
+    assert datetime.fromisoformat(result.last_good_reading) == (NOW - timedelta(minutes=1)).astimezone()
 
 
 @pytest.mark.parametrize(

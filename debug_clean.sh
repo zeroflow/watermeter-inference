@@ -31,6 +31,7 @@ done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STUB_IMAGE="$SCRIPT_DIR/tests/fixtures/meter_snapshot.jpg"
+STUB_CONFIG="$SCRIPT_DIR/tests/fixtures/camera_stub.conf"  # different bytes for each request, like a live camera
 
 if [[ ! -f "$STUB_IMAGE" ]]; then
     echo "ERROR: Meter snapshot not found at $STUB_IMAGE"
@@ -109,6 +110,7 @@ docker run -d \
     --name "$STUB_CONTAINER" \
     --network "$NETWORK_NAME" \
     -v "$STUB_IMAGE:/usr/share/nginx/html/meter.jpg:ro" \
+    -v "$STUB_CONFIG:/etc/nginx/conf.d/default.conf:ro" \
     nginx:alpine
 
 echo "Stub server running — serving meter snapshot"
