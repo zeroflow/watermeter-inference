@@ -3,6 +3,8 @@
 import asyncio
 import base64
 import logging
+import os
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -14,7 +16,7 @@ from pydantic import BaseModel
 from .. import config_utils, watermeter_service
 from ..config_changes import CONFIG_PATH, update_running_config
 from ..health import format_age
-from ..image_pipeline import apply_fisheye_correction, rotate_image_full
+from ..image_pipeline import BrokenImage, apply_fisheye_correction, decode_image, rotate_image_full
 from ..inference import get_inference_service
 from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch, syntax_error
 
@@ -64,6 +66,44 @@ class AnalogsSubmission(BaseModel):
 
 
 # --- Helper ---
+
+
+def _store_reference(data: bytes) -> None:
+    """Replace the reference image, only by a complete image and only as a whole.
+
+    Raises:
+        BrokenImage: the camera sent something else.
+        OSError: the image could not be stored.
+    """
+    if decode_image(data) is None:
+        raise BrokenImage("The camera did not send a complete image. An existing reference image was kept.")
+    REFERENCE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=REFERENCE_PATH.parent, prefix=REFERENCE_PATH.name, suffix=".tmp")  # created 0600
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())  # after a power cut a damaged reference would stop the readings
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, REFERENCE_PATH)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+    logger.info(f"Reference image saved: {REFERENCE_PATH}")
+
+
+async def _replace_reference(data: bytes, broken_status: int) -> JSONResponse | None:
+    """Store a fetched image as the reference. Returns the answer for the browser if that failed."""
+    try:
+        await asyncio.to_thread(_store_reference, data)
+        return None
+    except BrokenImage as e:
+        reason, status = str(e), broken_status
+    except OSError as e:
+        reason = f"The image could not be stored: {e.strerror or type(e).__name__}. An existing reference image was kept."
+        status = 500
+    logger.error(reason)
+    return JSONResponse({"success": False, "message": reason}, status_code=status)
 
 
 def _reference_info() -> dict | None:
@@ -142,10 +182,9 @@ async def fetch_roi_reference_image():
         # Fetch image from remote URL
         response = await fetch(image_src, 30.0)
 
-        REFERENCE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        REFERENCE_PATH.write_bytes(response.content)
-
-        logger.info(f"Reference image saved: {REFERENCE_PATH}")
+        failed = await _replace_reference(response.content, 502)
+        if failed:
+            return failed
 
         return JSONResponse(
             {"success": True, "message": "Image fetched successfully", "reference_image": _reference_info()}
@@ -213,14 +252,9 @@ async def set_image_source(request: Request):
             logger.warning(reason)
             return JSONResponse({"success": False, "message": reason})
 
-        # Validate it looks like an image (check content-type or magic bytes)
-        content_type = resp.headers.get("content-type", "")
-        if not (content_type.startswith("image/") or resp.content[:3] in [b'\xff\xd8\xff', b'\x89PN']):
-            return JSONResponse({"success": False, "message": "URL did not return an image"})
-
-        # Save image
-        REFERENCE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        REFERENCE_PATH.write_bytes(resp.content)
+        failed = await _replace_reference(resp.content, 200)  # like a failed fetch above
+        if failed:
+            return failed
 
         # Update config
         def _update(config):

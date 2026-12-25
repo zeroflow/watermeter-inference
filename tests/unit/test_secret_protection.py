@@ -733,7 +733,7 @@ def camera(monkeypatch):
     return state
 
 
-IMAGE = b"\xff\xd8\xff-image"
+IMAGE = (Path(__file__).parents[1] / "fixtures" / "meter_snapshot.jpg").read_bytes()
 ANSWERS = {
     "success": lambda: httpx.Response(200, content=IMAGE),
     "unauthorized": lambda: httpx.Response(401),

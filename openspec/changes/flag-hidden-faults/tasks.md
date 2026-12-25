@@ -6,7 +6,7 @@ Each group is for one fresh agent and lands with its tests and docs. Do them in 
 
 - [x] 1.1 Fail with `reference_missing` or `reference_unusable` when `features` has neither a usable reference nor two markers, and read the reference with `imdecode`; verify a test per row of the table in D1, with a missing, empty, half and grey reference, and change `test_missing_reference_without_markers_passes_through`, which fixes the old behaviour
 - [x] 1.2 Text and hint for every alignment reason in `health.py`; verify that each reason used in `image_pipeline.py` and `feature_alignment.py` has one, and that Home, the API and the health message show the hint for a missing reference
-- [ ] 1.3 Store a reference image only if it is complete, through one function for both routes; verify text, half image, full disk (old image stays) and success; close BL-106
+- [x] 1.3 Store a reference image only if it is complete, through one function for both routes; verify text, half image, full disk (old image stays) and success; close BL-106
 - [ ] 1.4 Verify the installs that must not change: shipped config without regions, config without `alignment`, `template` with no and with two markers, one-shot test config (`oneshot_test.sh`)
 - [ ] 1.5 README: health table, how to repair a lost reference, how to run without alignment, upgrade note; verify with `reliability_lost_data.py` that nothing is published until a new reference exists, and that following the text brings the readings back
 

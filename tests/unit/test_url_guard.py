@@ -26,7 +26,7 @@ from watermeter.url_guard import FETCH_ERRORS, REFUSED_RANGES, UrlRefused, check
 
 PACKAGE = Path(watermeter.__file__).parent
 METADATA = "http://169.254.169.254/latest"
-IMAGE = b"\xff\xd8\xff-image"
+IMAGE = (Path(__file__).parents[1] / "fixtures" / "meter_snapshot.jpg").read_bytes()
 
 
 def check(url):
