@@ -36,6 +36,7 @@ from .plausibility import PlausibilityChecker, PlausibilityResult
 from .position_utils import calculate_total as _calculate_total_impl
 from .position_utils import get_position_ids
 from .rate_tracker import RateTracker
+from .reading_view import ReadingView, build_view
 from .scheduling import SchedulingManager, trigger_settings
 from .url_guard import UrlRefused
 
@@ -664,6 +665,19 @@ class WatermeterService:
         state["health"] = health.as_dict()
         state["is_live"] = state["is_live"] and not health.problem
         return health
+
+    def reading_view(self) -> ReadingView:
+        """What Home shows right now, with a fresh health result."""
+        health = self.refresh_health()
+        return build_view(
+            self.current_state,
+            self.previous_value,
+            self.config,
+            health,
+            mqtt_connected=bool(self.mqtt_client and self.mqtt_client.is_connected()),
+            published_value=self._state.published_high_water,
+            confirmation=self.get_confirmation_status(),
+        )
 
     def update_health(self) -> None:
         """Evaluate and publish the health. Never raises: it runs in the reading loop and on a timer."""
