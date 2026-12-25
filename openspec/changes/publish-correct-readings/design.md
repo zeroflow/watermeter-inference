@@ -157,6 +157,13 @@ Both checks are needed. Unusable images fail the first one: on black, white, gre
 | Require a minimum confidence of all positions, dials too | OpenCV dials reach 0.8 at all positions in 17 of 875 archived frames; such an install would never start |
 | Always ask for the value | Safe, but a new step in every setup |
 
+Settled during the implementation:
+
+- **The rule is in `PlausibilityChecker`** (`_first_value`), not in the service, next to the wait it uses. `calculate_total` returns the positions of the digits that do not count as read (`unread`, instead of `clear`), so that the finding names the digit.
+- **No setting switches it off,** neither `enable_rate_limit` nor `reanchor_after`.
+- **An unclear reading is a rejection** and ends the wait. So a black image becomes `rejected_repeatedly` after 10 readings; readings that never agree become `reading_too_old`. In both cases Home gives the hint to enter the value, instead of the general one.
+- **Declined or not confirmed:** three readings are needed again.
+
 **Limit:** a meter with dials only has no digit to judge. An unusable image that gives the same dials three times is accepted there.
 
 ### D6: Confidence of regression dial models
@@ -205,6 +212,14 @@ The copy is also the marker, so the problem survives a restart without new state
 `HealthSnapshot` gets `value_lost`, reason `value_lost`. It ranks below setup, camera address and a failed pipeline, and above rejections. It needs no waiting time: Home Assistant still shows the retained value from before.
 
 After the loss, `published_value` is unknown, so the first value is sent without a new cycle. That is right for the same meter. Without `last_reset` in the messages Home Assistant keeps counting; checked with the recorder loop.
+
+Settled during the implementation:
+
+- **A file that cannot be opened** (no permission, I/O error) is reported as lost too, but not moved: it can be fine, and the next start may read it.
+- **A copy next to a readable `state.json` is no loss.** An older version can have stored a value in the meantime. The copy goes with the next stored value.
+- **A declined first value** does not end the loss, because nothing was stored.
+- **A stored time with an offset** counts as unusable, because the service only writes local times without one.
+- **An unknown time counts as one day** for the run upwards too, as in D4. Before, a value without a time could never move up by more than `max_rate_per_reading`.
 
 Alternatives: a second copy of the state to restore from (writes twice, and may bring back an old value unnoticed); reading the retained message back from the broker (depends on the broker, and trusts a value that may be another instance's).
 

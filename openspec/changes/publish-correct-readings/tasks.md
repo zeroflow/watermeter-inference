@@ -48,12 +48,22 @@ Notes for the next groups:
 
 ## 4. First value and lost value (D5, D9)
 
-- [ ] 4.1 Accept a first value only if it is readable and three readings agree; verify sequences for black images, one clear misread, a turning wheel, rest, a value entered by hand, a reset, a restart while waiting, digits only, dials only, and with the confirmation flow on; existing tests that start with one reading get a helper for the start value
-- [ ] 4.2 Verify that the one-shot mode gives the same output and exit code as before on the test image
-- [ ] 4.3 Tell a damaged state file from a missing one and keep it aside; verify every kind of damage in `reliability_damaged.py` (empty, cut, binary, other JSON, text or NaN as value, unusable time), a directory without write permission, and that the copy goes with the first stored value and with a reset
-- [ ] 4.4 Health reason `value_lost`; verify that the problem is on at the start, survives a restart, ends with an accepted, entered or reset value, and does not appear without a state file
-- [ ] 4.5 Texts for `first_value_unclear`, `step_waits` without a previous value and `value_lost`; README: first value, and what to do after a loss; verify that Home shows them in the scenarios of 4.1 and 4.4
-- [ ] 4.6 Run `reliability_lost_baseline.py` on a throwaway container; verify that 777.8888 is never published, the problem is on until the camera is back, and the right value follows
+- [x] 4.1 Accept a first value only if it is readable and three readings agree; verify sequences for black images, one clear misread, a turning wheel, rest, a value entered by hand, a reset, a restart while waiting, digits only, dials only, and with the confirmation flow on; existing tests that start with one reading get a helper for the start value
+- [x] 4.2 Verify that the one-shot mode gives the same output and exit code as before on the test image
+- [x] 4.3 Tell a damaged state file from a missing one and keep it aside; verify every kind of damage in `reliability_damaged.py` (empty, cut, binary, other JSON, text or NaN as value, unusable time), a directory without write permission, and that the copy goes with the first stored value and with a reset
+- [x] 4.4 Health reason `value_lost`; verify that the problem is on at the start, survives a restart, ends with an accepted, entered or reset value, and does not appear without a state file
+- [x] 4.5 Texts for `first_value_unclear`, `step_waits` without a previous value and `value_lost`; README: first value, and what to do after a loss; verify that Home shows them in the scenarios of 4.1 and 4.4
+- [x] 4.6 Run `reliability_lost_baseline.py` on a throwaway container; verify that 777.8888 is never published, the problem is on until the camera is back, and the right value follows
+
+Notes for the next groups:
+
+- The test image cannot give a first value: one digit has 62 % and the last wheel is turning. `dashboard_health_check.py` and `health_check.py` enter the value by hand. 4.6 and the damaged files of 4.3 were run on an invented meter at rest: the test image with its first dial turned by 150 degrees, and all three digit regions on the second digit.
+- 7.2: a replay needs a start value entered by hand, or it measures the first value too. 7.3: the first value is refused by decision while the wheel turns.
+- 7.5: start from a state file with a value; an empty `/data` waits for the first value.
+- In tests, `Bench.start(value)` enters the start value by hand. A value with the first dial at 0 or 9 cannot be a first value from readings.
+- For the backlog (7.6): a meter with dials only is never read. `_read_once` and the health result need `detection.digits.rois` in both image modes, so it only works with separate images and digit regions left in the config. The tests for dials only use that.
+- `tests/fixtures/reading_outputs.json`: the hashes no longer depend on the order of the keys in the status. How they were checked is in `test_reading_findings.py`.
+- For `flag-hidden-faults` (F4): `StateStore.save` ends the loss as soon as there is a value, also if it could not be written. The damaged copy then stays and marks the loss again after a restart, unless a readable `state.json` is there.
 
 ## 5. Dial confidence (D6)
 

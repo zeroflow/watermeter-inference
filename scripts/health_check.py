@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -111,7 +112,13 @@ class App:
 
     def read_meter(self, times: int = 1) -> dict:
         for _ in range(times):
-            self.call("/api/trigger")
+            try:
+                self.call("/api/trigger")
+            except urllib.error.HTTPError as error:  # started again too quickly
+                if error.code != 429:
+                    raise
+                time.sleep(int(error.headers["Retry-After"]))
+                self.call("/api/trigger")
             time.sleep(0.1)
             wait_for(lambda: not self.status()["processing"], 40)
         return self.status()
@@ -253,12 +260,17 @@ def run(args, folder: Path) -> None:
         onboarding.result()
     app = App(base, password)
 
+    # The test image cannot give the first value: one digit is not clear, the last one turns. Enter what it shows
+    value = wait_for(lambda: app.status()["last_rejected_value"], 40)
+    check(value and broker.last(TOPIC) is None, "no first value from an unclear image, nothing is published")
+    app.call("/api/set-value", {"value": value})
+    app.read_meter()
     health = wait_for(lambda: broker.health().get("last_good_reading") and broker.health(), 40) or broker.health()
     check(
-        health.get("reason") == "ok", f"first reading accepted, health {health.get('reason')}: {health.get('message')}"
+        health.get("reason") == "ok" and app.status()["last_rejected_value"] is None,
+        f"reading accepted after the value was entered, health {health.get('reason')}: {health.get('message')}",
     )
     check(wait_for(lambda: broker.last(f"{GARDEN}/availability") == "online"), "second instance is online")
-    value = app.status()["total_value"]
 
     def state(entity: str) -> str:
         return ha.entities()[entity]["state"]
