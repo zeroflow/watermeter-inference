@@ -46,7 +46,8 @@ def replay(rows, plausibility_cfg: dict) -> dict:
     accepted = reanchors = 0
     max_baseline_drop = 0.0
     for ts, value in rows:
-        result = checker.evaluate(value, previous, last_time)
+        elapsed = (ts - last_time).total_seconds() if last_time else None
+        result = checker.evaluate(value, previous, elapsed)
         if not result.is_valid:
             continue
         accepted += 1

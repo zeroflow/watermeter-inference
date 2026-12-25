@@ -6,6 +6,7 @@ first successful alignment.
 """
 
 import asyncio
+import itertools
 import json
 from unittest.mock import AsyncMock, MagicMock
 
@@ -13,6 +14,11 @@ from watermeter.image_pipeline import AlignmentResult
 from watermeter.meter_state import MeterState
 from watermeter.plausibility import PlausibilityResult
 from watermeter.watermeter_service import WatermeterService
+
+
+def live_camera():
+    """A live camera never sends the same bytes twice."""
+    return (b"jpeg %d" % number for number in itertools.count())
 
 
 def make_failing_service(*, max_failures=10):
@@ -56,7 +62,7 @@ def make_failing_service(*, max_failures=10):
     svc._image_pipeline.process_whole_image = MagicMock(return_value=(None, fail_align))
 
     # I/O hooks (alignment failure short-circuits before inference)
-    svc.fetch_whole_image = AsyncMock(return_value=b"fake jpeg bytes")
+    svc.fetch_whole_image = AsyncMock(side_effect=live_camera())
     svc.publish_to_mqtt = AsyncMock()
     svc.run_inference = AsyncMock(side_effect=AssertionError("inference must not run on alignment failure"))
     svc._archive_raw_image = MagicMock()

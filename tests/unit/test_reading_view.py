@@ -4,7 +4,7 @@ import ast
 import asyncio
 import copy
 import dataclasses
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -628,9 +628,7 @@ def test_old_value_becomes_a_fault(tmp_path, monkeypatch):
 
 def test_position_ids_do_not_appear_in_a_fault():
     now = datetime(2026, 1, 5, 12, tzinfo=timezone.utc)
-    snapshot = HealthSnapshot(
-        "REJECTED", now, now - timedelta(days=1), consecutive_rejections=10, rejection_reason="digit_2: x"
-    )
+    snapshot = HealthSnapshot("REJECTED", now, 0, 86400, consecutive_rejections=10, rejection_reason="digit_2: x")
     health = evaluate(snapshot, HealthLimits(3600, 10, True), now)
     assert "D2: x" in view(rejected(), health=health).status.title
 

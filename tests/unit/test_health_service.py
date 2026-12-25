@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
@@ -14,10 +15,15 @@ from tests.unit.reading_scenarios import ROOT, bench
 from tests.unit.test_consecutive_failures import make_failing_service, make_succeeding
 from tests.unit.test_mqtt_availability import TOPIC, make_publisher
 from watermeter import scheduling
+from watermeter.elapsed import AcceptedAt
 from watermeter.image_pipeline import ImagePipeline
 from watermeter.scheduling import SchedulingManager
 
 SNAPSHOT = Path(__file__).parent.parent / "fixtures" / "meter_snapshot.jpg"
+
+
+def accepted_before(svc, seconds):
+    svc._state.accepted_at = AcceptedAt(datetime.now() - timedelta(seconds=seconds), time.monotonic() - seconds)
 
 
 @pytest.fixture
@@ -25,8 +31,8 @@ def service():
     svc = make_failing_service()
     svc.config["images"]["src"] = "http://camera/img.jpg"
     svc.config["trigger"] = {"mode": "cyclic", "cyclic_interval": 60}
-    svc._started_at = datetime.now() - timedelta(hours=1)
-    svc.last_update_time = datetime.now()
+    svc._state.started_at -= 3 * 86400
+    accepted_before(svc, 0)
     svc.previous_value = 1.0
     return svc
 
@@ -127,7 +133,7 @@ def test_health_does_not_flap_while_the_next_reading_runs(service):
 def test_timer_reports_a_problem_while_a_reading_hangs(service, monkeypatch):
     """The health loop needs neither the processing lock nor a finished reading."""
     monkeypatch.setattr(scheduling, "HEALTH_INTERVAL_S", 0.01)
-    service.last_update_time = datetime.now() - timedelta(minutes=29, seconds=59.9)
+    accepted_before(service, 1799.9)
     published = []
     service._mqtt.publish_health = lambda health: published.append(health.reason)
 
@@ -168,13 +174,13 @@ def test_health_loop_survives_an_error(monkeypatch):
 def test_manual_value_counts_as_accepted_and_reset_restarts_the_age(service):
     service._rate_tracker = MagicMock()
     service._state_store = None
-    service.last_update_time = datetime.now() - timedelta(days=2)
+    accepted_before(service, 2 * 86400)
     service.consecutive_rejections = 50
     assert service.refresh_health().problem
     asyncio.run(service.set_manual_value(65.0))
     assert service.current_state["health"]["reason"] == "ok"
 
-    service.last_update_time = datetime.now() - timedelta(days=2)
+    accepted_before(service, 2 * 86400)
     asyncio.run(service.reset_previous_value())
     health = service.current_state["health"]
     assert health["reason"] == "ok" and health["last_good_reading"] is None

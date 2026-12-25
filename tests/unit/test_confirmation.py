@@ -19,6 +19,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from watermeter.confirmation import ConfirmationManager
+from watermeter.elapsed import AcceptedAt
 from watermeter.meter_state import MeterState
 from watermeter.mqtt_publisher import MqttPublisher
 from watermeter.rate_tracker import RateTracker
@@ -311,7 +312,7 @@ class TestPublishConfirmationRequest:
             'reason': 'reason',
             'timestamp': datetime.now(),
             'previous_value_before': 100.0,
-            'last_update_time_before': datetime(2026, 2, 14, 10, 0),
+            'accepted_at_before': AcceptedAt(datetime(2026, 2, 14, 10, 0)),
         }
         service._pending_confirmation = caller_pending
 
@@ -370,7 +371,7 @@ class TestHandleConfirmationResponse:
             'reason': 'test',
             'timestamp': datetime.now(),
             'previous_value_before': 123.0,
-            'last_update_time_before': datetime(2026, 2, 14, 12, 0),
+            'accepted_at_before': AcceptedAt(datetime(2026, 2, 14, 12, 0)),
         }
         # Set up a timer to cancel
         service._confirmation_timer = threading.Timer(300, lambda: None)
@@ -490,7 +491,7 @@ class TestConfirmationTimeout:
             'reason': 'test',
             'timestamp': datetime.now(),
             'previous_value_before': 123.0,
-            'last_update_time_before': datetime(2026, 2, 14, 12, 0),
+            'accepted_at_before': AcceptedAt(datetime(2026, 2, 14, 12, 0)),
         }
         service._confirmation_timer = None
 
@@ -511,7 +512,7 @@ class TestConfirmationTimeout:
             'reason': 'test',
             'timestamp': datetime.now(),
             'previous_value_before': 100.0,
-            'last_update_time_before': datetime(2026, 2, 14, 12, 0),
+            'accepted_at_before': AcceptedAt(datetime(2026, 2, 14, 12, 0)),
         }
         service._confirmation_timer = None
 
@@ -548,7 +549,7 @@ class TestConfirmationTimeout:
             'reason': 'test',
             'timestamp': datetime.now(),
             'previous_value_before': None,
-            'last_update_time_before': None,
+            'accepted_at_before': None,
         }
         service._confirmation_timer = None
 
@@ -579,7 +580,7 @@ class TestGetConfirmationStatus:
             'reason': 'test reason',
             'timestamp': datetime.now(),
             'previous_value_before': 123.0,
-            'last_update_time_before': None,
+            'accepted_at_before': None,
         }
 
         status = service.get_confirmation_status()
@@ -600,7 +601,7 @@ class TestGetConfirmationStatus:
             'reason': 'test',
             'timestamp': two_min_ago,
             'previous_value_before': None,
-            'last_update_time_before': None,
+            'accepted_at_before': None,
         }
 
         status = service.get_confirmation_status()
@@ -644,7 +645,7 @@ class TestMqttMessageRouting:
             'reason': 'test',
             'timestamp': datetime.now(),
             'previous_value_before': 123.0,
-            'last_update_time_before': None,
+            'accepted_at_before': None,
         }
         service._confirmation_timer = None
 
@@ -678,7 +679,7 @@ class TestConfirmationAndPublishedValue:
             'reason': 'test',
             'timestamp': datetime.now(),
             'previous_value_before': 123.0,
-            'last_update_time_before': datetime(2026, 2, 14, 12, 0),
+            'accepted_at_before': AcceptedAt(datetime(2026, 2, 14, 12, 0)),
         }
         publisher = MqttPublisher(
             config={'mqtt': {'trigger_topic': 'watermeter/trigger', 'reset_topic': 'watermeter/reset'}},
@@ -813,7 +814,7 @@ class TestProcessReadingSkipsPending:
             'reason': 'test',
             'timestamp': datetime.now(),
             'previous_value_before': 100.0,
-            'last_update_time_before': None,
+            'accepted_at_before': None,
         }
         original_status = service.current_state['status']
 
@@ -848,7 +849,7 @@ class TestRejectWithNonePreviousValue:
             'reason': 'test',
             'timestamp': datetime.now(),
             'previous_value_before': None,
-            'last_update_time_before': None,
+            'accepted_at_before': None,
         }
         service._confirmation_timer = None
 

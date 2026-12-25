@@ -14,6 +14,7 @@ import threading
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from .elapsed import AcceptedAt, flow_seconds
 from .findings import note, set_warnings, to_finding
 from .published_value import follow_accepted
 
@@ -100,10 +101,10 @@ class ConfirmationManager:
 
         # Condition 3: rate jump relative to average
         state = self._meter_state
-        if state.previous_value is not None and state.last_update_time is not None:
+        time_diff = flow_seconds(state)
+        if state.previous_value is not None and time_diff is not None:
             avg_rate = self._rate_tracker.average_rate_per_hour
             if avg_rate is not None and avg_rate > 0:
-                time_diff = (datetime.now() - state.last_update_time).total_seconds()
                 if time_diff > 0:
                     current_rate = (
                         (total_value - state.previous_value) / time_diff
@@ -214,10 +215,11 @@ class ConfirmationManager:
 
         # Revert state to before the pending reading was applied
         state.previous_value = pending["previous_value_before"]
-        state.last_update_time = pending["last_update_time_before"]
+        state.accepted_at = pending["accepted_at_before"]
 
-        # Remove the last entry from rate_history (it was added optimistically)
-        self._rate_tracker.pop_last()
+        # Remove the last entry from rate_history (it was added optimistically, but not for a repeated image)
+        if pending.get("in_history", True):
+            self._rate_tracker.pop_last()
 
         # Persist the reverted state
         if self._state_store:
@@ -320,9 +322,10 @@ class ConfirmationManager:
             self._logger.info("User rejected the reading")
             # Revert to pre-reading state
             state.previous_value = pending["previous_value_before"]
-            state.last_update_time = pending["last_update_time_before"]
-            # Remove the optimistic rate_history entry
-            self._rate_tracker.pop_last()
+            state.accepted_at = pending["accepted_at_before"]
+            # Remove the optimistic rate_history entry; a repeated image has none
+            if pending.get("in_history", True):
+                self._rate_tracker.pop_last()
             if self._state_store:
                 if (
                     state.previous_value is not None
@@ -368,7 +371,7 @@ class ConfirmationManager:
             # Apply the corrected value. Like a manual set, the user's value is authoritative:
             # it is published even if it is slightly lower, and counts even without MQTT.
             state.previous_value = corrected_value
-            state.last_update_time = datetime.now()
+            state.accepted_at = AcceptedAt.now()
             follow_accepted(state, corrected_value, self.config, by_hand=True)
             # Fix up rate_history: replace the last (optimistic) entry
             self._rate_tracker.replace_last(corrected_value, state.last_update_time)
