@@ -131,6 +131,7 @@ _HA_ENTITIES = [
             "processing",
             "timeout",
             "rejected",
+            "waiting",
         ],
     },
     {

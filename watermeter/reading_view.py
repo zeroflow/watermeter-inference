@@ -241,6 +241,18 @@ def _jump_too_high(f: dict, c: _Context) -> Item:
     )
 
 
+def _step_waits(f: dict, c: _Context) -> Item:
+    missing = f"{f['missing']} more reading{'' if f['missing'] == 1 else 's'} in a row"
+    return Item(
+        "A step is being checked",
+        f"The camera read {c.amount(f['value'])}, {c.number(f['change'])} more than the last value. A step like this "
+        f"can come from a misread dial, so it counts only when {missing} agree{'s' if f['missing'] == 1 else ''}. "
+        f"{c.amount(f['previous'])} still counts.",
+        f"Nothing to do: the next readings decide. If {c.number(f['value'])} is right and should count now, "
+        "set it on the Config page.",
+    )
+
+
 def _flow_too_high(f: dict, c: _Context) -> Item:
     return Item(
         "The reading is too high",
@@ -335,6 +347,7 @@ SENTENCES: dict[str, Callable[[dict, _Context], Item]] = {
     "baseline_moved": _baseline_moved,
     "below_previous": _below_previous,
     "jump_too_high": _jump_too_high,
+    "step_waits": _step_waits,
     "flow_too_high": _flow_too_high,
     "flow_high": _flow_high,
     "possible_leak": _possible_leak,
@@ -348,7 +361,7 @@ SENTENCES: dict[str, Callable[[dict, _Context], Item]] = {
 }
 
 # Order of the findings within "check"; every kind that is missing here comes last
-_FIRST = ("declined", "confirmation_timed_out", "no_models")
+_FIRST = ("declined", "confirmation_timed_out", "no_models", "step_waits")
 _LEAK = ("possible_leak",)
 _POSITIONS = ("dials_mismatch", "half_mismatch", "digits_from_dials", "corrected", "digit_unresolved")
 _WAITS_FOR_DIGIT = ("digit_ambiguous", "digit_contradicts")

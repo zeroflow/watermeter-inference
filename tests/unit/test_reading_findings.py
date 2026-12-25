@@ -46,6 +46,9 @@ def test_warnings_mqtt_payloads_and_status_fields_are_unchanged(tmp_path, monkey
     Eleven more and three new ones belong to the rules for the digits (whole_number.py): the hint of STUCK names the
     Config page instead of a reset; "jump" is refused because its last wheel can be turning, so the readings after it
     keep the accepted total; "digit corrected" needs no correction any more, because an unclear digit follows the dials.
+    Fourteen new ones, all with "waits", belong to doubtful steps, which count with the third reading. The third reading
+    comes when the single one came before, so its entry is unchanged. Except "after a manual value: high without history":
+    it is no longer the first reading of the service, so its message has a processing_duration.
     """
     recorded = json.loads(GOLDEN.read_text())
     with patch.dict(health.ALIGNMENT_TEXTS, clear=True):

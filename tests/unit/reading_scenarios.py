@@ -59,6 +59,7 @@ def config_text(tmp_path, **sections):
     """The shipped config for 3 digits and 4 dials, with changed settings per section."""
     config = yaml.safe_load((ROOT / "config.yaml").read_text())
     roi = {"x": 0.1, "y": 0.1, "width": 0.1, "height": 0.1}
+    config.setdefault("health", {})
     config["images"]["src"] = "http://camera.example/image.jpg"
     config["mqtt"]["broker"] = "broker.example"
     config["homeassistant"]["enabled"] = True
@@ -198,6 +199,13 @@ OK = ("0", "1", "2")
 ALTERNATIVE = {"digit_3": [{"class": "2", "confidence": 0.4}]}
 
 
+async def _step(b, name, after, **reading):
+    """A step that counts with the third reading; ``after`` is the time of all three together."""
+    for number in (1, 2):
+        yield f"{name}, waits {number}", b.read(after=after // 3, **reading)
+    yield name, b.read(after=after // 3, **reading)
+
+
 async def _accepted_with_findings(b):
     yield "first reading", b.read()
     yield "nothing to report", b.read(dials=("3.0", "0.1", "1.0", "0.0"))
@@ -247,16 +255,19 @@ async def _two_values_after_downtime(b):
 
 async def _consumption(b):
     yield "accepted", b.read()
-    yield "high without history", b.read(dials=("4.0", "0.0", "0.0", "0.0"), after=60)
+    async for step in _step(b, "high without history", 60, dials=("4.0", "0.0", "0.0", "0.0")):
+        yield step
     yield "running on", b.read(dials=("4.5", "5.0", "0.0", "0.0"), after=900)
     yield "leak", b.read(dials=("5.0", "0.0", "0.0", "0.0"), after=900)
     yield "much later", b.read(dials=("5.0", "0.1", "1.0", "0.0"), after=360000)
-    yield "spike", b.read(dials=("6.0", "0.0", "0.0", "0.0"), after=60)
+    async for step in _step(b, "spike", 60, dials=("6.0", "0.0", "0.0", "0.0")):
+        yield step
 
 
 async def _too_fast(b):
     yield "accepted", b.read()
-    yield "fast", b.read(dials=("4.0", "0.0", "0.0", "0.0"), after=60)
+    async for step in _step(b, "fast", 60, dials=("4.0", "0.0", "0.0", "0.0")):
+        yield step
     yield "too fast on average", b.read(dials=("5.0", "0.0", "0.0", "0.0"), after=60)
 
 
@@ -270,14 +281,16 @@ async def _corrected(b):
 async def _confirmation(b):
     odd = {"digits": OK, "dials": ("3.6", "0.1", "1.0", "0.0")}
     yield "accepted", b.read()
-    yield "waiting", b.read(**odd)
+    async for step in _step(b, "waiting", 300, **odd):
+        yield step
     yield "skipped while waiting", b.read()
     yield "confirmed", b.answer("confirm")
     yield "waiting again", b.read(digits=OK, dials=("3.6", "0.2", "2.0", "0.0"))
     yield "declined", b.answer("reject")
     yield "waiting for the third time", b.read(digits=OK, dials=("3.6", "0.3", "3.0", "0.0"))
     yield "corrected by hand", b.answer("correct:12.3040")
-    yield "waiting for the fourth time", b.read(digits=OK, dials=("3.6", "0.6", "6.0", "0.0"))
+    async for step in _step(b, "waiting for the fourth time", 300, dials=("3.6", "0.6", "6.0", "0.0")):
+        yield step
     yield "timed out", b.time_out()
 
 
@@ -293,13 +306,15 @@ async def _failures(b):
 
 async def _after_manual_value(b):
     yield "manual value", b.service.set_manual_value(12.3)
-    yield "high without history", b.read(dials=("4.0", "0.0", "0.0", "0.0"), after=60)
+    async for step in _step(b, "high without history", 60, dials=("4.0", "0.0", "0.0", "0.0")):
+        yield step
 
 
 async def _confirmation_without_broker(b):
     yield "accepted", b.read()
     b.client.is_connected.return_value = False
-    yield "cannot be asked", b.read(dials=("3.6", "0.1", "1.0", "0.0"))
+    async for step in _step(b, "cannot be asked", 300, dials=("3.6", "0.1", "1.0", "0.0")):
+        yield step
 
 
 SIGNALS = {"enabled": True, "min_signal_agreement": 1}

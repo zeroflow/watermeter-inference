@@ -672,6 +672,7 @@ class WatermeterService:
                 consecutive_failures=self.consecutive_alignment_failures,
                 consecutive_rejections=self.consecutive_rejections,
                 rejection_reason=reasons[0] if reasons else None,
+                waiting_since=self._state.waiting_since,
             ),
             limits_from_config(self.config),
             now,
@@ -972,6 +973,9 @@ class WatermeterService:
                     else:
                         plausibility = self.evaluate_plausibility(total_value, raw_values)
 
+                if total_value is None:
+                    self._plausibility_checker.end_wait()
+
                 self._set_failure(None)
                 is_valid = plausibility.is_valid
                 plausibility_warnings = plausibility.warnings
@@ -1061,6 +1065,7 @@ class WatermeterService:
                     self.previous_value = accepted_value
                     self.last_update_time = datetime.now()
                     self.consecutive_rejections = 0  # Reset rejection counter
+                    self._state.waiting_since = None
 
                     # Add to rate history for plausibility checks
                     self._rate_tracker.add(accepted_value)
@@ -1132,38 +1137,44 @@ class WatermeterService:
                             self._metrics.record_marker_confidence(marker_index=i + 1, confidence=conf)
                     self._metrics.record_reading(status="ok")
                 else:
-                    self.consecutive_rejections += 1
-                    self.current_state["status"] = "rejected"
+                    # A step that waits is not rejected: it neither counts as a rejection nor ends a row of them
+                    waiting = plausibility.waiting
+                    if waiting:
+                        self._state.waiting_since = self._state.waiting_since or datetime.now()
+                    else:
+                        self.consecutive_rejections += 1
+                    self.current_state["status"] = "waiting" if waiting else "rejected"
                     set_warnings(self.current_state, all_warnings)
                     if total_value is not None:
                         # Unresolvable readings keep the last displayed total (dashboard
                         # would otherwise show "No data available" instead of the rejection).
                         self.current_state["total_value"] = total_value
 
-                    # Track last-rejected state (BL-14)
-                    self.current_state["last_rejected_value"] = total_value
-                    self.current_state["last_rejected_timestamp"] = datetime.now().strftime("%H:%M")
-                    self.current_state["last_rejected_reasons"] = plausibility_warnings
+                    if not waiting:
+                        # Track last-rejected state (BL-14)
+                        self.current_state["last_rejected_value"] = total_value
+                        self.current_state["last_rejected_timestamp"] = datetime.now().strftime("%H:%M")
+                        self.current_state["last_rejected_reasons"] = plausibility_warnings
 
-                    shown = f"{total_value:.4f}" if total_value is not None else "unresolved"
-                    logger.error(f"✗ Reading rejected: {shown} m³ (consecutive: {self.consecutive_rejections})")
+                        shown = f"{total_value:.4f}" if total_value is not None else "unresolved"
+                        logger.error(f"✗ Reading rejected: {shown} m³ (consecutive: {self.consecutive_rejections})")
 
-                    # Check for stuck state
-                    if self.consecutive_rejections >= self.max_consecutive_rejections:
-                        prev_shown = f"{self.previous_value:.4f}" if self.previous_value is not None else "none"
-                        stuck_msg = note(
-                            f"STUCK: {self.consecutive_rejections} consecutive rejections. "
-                            f"Previous value: {prev_shown}, Current: {shown}. "
-                            f"If the previous value is wrong, enter the right one on the Config page.",
-                            "rejected_in_a_row",
-                            count=self.consecutive_rejections,
-                        )
-                        all_warnings.append(stuck_msg)
-                        set_warnings(self.current_state, all_warnings)
-                        logger.error(stuck_msg)
+                        # Check for stuck state
+                        if self.consecutive_rejections >= self.max_consecutive_rejections:
+                            prev_shown = f"{self.previous_value:.4f}" if self.previous_value is not None else "none"
+                            stuck_msg = note(
+                                f"STUCK: {self.consecutive_rejections} consecutive rejections. "
+                                f"Previous value: {prev_shown}, Current: {shown}. "
+                                f"If the previous value is wrong, enter the right one on the Config page.",
+                                "rejected_in_a_row",
+                                count=self.consecutive_rejections,
+                            )
+                            all_warnings.append(stuck_msg)
+                            set_warnings(self.current_state, all_warnings)
+                            logger.error(stuck_msg)
 
-                    # Publish diagnostic state update so HA sees rejection
-                    # info immediately (consecutive_rejections, last_rejected_*).
+                    # Publish diagnostic state update so HA sees a rejection or a wait
+                    # immediately (consecutive_rejections, last_rejected_*).
                     # Use the last accepted value for water_usage but still
                     # publish the raw inference result in water_usage_raw.
                     if self.previous_value is not None:
@@ -1306,6 +1317,7 @@ class WatermeterService:
         self._mqtt.forget_state()
         self._rate_tracker.reset()
         self.consecutive_rejections = 0
+        self._state.waiting_since = None
         self._reset_reanchor_candidates()
         self.leak_warning = False
         self.current_state["leak_warning"] = False
@@ -1359,6 +1371,7 @@ class WatermeterService:
 
         # Reset plausibility tracking
         self.consecutive_rejections = 0
+        self._state.waiting_since = None
         self._reset_reanchor_candidates()
         self.leak_warning = False
         self.current_state["leak_warning"] = False
