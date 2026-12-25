@@ -106,6 +106,12 @@ A shared helper in `static/number.js` parses point and comma and rejects everyth
 ### D12: Training page
 Upload, generator and import leave "Getting started" and become an "Add data" section that is always reachable and collapsed when data exists. The minimum is one constant of 50 images, used for digits and for each whole-number group of dial values. The groups keep their expandable tenths without marks.
 
+- **Mark:** the word "few" stands next to the count, because the check colour needs a word. A type without any image shows a sentence instead of ten marked rows.
+- **Status beside the start button:** a refused start or a partly accepted matrix takes its place until the next attempt, with the state of the training as the last line. The refused jobs are listed.
+- **Long lists:** the queue and the logs scroll inside. The list of models shows 15 and offers the rest; archived models come after the others, failed ones last.
+- **Queue:** the API removes a job by position. The page looks at the queue again right before, so that it never removes another job.
+- **Times of models:** the metadata has no zone. `GET /api/models` gains `created_at_zoned`, which reads it in the zone of the server (D14).
+
 ### D13: ROI overlays do not follow the theme
 The style guide wants `cabinet` lines with a dark outline. The light theme's `cabinet` (`#1c5862`) is itself dark and vanishes on dark parts of a photo. The canvas therefore always uses the dark theme's value `#86c8d1` with a dark outline.
 

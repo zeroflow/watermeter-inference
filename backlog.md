@@ -185,8 +185,8 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Persona**: Yuki (Edge Engineer)
   - **Effort**: M
 
-- **BL-65** `idea` — **Class balance visualization + confidence histograms**: guide labeling effort and reveal which classes need more data. Currently requires manual API calls.
-  - Add charts to Explore & Tune page or training stats
+- **BL-65** `idea` — **Class balance visualization + confidence histograms**: guide labeling effort and reveal which classes need more data. Partly covered 2026-12-25: the Training page shows the images per digit and dial value as bars and marks classes with fewer than 50 images. Open: confidence histograms.
+  - Confidence histograms need the confidence of each reading over time, or a run of the active model over the labelled images; neither is stored today
   - **Persona**: Jordan (Data Scientist)
   - **Effort**: M
 
