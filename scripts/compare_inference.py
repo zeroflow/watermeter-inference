@@ -155,6 +155,17 @@ class FrameClock(datetime):
         return cls.current.astimezone(tz) if tz else cls.current
 
 
+class _FrameTime:
+    """The module ``time`` for the service, whose ``monotonic`` follows the frames too: ages are measured with it."""
+
+    @staticmethod
+    def monotonic() -> float:
+        return (FrameClock.current - datetime(2000, 1, 1)).total_seconds()
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 class _NoCalibration:
     """Stands in for CalibrationSession, which would read and write /data."""
 
@@ -202,6 +213,8 @@ def replay_environment(inputs: Path):
         for name, module in list(sys.modules.items()):
             if name.startswith("watermeter.") and getattr(module, "datetime", None) is datetime:
                 patch(module, "datetime", FrameClock)
+            if name.startswith("watermeter.") and getattr(module, "time", None) is time:
+                patch(module, "time", _FrameTime())
         yield
     finally:
         for target, name, value in reversed(saved):
@@ -274,7 +287,7 @@ async def replay(config: dict, frames: list[Path], aligned: dict, start_value: f
     run_inference = service.run_inference
 
     async def fetch():
-        return b"frame"
+        return current["frame"].read_bytes()  # the service compares them to notice a repeated image
 
     async def recording_inference(images):
         current["predictions"] = await run_inference(images)

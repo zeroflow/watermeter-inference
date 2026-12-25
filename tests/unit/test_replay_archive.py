@@ -37,7 +37,14 @@ def _frame(minute, value=VALUE, reference=VALUE):
         for i in range(4)
     }
     time = (datetime(2026, 1, 5, 23, 55) + timedelta(minutes=minute)).isoformat()
-    return {"time": time, "error": None, "digits": digits, "opencv": dials, "reference": reference}
+    return {
+        "image": str(minute),
+        "time": time,
+        "error": None,
+        "digits": digits,
+        "opencv": dials,
+        "reference": reference,
+    }
 
 
 def _recognised(tmp_path, frames):
@@ -71,6 +78,21 @@ def test_replay_tells_accepted_and_published_value_apart(tmp_path):
     assert "accepted 6, of these moved the baseline 1, rejected 5" in out
     assert "accepted value wrong in 5 of 11 frames, at most +0.100" in out
     assert "published value wrong in 10 of 11 frames, at most +0.100" in out
+
+
+def test_replay_runs_on_the_time_of_the_frames(tmp_path):
+    """0.02 m³ per minute is below the hourly limit, so nothing waits."""
+    frames = [_frame(i, VALUE + 0.02 * i, VALUE + 0.02 * i) for i in range(6)]
+    code, out, err = _script("replay", _recognised(tmp_path, frames))
+    assert code == 0, err
+    assert "accepted 6;" in out
+
+
+def test_replay_knows_a_repeated_image(tmp_path):
+    frames = [_frame(0)] + [{**_frame(i, VALUE + 0.1), "image": "same"} for i in range(1, 6)]
+    code, out, err = _script("replay", _recognised(tmp_path, frames))
+    assert code == 0, err
+    assert "accepted 1, waiting 5" in out
 
 
 def test_replay_of_a_mode_that_was_not_recognised(tmp_path):

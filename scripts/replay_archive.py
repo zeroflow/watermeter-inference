@@ -69,7 +69,10 @@ def recognise_part(config: dict, data_dir: Path, modes: list[str], frames: list[
     logging.disable(logging.CRITICAL)  # also in a process of its own
     with ci.replay_environment(data_dir):
         aligned, _ = ci.align_frames(config, data_dir, frames)
-        rows = {f: {"time": ci.frame_time(f).isoformat(), "error": aligned[f][1].error_reason} for f in frames}
+        rows = {
+            f: {"time": ci.frame_time(f).isoformat(), "image": ci.file_hash(f), "error": aligned[f][1].error_reason}
+            for f in frames
+        }
         for mode in modes:
             service = inference.InferenceService()
             service.initialize({**config, "inference": {**config["inference"], "arrows_mode": mode}})
@@ -159,7 +162,7 @@ async def replay(config_file: Path, state_file: Path, rows: list[dict], mode: st
     published = start
 
     async def fetch():
-        return b"frame"
+        return row["image"].encode()  # the service compares it to notice a repeated image
 
     async def recognised(_images):
         return {p["id"]: {**p, "image_bytes": b""} for p in (*row["digits"].values(), *row[mode].values())}
