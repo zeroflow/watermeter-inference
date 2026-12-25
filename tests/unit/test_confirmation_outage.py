@@ -107,7 +107,7 @@ def test_unanswered_reading_is_discarded_and_reading_goes_on(tmp_path, monkeypat
     run(tmp_path, monkeypatch, scenario)
 
 
-@pytest.mark.parametrize("payload", ["correct:12,4", "maybe"])
+@pytest.mark.parametrize("payload", ["correct:12,4", "correct:nan", "correct:inf", "correct:-1", "correct:1e6", "maybe"])
 def test_answer_that_is_not_understood_does_not_stop_the_time_limit(tmp_path, monkeypatch, payload):
     async def scenario(b):
         await b.read()

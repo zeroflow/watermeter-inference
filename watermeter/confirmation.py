@@ -347,6 +347,8 @@ class ConfirmationManager:
             corrected_str = payload[len("correct:"):]
             try:
                 corrected_value = float(corrected_str)
+                if not 0 <= corrected_value < 1_000_000:  # as in /api/set-value; also refuses "nan" and "inf"
+                    raise ValueError
             except ValueError:
                 self._logger.error(f"Invalid corrected value: {corrected_str!r}")
                 return
