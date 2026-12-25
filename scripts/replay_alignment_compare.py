@@ -119,8 +119,8 @@ def main() -> int:
         t0 = time.perf_counter()
         feat = ip._align_with_features(img)
         t_features.append((time.perf_counter() - t0) * 1000)
-        if feat is None:
-            print("No usable reference image for feature alignment")
+        if feat.error_reason in ("reference_missing", "reference_unusable"):
+            print(f"No usable reference image for feature alignment ({feat.error_reason})")
             return 2
         stats[period]["features"]["ok" if feat.success else feat.error_reason] += 1
         if feat.inlier_ratio is not None:
