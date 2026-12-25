@@ -108,8 +108,8 @@ docker run -d \
 #   --group-add=$(stat -c "%g" /dev/dri/renderD128) \
 ```
 
-Without `--restart unless-stopped` the readings stay off after a crash or a reboot of the host. The compose
-file and `./debug.sh --detach` set it as well.
+Without `--restart unless-stopped` the readings stay off after a crash, a hanging recognition or a reboot of the
+host, see [Restarts](#restarts). The compose file and `./debug.sh --detach` set it as well.
 
 ## Web UI Pages
 
@@ -238,6 +238,33 @@ curl http://localhost:8001/health
 `healthy` means that the web UI answers, not that readings succeed. For that, see
 [Reading Health](README.md#reading-health-and-home-assistant-alerts). Docker does not restart an unhealthy
 container by itself.
+
+## Restarts
+
+The app relies on the restart policy of the container (`restart: unless-stopped`, or `--restart unless-stopped` with
+`docker run`). After a restart, readings go on with the stored value.
+
+**What ends the container, so that the policy starts it again:**
+
+- **A crash, a reboot of the host or the memory limit**, see [Memory](#memory).
+- **A hanging recognition.** If recognizing one digit or dial takes longer than 2 minutes, for example because the
+  driver of the GPU hangs, the app reports the problem to Home Assistant and ends with exit code 1. The entities are
+  unavailable until it is back. A running training and its queue are lost.
+
+**What does not restart by itself:**
+
+- **A recognition that hangs again after the restart.** The app ends only if it has recognized a whole reading since the
+  start, otherwise it would restart forever. It stays up, the problem stays on, and the web UI can be opened. If the
+  recognition answers after all, readings go on. Otherwise restart the container, then the host. With a GPU, setting
+  `inference.device` to `CPU` and restarting the container shows whether its driver is the cause.
+- **A hang while a model is loaded, or one that blocks the whole app.** The web UI does not answer, Docker shows
+  `unhealthy`, and the problem sensor becomes unavailable after 5 minutes. Restart the container.
+- **A hang while aligning the image or on a network drive that is gone.** The problem `reading_too_old` is reported after
+  its limit. Restart the container once the drive is back.
+
+Without a restart policy the container stays stopped after a hang, and all entities stay unavailable. Check it with
+`docker inspect -f '{{.HostConfig.RestartPolicy.Name}} {{.RestartCount}}' watermeter-dashboard`: it shows the policy
+and how often it was used.
 
 ## Memory
 

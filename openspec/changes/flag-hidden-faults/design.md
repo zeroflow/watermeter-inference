@@ -163,7 +163,7 @@ A new module `recognition.py` hands all crops of a reading to one thread. The lo
 
 It is a daemon thread and not one of the shared worker threads: those are waited for when the process ends, so a hanging one would block every normal stop.
 
-**Cost:** measured on 4 CPU cores with 7 crops. Shipped models: 17.4 ms on the event loop, 18.3 ms in a thread. Large models: 71.9 and 72.3 ms. The event loop was late by 1 ms at most, so pages now answer during a recognition. The limit is more than a thousand times the normal duration and counts per position, so slow hosts, a running training and waiting for a model reload do not trigger it. It is a constant.
+**Cost:** measured with 7 crops on 4 CPU cores, before and after by turns, 5 and 2 runs, load of the other processes about 2 of 16 cores. Shipped models: 17.2 ms before, 17.9 ms after (median of 200 readings each). A larger digit model with calibrated dials: 33.6 and 33.9 ms. The predictions of 40 archived frames were identical in all three dial modes with the correction on and off, and so were the results of 120 readings per mode. The event loop was late by the whole recognition before (18 to 35 ms) and by 1.2 ms at most now, so pages answer during a recognition. The limit is more than a thousand times the normal duration and counts per position, so slow hosts, a running training and waiting for a model reload do not trigger it. It is a constant.
 
 **Then:**
 

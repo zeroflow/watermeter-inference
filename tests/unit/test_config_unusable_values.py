@@ -21,6 +21,7 @@ import yaml
 
 import watermeter.app as app_module
 from watermeter import config_check, config_utils, image_pipeline, inference, watermeter_service
+from watermeter.recognition import ModelLock
 
 ROOT = Path(__file__).resolve().parents[2]
 MISSING = object()
@@ -110,6 +111,7 @@ class Models:
     """Fake recognition with the real dial detectors. Everything has a low confidence, so every check has work."""
 
     models_loaded = True
+    lock = ModelLock()
 
     def initialize(self, config):
         for mode in ("opencv", "calibrated"):

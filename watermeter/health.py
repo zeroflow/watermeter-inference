@@ -25,6 +25,11 @@ FAILURE_TEXTS = {
         "The digits and dials could not be recognized",
         "Check the active models on the Training page.",
     ),
+    "recognition_hangs": (
+        "The recognition has not answered for 2 minutes",
+        "The app ends by itself if the recognition has worked before, and the restart policy of the container starts "
+        "it again. If this message stays, restart the container, then the host: a driver can hang.",
+    ),
     "internal": ("The reading failed with an unexpected error", "Check the container log."),
 }
 

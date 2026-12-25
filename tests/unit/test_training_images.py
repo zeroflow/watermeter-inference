@@ -14,10 +14,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+import watermeter.app as app_module
 from tests.unit.reading_scenarios import dials, digits
 from tests.unit.test_lost_value import cannot_be_denied
 from tests.unit.test_published_value import run, usage
-import watermeter.app as app_module
 from watermeter import json_files, label_files
 from watermeter.data_collector import DataCollector
 from watermeter.label_files import save_image

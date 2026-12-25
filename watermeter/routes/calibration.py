@@ -25,6 +25,7 @@ from ..arrow_calibration import (
 from ..calibrated_arrows import analog_rois_from_config, calibration_path, compare_readings, matching_dial
 from ..calibration_session import ROI_ID_RE, SessionBusy, SessionError
 from ..inference import get_inference_service
+from ..recognition import RecognitionHangs
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +77,10 @@ async def calibrate_arrows(request: Optional[CalibrateRequest] = None):
         save_calibration(path, dials, report, pivot_overrides=overrides)
         reloaded = config.get("inference", {}).get("arrows_mode") == "calibrated"
         if reloaded:
-            get_inference_service().reload_models(config)
+            try:
+                get_inference_service().reload_models(config)
+            except RecognitionHangs as e:
+                return JSONResponse({"success": False, "message": str(e)}, status_code=500)
         logger.info(f"Arrow calibration written to {path} ({sorted(dials)}), reloaded={reloaded}")
         return JSONResponse({"success": True, "calibration_file": str(path), "reloaded": reloaded, "report": report})
 

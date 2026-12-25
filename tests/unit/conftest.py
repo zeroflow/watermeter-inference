@@ -19,7 +19,7 @@ from fastapi.templating import Jinja2Templates
 import watermeter.app as app_module
 import watermeter.routes.auth as auth_routes
 import watermeter.routes.pages as pages_module
-from watermeter import auth, config_changes, inference, job_guard, url_guard, watermeter_service
+from watermeter import auth, config_changes, inference, job_guard, recognition, url_guard, watermeter_service
 from watermeter.ratelimit import FailureLimiter
 
 
@@ -41,6 +41,8 @@ def isolate_outside_world(monkeypatch):
     monkeypatch.setattr(paho.mqtt.client, 'Client', MagicMock(name='mqtt.Client'))
     monkeypatch.setattr(openvino, 'Core', MagicMock(name='openvino.Core'))
     monkeypatch.setattr(url_guard, '_lookup', _lookup_without_dns)
+    # Nothing may end the test process
+    monkeypatch.setattr(recognition, '_exit', MagicMock(side_effect=AssertionError('the process would have ended')))
     for name in ('MQTT_USERNAME', 'MQTT_PASSWORD'):  # the shell of the developer can have them
         monkeypatch.delenv(name, raising=False)
 
