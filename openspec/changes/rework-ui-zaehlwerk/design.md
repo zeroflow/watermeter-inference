@@ -100,6 +100,14 @@ Nothing scans `<type>/undo/`: training, statistics and duplicate checks read onl
 ### D10: Keypad
 One handler for keys and buttons. Digits: 0-9 and N save at once. Dials: the first press sets the whole number, the second the tenth and saves; comma and point are ignored; Backspace clears. Other keys: U undo, S skip, D delete, Enter accepts a suggestion. Key repeat and input during a request are ignored. The fixed delays of 300 and 500 ms go away.
 
+- **Preload:** while an image is on show, the page already loads the next one, so a label costs one request. The label always goes to the image object on show, never to "the current one" of the server. A preloaded image that was labelled elsewhere meanwhile is refused by the server (404), and the page goes on.
+- **Double tap:** an entry that began before the new image was visible for 250 ms is ignored, whether by key, mouse or touch. Nobody can have read the image by then, and nothing is delayed. Undo is exempt, because it is meant for the step before.
+- **Shortcuts** do nothing with Ctrl, Alt or Meta, in a text field or while a dialog is open. Enter on a focused button presses that button.
+- **An image that cannot be displayed** can be skipped or deleted, but not labelled.
+- **A suggestion** that is not a valid class is not offered.
+- **Undo after a reload:** the `undo` object is kept in `sessionStorage`, so it survives a reload and a new login in the same tab.
+- **Counts** come with every image. After a step the page counts down itself until the next answer arrives. Images that arrive elsewhere show up with the next image.
+
 ### D11: Decimal fields
 A shared helper in `static/number.js` parses point and comma and rejects everything else, including thousands separators. All decimal fields become `type="text" inputmode="decimal"`: learning rate, reading correction and ROI coordinates. Whole numbers stay `type="number"`.
 

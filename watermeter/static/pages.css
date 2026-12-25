@@ -27,3 +27,44 @@
 #crop-image { width: 100%; max-height: 50vh; object-fit: contain; background: var(--well); border-radius: var(--radius-1); }
 #crop-dialog dl > div[hidden], #crop-newer[hidden] { display: none; }
 #crop-message:empty { margin-top: -16px; }
+
+/* Label */
+.label-page header { flex-direction: row; justify-content: flex-start; align-items: center; padding: 0; border: 0; }
+.label-page main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px 32px; align-items: start; padding: 0; }
+.label-page h1:first-child { flex: 1 1 auto; }
+.label-counts { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.label-counts > div { display: flex; align-items: baseline; gap: 8px; }
+.label-counts dt { color: var(--ink-2); }
+.label-counts dd { font-size: 17px; line-height: 24px; font-weight: 700; }
+.label-images { display: flex; align-items: flex-start; gap: 24px; }
+.label-images figure { display: grid; gap: 8px; margin: 0; }
+.label-images figcaption { color: var(--ink-2); }
+.label-images img { display: block; max-width: 100%; height: min(480px, 100vh - 160px); object-fit: contain; object-position: left top; border-radius: var(--radius-1); image-rendering: pixelated; }
+.label-images .next img { height: min(180px, 30vh); }
+.label-images .broken { max-width: 320px; }
+.label-empty { display: grid; justify-items: start; gap: 12px; max-width: 480px; }
+.label-panel { display: grid; gap: 16px; }
+.label-entry { display: grid; gap: 12px; }
+.label-value { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; } /* the keys never move */
+.label-value .wm-btn { margin-left: auto; }
+.label-value output:empty { display: none; }
+.label-value output { font-size: 24px; line-height: 30px; font-weight: 700; }
+.label-page .wm-keys button { touch-action: manipulation; } /* a double tap must not zoom */
+@media (hover: none) { .label-page .wm-keys button:hover { background: var(--plate); } } /* a tapped key would stay dark */
+.label-page [aria-busy="true"] .key { background: transparent; border-color: var(--line); color: var(--ink-2); }
+.label-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.label-actions .wm-btn { padding-inline: 8px; touch-action: manipulation; }
+.label-page #last-step { min-height: 22px; }
+@media (max-width: 768px) {
+  .label-page { gap: 12px; }
+  .label-page main { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .label-images { gap: 16px; }
+  .label-images img { height: 22vh; min-height: 120px; }
+  .label-images .next img { height: 14vh; min-height: 72px; }
+  .label-panel { gap: 8px; }
+  .label-entry { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+  .label-entry #instructions { font-size: 13px; line-height: 18px; } /* two lines beside a suggestion */
+  .label-entry .wm-keys { grid-column: 1 / -1; }
+  .label-page .wm-keys button { min-height: 44px; }
+  .label-help { display: none; } /* no keyboard; a tablet with one is wider */
+}
