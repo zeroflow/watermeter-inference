@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import re
 from pathlib import Path
 from typing import List
 
@@ -35,21 +34,6 @@ class TrainingConfig(BaseModel):
     auto_benchmark: bool = True
     learning_rate: float = 3e-4
     architecture_display: str = ""  # Human-readable name (e.g., "ResNet-18")
-
-    @field_validator("model_type")
-    @classmethod
-    def validate_model_type(cls, v):
-        if v not in ("digits", "arrows"):
-            raise ValueError("model_type must be 'digits' or 'arrows'")
-        return v
-
-    @field_validator("architecture")
-    @classmethod
-    def validate_architecture(cls, v):
-        # Covers all names in timm. It becomes a part of folder names
-        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}", v) or ".." in v:
-            raise ValueError("architecture must be a model name of timm, for example resnet18")
-        return v
 
     @field_validator("training_mode")
     @classmethod

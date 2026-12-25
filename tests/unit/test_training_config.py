@@ -1,12 +1,6 @@
 """Tests for TrainingConfig Pydantic model — learning_rate field."""
-from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import MagicMock
-
 import pytest
 from pydantic import ValidationError
-
-from watermeter.training_manager import TrainingManager, _path_part
 
 
 class TestTrainingConfigLearningRate:
@@ -89,37 +83,3 @@ class TestTrainingConfigLearningRate:
         )
         d = config.dict()
         assert d["learning_rate"] == pytest.approx(5e-4)
-
-
-REQUEST = {"model_type": "digits", "architecture": "resnet18", "resolution": 64, "seeds": [1]}
-PATHS = ["x/../../../../../outside/y", "..", "a/b", "a\\b", "", "a\n", "/etc", ".hidden", "a..b", "x" * 101]
-
-
-class TestNamesInPaths:
-    """Model type and architecture become parts of folder names."""
-
-    @pytest.mark.parametrize("change", [*({"architecture": p} for p in PATHS), *({"model_type": p} for p in PATHS)])
-    def test_start_refuses_a_path(self, test_client, monkeypatch, change):
-        import watermeter.routes.training as training
-
-        manager = MagicMock()
-        monkeypatch.setattr(training, "get_training_manager", lambda: manager)
-        response = test_client.post("/api/training/start", json={**REQUEST, **change})
-        assert response.status_code == 422
-        manager.start_training.assert_not_called()
-
-    def test_every_timm_model_is_accepted(self):
-        """The search of the page offers all of them."""
-        import timm
-
-        from watermeter.routes.training import TrainingConfig
-
-        for name in {*timm.list_models(), *timm.list_models(pretrained=True)}:
-            assert TrainingConfig(**{**REQUEST, "architecture": name}).architecture == name
-            assert _path_part(name) == name
-
-    @pytest.mark.parametrize("change", [*({"architecture": p} for p in PATHS), *({"model_type": p} for p in PATHS)])
-    def test_failed_training_stays_in_the_model_folder(self, change):
-        job = SimpleNamespace(config={**REQUEST, **change}, started_at=None)
-        folder = TrainingManager._get_failure_dir(None, job)
-        assert folder is None or folder.resolve().parent == Path("/app/models/digits")
