@@ -47,9 +47,11 @@ Decision of the owner (2026-12-25): the value does not fall, except when it was 
 
 The limit separates the known errors: a dial misread is 0.1 m³, a wrong digit at least 1 m³. The difference is measured from the published value, so several small steps back add up and are followed in the end. The hold is not a second state: it follows from `published_value` and the accepted value, also after a restart. While it lasts, `water_usage_raw` carries the accepted value.
 
-The unlimited clamp in `publish_to_mqtt` is replaced by this rule. `allow_decrease` stays only for values entered by hand. `water_usage` becomes `total`, with `last_reset_value_template: "{{ value_json.last_reset or '' }}"`. `water_usage_raw` is `total` already and gets the same template.
+The unlimited clamp in `publish_to_mqtt` is replaced by this rule. The rule (`published_value.py`) runs once, when a value is accepted, confirmed, corrected or entered by hand, and the result is stored together with the accepted value. `publish_to_mqtt` only sends it. So a refused reading cannot change the published value, not even in the first message after an update, and a crash between storing and sending does not lose a new cycle. `allow_decrease` is gone; values entered by hand are marked where the rule is applied. The difference is rounded to the four decimals of the message before it is compared with the limit.
 
-A new cycle is detected at the moment of publishing, from the last published value:
+`water_usage` becomes `total`, with `last_reset_value_template: "{{ value_json.last_reset | default('', true) }}"`. A template with `or` would make Home Assistant log a warning for each message without the key. `water_usage_raw` is `total` already and gets the same template.
+
+A new cycle is detected when the rule is applied, from the last published value:
 
 - it falls by more than half of the meter's range (10 to the number of digits), or
 - the owner has reset the value and the new one is below 90 % of the last published.
@@ -158,7 +160,7 @@ The other two regression models found there: RepVGG-A0 75 % → 9 % of the dials
 - **Confirmation:** `min_warnings` no longer counts `low_confidence` findings. `min_low_confidence_positions` exists for them, and is never reached today because one warning is enough.
 
 ### D7: What the state file holds
-`published_value` keeps its name and becomes the last value sent. `last_reset` is new and optional. A reset clears value, time and history but keeps these two, because Home Assistant still has them. That the owner has reset is known from `previous_value` being null while `published_value` is set. A confirmed, corrected or manual value goes through the same publish function.
+`published_value` keeps its name and becomes the last value sent. `last_reset` is new and optional. A reset clears value, time and history but keeps these two, because Home Assistant still has them. That the owner has reset is known from `previous_value` being null while `published_value` is set. A confirmed, corrected or manual value goes through the same rule. Without a published value and a cycle, a reset still deletes the file.
 
 ### D8: Browser test in CI
 The existing `scripts/dashboard_health_check.py` runs in `docker.yml` after the smoke test, against the image that was just built. It took 34 s locally. The runner has Chrome and Docker; Playwright is installed with `uv` or `pip` in a pinned version and downloads no browser. A failure stops the image from being pushed. The script gets the case that `/health` answers while the refresh of Home fails.
@@ -222,6 +224,8 @@ After a gap the longest refusal was 21 hours at 5 minutes, at most 18 hours befo
 - [After an install or a reset the first value comes three readings later, or only by hand] → The status says so. With rare triggers, entering the value is quicker.
 - [After a gap the value can be refused for a day or longer if little water is used] → The problem sensor is on, the reason names the digit, and entering the value ends it.
 - [A wheel that turns before 0.9 or after 0.1 gives an error of 1 m³ after a gap] → Accepted. It is corrected once the wheel is clear, and now also in Home Assistant.
+- [A reset after a value that was more than 10 % too high counts the right value as a new meter] → The text next to Reset and the README say to enter the right value instead.
+- [`water_usage_raw` also carries refused readings, so its own statistics can be wrong when the meter rolls over or is replaced] → As today; `water_usage` is the entity for the energy dashboard.
 - [A new meter without a reset subtracts the old meter value] → README and the text next to Reset say when to use it.
 - [The share of 0.8 was measured with one model] → Task 2.1 repeats it with the pretrained model on the test images; the constants stand in one place.
 - [Regression models take longer per reading] → Up to 0.75 s with the models measured (D6). A much larger model or a slower CPU takes longer in proportion: about four times the time its dials took before.
@@ -230,4 +234,4 @@ After a gap the longest refusal was 21 hours at 5 minutes, at most 18 hours befo
 
 The update needs no action. The first accepted reading follows D1; an install with a value held too high by more than the limit sees one correction. Home Assistant updates the state class through discovery and keeps ids and history.
 
-After a rollback, the old version reads the state file, ignores `last_reset` and announces `total_increasing` again. If it writes the file, `last_reset` is lost; in the next update it stays absent until the next cycle, which was checked to be harmless.
+After a rollback between a reset and the first new reading, the old version holds the value from before the reset until it is reset again. Otherwise, after a rollback, the old version reads the state file, ignores `last_reset` and announces `total_increasing` again. If it writes the file, `last_reset` is lost; in the next update it stays absent until the next cycle, which was checked to be harmless.

@@ -36,7 +36,7 @@ def after_restart(tmp_path):
     """What a new process has: value, time, rate history and the value Home Assistant got."""
     service = WatermeterService(str(tmp_path / "config.yaml"))
     assert service._pending_confirmation is None
-    return service.previous_value, service.last_update_time, service.rate_history, service._state.published_high_water
+    return service.previous_value, service.last_update_time, service.rate_history, service._state.published_value
 
 
 async def wait_offline(b):

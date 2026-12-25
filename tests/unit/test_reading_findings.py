@@ -41,6 +41,8 @@ def test_warnings_mqtt_payloads_and_status_fields_are_unchanged(tmp_path, monkey
     """The recording was made with the code before the findings existed (commit 8be184c). Do not record it again.
 
     The texts for the reasons of the alignment came later; without them the output is still the same.
+    Eight entries were changed by hand for the published value: during a hold the raw sensor gets the accepted value,
+    and a clearly lower first value after a reset carries last_reset.
     """
     recorded = json.loads(GOLDEN.read_text())
     with patch.dict(health.ALIGNMENT_TEXTS, clear=True):

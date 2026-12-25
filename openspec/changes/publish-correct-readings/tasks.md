@@ -4,12 +4,18 @@ Each group is for one fresh agent and lands with its tests and docs. Groups 1 to
 
 ## 1. Published value (D1, D7)
 
-- [ ] 1.1 Add `last_reset` to `StateStore`, keep it and `published_value` on a reset; verify round trip, an old file without the key, reset, and that `StateStore` of the current release reads the new file
-- [ ] 1.2 Publish by the rule of D1 (hold a small excess, follow a large one) and detect a new cycle; verify sequences for an excess below, at and above the limit, several small steps back, the end of a hold, a restart during a hold, a slightly lower value entered by hand, reverse flow, rollover, rollover plus restart, reset with the same and with a new meter, manual value, and update from a file with a held value
-- [ ] 1.3 Send the state class `total` and the `last_reset` template for both usage sensors; verify the discovery payload, and that the state carries no `last_reset` before the first cycle
-- [ ] 1.4 Verify the statistics: a test with a small copy of the recorder's sum rule that gives the results of the table in design.md for the messages of 1.2
-- [ ] 1.5 Keep the finding "Home Assistant shows another value" for the time of a hold, with both values and when it ends; rename `published_high_water`; verify `test_reading_view.py` and that no text or comment still says that the value never falls
-- [ ] 1.6 README: upgrade note, when the value is held and when it falls, negative bar, `utility_meter`, when to use Reset; verify that the text next to Reset on the Config page agrees
+- [x] 1.1 Add `last_reset` to `StateStore`, keep it and `published_value` on a reset; verify round trip, an old file without the key, reset, and that `StateStore` of the current release reads the new file
+- [x] 1.2 Publish by the rule of D1 (hold a small excess, follow a large one) and detect a new cycle; verify sequences for an excess below, at and above the limit, several small steps back, the end of a hold, a restart during a hold, a slightly lower value entered by hand, reverse flow, rollover, rollover plus restart, reset with the same and with a new meter, manual value, and update from a file with a held value
+- [x] 1.3 Send the state class `total` and the `last_reset` template for both usage sensors; verify the discovery payload, and that the state carries no `last_reset` before the first cycle
+- [x] 1.4 Verify the statistics: a test with a small copy of the recorder's sum rule that gives the results of the table in design.md for the messages of 1.2
+- [x] 1.5 Keep the finding "Home Assistant shows another value" for the time of a hold, with both values and when it ends; rename `published_high_water`; verify `test_reading_view.py` and that no text or comment still says that the value never falls
+- [x] 1.6 README: upgrade note, when the value is held and when it falls, negative bar, `utility_meter`, when to use Reset; verify that the text next to Reset on the Config page agrees
+
+Notes for the next groups:
+
+- Rollover: tested with six equal readings after it, because until D4 the reading is refused as a step back. With water running, or as an ordinary step, it can only pass after group 2 (2.2). Then change `test_rollover_and_restart` and the two rollover rows of `test_statistics_of_the_sent_messages` in `test_published_value.py` to a direct step. The value given to `follow_accepted` must already be reduced by the range.
+- A meter without digits is only read with separate images per position; with a whole image every reading is skipped. The cycle for it is tested on the rule, not on a sequence.
+- `tests/fixtures/reading_outputs.json` freezes the warnings, among them "Consider using /reset", which is no longer good advice for a wrong value. Change the text when group 3 or 4 changes the recorded outputs.
 
 ## 2. Forming the value (D3, D4)
 

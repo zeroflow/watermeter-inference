@@ -35,6 +35,7 @@ from .persistence import FailureStore, StateStore
 from .plausibility import PlausibilityChecker, PlausibilityResult
 from .position_utils import calculate_total as _calculate_total_impl
 from .position_utils import get_position_ids
+from .published_value import follow_accepted
 from .rate_tracker import RateTracker
 from .reading_view import ReadingView, build_view
 from .scheduling import SchedulingManager, trigger_settings
@@ -86,7 +87,7 @@ class WatermeterService:
             self.state_store = StateStore(persistence_config["state_file"])
             # Load previous state
             self._state.previous_value, self._state.last_update_time = self.state_store.load()
-            self._init_published_high_water()
+            self._init_published_value()
             # Populate last_published from persisted state (BL-14)
             if self._state.previous_value is not None:
                 self._state.current_state["last_published_value"] = self._state.previous_value
@@ -675,7 +676,7 @@ class WatermeterService:
             self.config,
             health,
             mqtt_connected=bool(self.mqtt_client and self.mqtt_client.is_connected()),
-            published_value=self._state.published_high_water,
+            published_value=self._state.published_value,
             confirmation=self.get_confirmation_status(),
         )
 
@@ -1076,10 +1077,9 @@ class WatermeterService:
                         predictions,
                     )
                     # An unconfirmed value is not stored: a restart goes back to the last confirmed one
-                    if self.state_store and not confirmation_reason:
-                        self.state_store.save(
-                            self.previous_value, self.last_update_time, rate_history=self._rate_tracker.history
-                        )
+                    if not confirmation_reason:
+                        follow_accepted(self._state, accepted_value, self.config)
+                        self._save_state()
                     if confirmation_reason:
                         # Hold HA publish -- store snapshots for revert on reject/timeout
                         self._pending_confirmation = {
@@ -1246,35 +1246,39 @@ class WatermeterService:
         *,
         leak_warning: bool = False,
         raw_value: Optional[float] = None,
-        allow_decrease: bool = False,
     ) -> None:
-        """Delegate to MqttPublisher, clamped to the published high-water mark.
+        """Send the state with the published value, which follows the accepted ``value`` (see published_value.py).
 
-        HA treats ``water_usage`` as ``total_increasing``: any decrease looks like a
-        meter reset. Only a manual set (``allow_decrease``) or /api/reset may go down.
+        Without a ``raw_value`` the raw sensor gets the accepted value, also while a higher one is held.
         """
-        high_water = self._state.published_high_water
-        if allow_decrease or high_water is None or value > high_water:
-            high_water = value
-            self._state.published_high_water = value
-            if self.state_store:
-                self.state_store.save(self.previous_value, self.last_update_time, published_value=value)
+        published = self._state.published_value
         await self._mqtt.publish_to_mqtt(
-            high_water, warnings, predictions, leak_warning=leak_warning, raw_value=raw_value
+            value if published is None else published,
+            warnings,
+            predictions,
+            leak_warning=leak_warning,
+            raw_value=value if raw_value is None else raw_value,
         )
 
-    def _init_published_high_water(self) -> None:
-        """Load the published high-water mark; old state files fall back to previous_value."""
-        mark = self.state_store.load_published_value()
-        if mark is None and self._state.previous_value is not None:
-            mark = self._state.previous_value
-            # Persist the seed now: save(published_value=None) keeps the stored null, and the publish
-            # wrapper only saves on a new peak, so a lower re-anchor + restart would lose the mark.
-            self.state_store.save(self._state.previous_value, self._state.last_update_time, published_value=mark)
-        self._state.published_high_water = mark
+    def _save_state(self) -> None:
+        if self.state_store:
+            self.state_store.save(
+                self.previous_value,
+                self.last_update_time,
+                published_value=self._state.published_value,
+                rate_history=self._rate_tracker.history,
+                last_reset=self._state.last_reset,
+            )
+
+    def _init_published_value(self) -> None:
+        """Load what Home Assistant has; old state files without it fall back to the accepted value."""
+        published = self.state_store.load_published_value()
+        self._state.first_after_reset = self._state.previous_value is None and published is not None
+        self._state.published_value = self._state.previous_value if published is None else published
+        self._state.last_reset = self.state_store.load_last_reset()
 
     async def reset_previous_value(self) -> None:
-        """Reset the previous value (for meter replacement or stuck state). Waits for a running reading."""
+        """Reset the previous value (for a meter replacement). Waits for a running reading."""
         if self.processing_lock.locked():
             logger.info("The reset waits for the running reading")
         async with self.processing_lock:
@@ -1285,7 +1289,8 @@ class WatermeterService:
         self.previous_value = None
         self.last_update_time = None
         self._reset_at = datetime.now()
-        self._state.published_high_water = None
+        # Home Assistant still has its value: the first new one decides whether this is another meter
+        self._state.first_after_reset = self._state.published_value is not None
         self._mqtt.forget_state()
         self._rate_tracker.reset()
         self.consecutive_rejections = 0
@@ -1351,16 +1356,8 @@ class WatermeterService:
         self._pending_confirmation = None
 
         # Persist state
-        # A manual set is authoritative: it may lower the HA high-water mark even when
-        # MQTT is down (publish_to_mqtt is then never called).
-        self._state.published_high_water = value
-        if self.state_store:
-            self.state_store.save(
-                self.previous_value,
-                self.last_update_time,
-                published_value=value,
-                rate_history=self._rate_tracker.history,
-            )
+        follow_accepted(self._state, value, self.config, by_hand=True)
+        self._save_state()
 
         # Update current_state for UI
         self.current_state["total_value"] = value
@@ -1390,7 +1387,6 @@ class WatermeterService:
                 {},
                 leak_warning=False,
                 raw_value=value,
-                allow_decrease=True,
             )
         except Exception as e:
             logger.error(f"Failed to publish manual value to MQTT: {e}")

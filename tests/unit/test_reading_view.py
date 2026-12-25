@@ -220,7 +220,14 @@ TABLE = {
         CHECK,
         "Home Assistant shows another value",
         None,
-        "It keeps 12.5000 m³",
+        "It keeps 12.5000 m³ until the next accepted reading. The accepted value is 12.3000 m³.",
+    ),
+    "Home Assistant slightly higher": (
+        {"state": make_state(), "published_value": 12.45},
+        CHECK,
+        "Home Assistant shows another value",
+        None,
+        "It keeps 12.4500 m³ until the meter has reached it. The accepted value is 12.3000 m³.",
     ),
     "leak": (
         {"state": make_state([LEAK], leak_warning=True)},
@@ -703,4 +710,6 @@ def test_view_module_is_pure():
     source = (ROOT / "watermeter" / "reading_view.py").read_text()
     imported = {n.module for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ImportFrom)}
     imported |= {a.name for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Import) for a in n.names}
-    assert imported == {"re", "collections.abc", "dataclasses", "health", "position_utils"}
+    assert imported == {"re", "collections.abc", "dataclasses", "health", "position_utils", "published_value"}
+    # That module has a clock too, for a new meter cycle; the view takes only its two pure functions
+    assert "import excess, is_held\n" in source

@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Dict, List, Optional
 
 from .findings import note, set_warnings, to_finding
+from .published_value import follow_accepted
 
 logger = logging.getLogger(__name__)
 
@@ -271,7 +272,7 @@ class ConfirmationManager:
             publish_fn: Coroutine function ``publish_to_mqtt(value, warnings,
                 predictions, *, leak_warning, raw_value)`` called on confirm /
                 reject / correct paths; normally the service's wrapper, which
-                clamps to the published high-water mark.
+                sends the published value.
         """
         pending = self._pending_confirmation
         if pending is None:
@@ -286,9 +287,14 @@ class ConfirmationManager:
         if payload == "confirm":
             self._logger.info("User confirmed the reading")
             # Reading was already optimistically applied -- store it as confirmed and publish to HA
+            follow_accepted(state, pending["value"], self.config)
             if self._state_store:
                 self._state_store.save(
-                    state.previous_value, state.last_update_time, rate_history=self._rate_tracker.history
+                    state.previous_value,
+                    state.last_update_time,
+                    published_value=state.published_value,
+                    rate_history=self._rate_tracker.history,
+                    last_reset=state.last_reset,
                 )
             raw_total = (
                 self._compute_raw_total(pending["raw_values"])
@@ -359,18 +365,19 @@ class ConfirmationManager:
             )
 
             # Apply the corrected value. Like a manual set, the user's value is authoritative:
-            # it also becomes the published high-water mark (even if lower, even without MQTT).
+            # it is published even if it is slightly lower, and counts even without MQTT.
             state.previous_value = corrected_value
             state.last_update_time = datetime.now()
-            state.published_high_water = corrected_value
+            follow_accepted(state, corrected_value, self.config, by_hand=True)
             # Fix up rate_history: replace the last (optimistic) entry
             self._rate_tracker.replace_last(corrected_value, state.last_update_time)
             if self._state_store:
                 self._state_store.save(
                     state.previous_value,
                     state.last_update_time,
-                    published_value=corrected_value,
+                    published_value=state.published_value,
                     rate_history=self._rate_tracker.history,
+                    last_reset=state.last_reset,
                 )
 
             state.current_state["total_value"] = corrected_value

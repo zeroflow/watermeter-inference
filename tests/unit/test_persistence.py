@@ -203,3 +203,38 @@ class TestRateHistory:
         assert store.load_rate_history(1.5, 10) == []
         store.save(1.5, NOW, rate_history=HISTORY)
         assert store.load_rate_history(1.5, 10) == HISTORY
+
+
+class TestPublishedValueAndCycle:
+    CYCLE = "2026-01-05T12:00:00+01:00"
+
+    def test_round_trip_and_later_saves_keep_the_cycle(self, tmp_path):
+        store = StateStore(str(tmp_path / "state.json"))
+        store.save(0.01, NOW, published_value=0.01, last_reset=self.CYCLE)
+        store.save(0.02, NOW)
+        assert StateStore(str(tmp_path / "state.json")).load_last_reset() == self.CYCLE
+
+    @pytest.mark.parametrize("extra", ["", ', "last_reset": null', ', "last_reset": 5', ', "last_reset": "soon"'])
+    def test_no_usable_cycle(self, tmp_path, extra):
+        path = tmp_path / "state.json"
+        path.write_text('{"previous_value": 1.5, "last_update_time": null' + extra + "}")
+        assert StateStore(str(path)).load_last_reset() is None
+
+    def test_no_key_before_the_first_cycle(self, tmp_path):
+        store = StateStore(str(tmp_path / "state.json"))
+        store.save(1.5, NOW, published_value=1.5)
+        assert "last_reset" not in json.loads((tmp_path / "state.json").read_text())
+
+    def test_reset_keeps_what_home_assistant_has(self, tmp_path):
+        store = StateStore(str(tmp_path / "state.json"))
+        store.save(1.5, NOW, published_value=1.6, rate_history=HISTORY, last_reset=self.CYCLE)
+        store.clear()
+        assert store.load() == (None, None)
+        assert (store.load_published_value(), store.load_last_reset()) == (1.6, self.CYCLE)
+        assert json.loads((tmp_path / "state.json").read_text())["rate_history"] == []
+
+    def test_reset_before_the_first_message_leaves_no_file(self, tmp_path):
+        store = StateStore(str(tmp_path / "state.json"))
+        store.save(1.5, NOW)
+        store.clear()
+        assert not (tmp_path / "state.json").exists()
