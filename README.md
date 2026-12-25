@@ -136,6 +136,7 @@ The app decides once a minute, and after every reading, whether the displayed va
 | `image_repeated` | The camera has sent exactly the same image for longer than the limit of `reading_too_old`, so it probably takes no pictures any more. Ends with the first new image, see [Repeated images](#repeated-images) | `health.max_reading_age_minutes` |
 | `rejected_repeatedly` | 10 readings in a row were rejected. A repeated image counts once | `health.max_consecutive_rejections` |
 | `reading_too_old` | No reading was accepted for 3 reading intervals (at least 30 minutes), or for 12 hours if `trigger.mode` is `mqtt`. While a [doubtful step](#doubtful-steps) waits, the time counts from its first reading | `health.max_reading_age_minutes` |
+| `value_not_stored` | The value, or a reset, could not be stored, for example because the disk is full. Reported at once, see [Value not stored](#value-not-stored) | |
 
 A single failed reading already turns the problem sensor on, so let automations wait. Two examples (adjust the entity ids to your device name):
 
@@ -174,6 +175,17 @@ Two pictures of a live camera are never exactly the same, even if the meter stan
 - **Normal.** AI-on-the-edge takes a picture every 5 minutes by default. With one reading per minute, five readings get the same one. They are accepted, and no problem is reported.
 - **Too long.** If the image stays the same for longer than the limit (3 reading intervals but at least 30 minutes, or 12 hours if `trigger.mode` is `mqtt`), the problem `image_repeated` is on. Check the camera and restart it if needed. If it takes pictures less often on purpose, set `health.max_reading_age_minutes` to more than the time between two pictures. After a restart of the app the time starts again.
 - **No confirmation.** Where several readings have to agree (first value, doubtful step, a lower or much higher value), every image counts only once. With a picture every 5 minutes, three readings that agree take 10 to 15 minutes, however often the app reads.
+
+### Value Not Stored
+
+The app stores the accepted value in the data directory (`/data`), so that it can go on after a restart. If that fails, readings go on and Home Assistant gets the right value, but the problem `value_not_stored` is on: a restart would bring back an older value, or none.
+
+- **What to do.** The message names the cause. `No space left on device`: free some space on the disk of the data directory. `Read-only file system` or `Permission denied`: make the directory writable for the user of the container, see `PUID` and `PGID` in [DOCKER.md](DOCKER.md). Then do nothing: the app tries again after every reading, accepted or not, and the problem ends by itself. Avoid a restart before that.
+- **Setting or resetting the value** in the meantime works, but the Config page shows an error, because a restart would undo it. `/api/set-value` and `/api/reset` answer with status 500 and `"applied": true`. You do not have to enter it again once there is space.
+- **After a restart with a full disk** the older value counts, and the problem stays on. The next accepted reading corrects it; if you had set or reset the value, do it again.
+- **Upgrading.** Earlier versions only wrote this to the log, and setting the value was answered as successful. If the problem appears after the update, the fault was there before.
+
+Statistics are less important: if `metrics.json`, `failure_history.json` or `collection_counts.json` is damaged, it is renamed to `<name>.damaged`, the log says so, and its numbers start again at zero. You can delete the renamed file. If the log file set in `logging.file` cannot be opened, the app uses the container log only and says so there.
 
 ### The First Value
 
@@ -393,7 +405,7 @@ POST /api/calibration/collect/start       Start collecting calibration frames {t
 POST /api/calibration/run                 Calibrate from the collected frames
 POST /api/config/arrows-mode              Switch the arrow reading mode {mode}
 POST /api/config/refresh-interval         Set how often Home refreshes {seconds}, 2 to 60
-POST /api/set-value                       Manually override the meter value (applied after a running reading)
+POST /api/set-value                       Manually override the meter value (applied after a running reading; 500 with applied: true if it could not be stored)
 POST /api/reset                           Forget the previous value after a meter replacement (applied after a running reading)
 POST /api/training/start                  Enqueue a training job
 POST /api/models/{type}/{id}/activate     Set a model as active
@@ -505,6 +517,7 @@ watermeter/
 ├── model_manager.py          # Model metadata and lifecycle
 ├── config_utils.py           # YAML config read/write (ruamel.yaml)
 ├── persistence.py            # State persistence (JSON)
+├── json_files.py             # Safe writing of JSON files, damaged ones are put aside
 ├── correction.py             # Value correction engine
 ├── plausibility.py           # Temporal plausibility checks
 ├── whole_number.py           # Whole m³ from digit wheels, dials and the last value

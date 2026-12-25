@@ -104,6 +104,15 @@ async function entry(typed, sent, shown) {
         result = await waits(action, { ok: false, status: 500, json: async () => ({}) });
         assert.deepStrictEqual(result.shown, ['Error: Status 500', 'wm-status wm-toast fault']);
 
+        const unstored = open();  // used, but not stored: the message stands, so that it can be read
+        await unstored.run(`${action}()`);
+        await unstored.close('confirm');
+        unstored.respond({ ok: false, status: 500, json: async () => ({ applied: true, message: 'Set, but not stored' }) });
+        await settle();
+        unstored.fire(4000);
+        assert.deepStrictEqual([unstored.toast.textContent, unstored.toast.className],
+            ['Error: Set, but not stored', 'wm-status wm-toast fault']);
+
         for (const answer of ['cancel', '']) {  // the button, and Escape
             const page = open();
             await page.run(`${action}()`);

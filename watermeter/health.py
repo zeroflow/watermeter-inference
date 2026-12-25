@@ -89,6 +89,7 @@ class HealthSnapshot:
     waiting_age_s: float | None = None  # a doubtful step waits for more readings (plausibility.py)
     image_unchanged_s: float = 0  # how long the readings have got the same image (image_watch.py)
     value_lost: bool = False  # the stored value could not be read and none was accepted since (persistence.py)
+    storage_error: str | None = None  # why the value, or a reset, could not be stored (persistence.py)
 
 
 @dataclass(frozen=True)
@@ -232,6 +233,14 @@ def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> H
                 if limits.triggered_only
                 else "Check the container log and try Read Now."
             ),
+        )
+
+    if snapshot.storage_error:  # at once, but last: what is shown is right until a restart
+        return result(
+            "value_not_stored",
+            f"The meter value cannot be stored ({snapshot.storage_error}), so a restart brings back an older one or none.",
+            "Make sure that the data directory has free space and can be written. "
+            "The app tries again after every reading, and the problem then ends by itself.",
         )
 
     return result("ok", "The reading is current.", "")

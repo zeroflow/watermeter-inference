@@ -2,23 +2,20 @@
 Persistence module for storing state across restarts.
 """
 
-import json
 import logging
 import math
 import os
-import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
+
+from . import json_files
 
 logger = logging.getLogger(__name__)
 
 
 def _is_meter_value(value: object) -> bool:
-    try:
-        return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= float(value) < math.inf
-    except OverflowError:
-        return False
+    return json_files.is_number(value, minimum=0)
 
 
 class StateStore:
@@ -26,13 +23,19 @@ class StateStore:
 
     A missing file is a first start. A file without a usable value is a lost value: it is kept aside as
     ``state.json.damaged``, and this copy marks the loss until the next value is stored or the owner resets the value.
+
+    What belongs on the disk is kept in memory. If it cannot be stored, ``error`` says why, later saves build on it,
+    and ``retry()`` tries again.
     """
 
     def __init__(self, file_path: str):
         self.file_path = Path(file_path)
-        self.damaged_path = self.file_path.with_name(self.file_path.name + ".damaged")
+        self.damaged_path = json_files.damaged_copy(self.file_path)
         self.value_lost = False  # set by load(); in memory too, because the file cannot always be moved
-        self.file_path.parent.mkdir(parents=True, exist_ok=True)
+        self.error: Optional[str] = None  # why the last try to store failed
+        self._content: Optional[dict] = None  # what belongs on the disk, {} for no file; None before the first look
+        self._changed = False  # the content is newer than the file. Without that only the directory is tried
+        self._store()
 
     def save(
         self,
@@ -42,42 +45,61 @@ class StateStore:
         rate_history: Optional[list[tuple[float, datetime]]] = None,
         last_reset: Optional[str] = None,
     ) -> None:
-        """Save state to disk. None for ``published_value``, ``rate_history`` or ``last_reset`` keeps what is stored."""
+        """Save state to disk. None for ``published_value``, ``rate_history`` or ``last_reset`` keeps what is known.
+
+        Never raises, see ``error``.
+        """
         if previous_value is not None:
-            self.value_lost = False  # there is a value again, even if it cannot be stored
+            self.value_lost = False  # a value counts again. The damaged copy stays until it is really stored
+        known = self._known()
+        if published_value is None:
+            published_value = known.get("published_value")
+        if rate_history is None:
+            history = known.get("rate_history", [])
+        else:
+            history = [[value, timestamp.isoformat()] for value, timestamp in rate_history]
+        content = {
+            "previous_value": previous_value,
+            "last_update_time": last_update_time.isoformat() if last_update_time else None,
+            "published_value": published_value,
+            "rate_history": history,  # unknown to older versions, which ignore it
+        }
+        last_reset = last_reset or known.get("last_reset")
+        if last_reset:
+            content["last_reset"] = last_reset  # only from the first new meter cycle on
+        self._change(content)
+
+    def retry(self) -> None:
+        """Try again to store what could not be stored."""
+        if self.error is not None:
+            self._store()
+
+    def _change(self, content: dict) -> None:
+        self._content = content
+        self._changed = True
+        self._store()
+
+    def _store(self) -> None:
         try:
-            stored = self._load_raw() if None in (published_value, rate_history, last_reset) else {}
-            if published_value is None:
-                published_value = stored.get("published_value")
-            if rate_history is None:
-                history = stored.get("rate_history", [])
+            if not self._changed:
+                json_files.try_directory(self.file_path.parent)
             else:
-                history = [[value, timestamp.isoformat()] for value, timestamp in rate_history]
-            state = {
-                "previous_value": previous_value,
-                "last_update_time": last_update_time.isoformat() if last_update_time else None,
-                "published_value": published_value,
-                "rate_history": history,  # unknown to older versions, which ignore it
-            }
-            last_reset = last_reset or stored.get("last_reset")
-            if last_reset:
-                state["last_reset"] = last_reset  # only from the first new meter cycle on
-
-            # Write to temp file then rename for atomic save (prevents corruption on crash)
-            fd, tmp_path = tempfile.mkstemp(dir=self.file_path.parent, suffix=".tmp")
-            try:
-                with os.fdopen(fd, "w") as f:
-                    json.dump(state, f, indent=2)
-                os.replace(tmp_path, self.file_path)
-            except BaseException:
-                os.unlink(tmp_path)
-                raise
-
-            logger.debug(f"State saved to {self.file_path}")
-            if not self.value_lost:
-                self.damaged_path.unlink(missing_ok=True)
+                if self._content:
+                    json_files.write_json(self.file_path, self._content)
+                else:
+                    json_files.delete(self.file_path)
+                if not self.value_lost:
+                    json_files.delete(self.damaged_path)
+                self._changed = False
         except Exception as e:
-            logger.error(f"Failed to save state: {e}")
+            error = json_files.cause(e)
+            if error != self.error:
+                logger.error(f"The meter value cannot be stored in {self.file_path}: {error}")
+            self.error = error
+            return
+        if self.error is not None:
+            logger.info("The meter value can be stored again")
+        self.error = None
 
     def load(self) -> tuple[Optional[float], Optional[datetime]]:
         """Load the accepted value and its time. ``value_lost`` tells a damaged file from a first start.
@@ -85,9 +107,10 @@ class StateStore:
         A time that cannot be used is ignored: the value counts, with an unknown age.
         """
         self.value_lost = False
+        self._content, self._changed = {}, False
         try:
             state = self._read()
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             logger.info(f"No state file found at {self.file_path}")
             self.value_lost = os.path.exists(self.damaged_path)
             if self.value_lost:
@@ -99,9 +122,11 @@ class StateStore:
             return None, None
         except ValueError as e:
             self.value_lost = True
-            self._keep_aside(e)
+            kept = json_files.keep_aside(self.file_path)
+            logger.error(f"The stored meter value is lost, {self.file_path} is damaged ({e}); {kept}")
             return None, None
 
+        self._content = state
         previous_value = state.get("previous_value")
         last_update_time = None
         text = state.get("last_update_time")
@@ -120,38 +145,19 @@ class StateStore:
 
     def _read(self) -> dict:
         """The stored keys. Raises OSError if there is no readable file, ValueError if it is damaged."""
-        with open(self.file_path, "rb") as f:
-            content = f.read()
-        try:
-            state = json.loads(content.decode("utf-8"))
-        except RecursionError as e:
-            raise ValueError("nested too deeply") from e
-        if not isinstance(state, dict):
-            raise ValueError("not a JSON object")
+        state = json_files.read_json(self.file_path)
         value = state.get("previous_value")
         if value is not None and not _is_meter_value(value):
             raise ValueError("the meter value is not a usable number")
         return state
 
-    def _keep_aside(self, damage: Exception) -> None:
-        try:
-            os.replace(self.file_path, self.damaged_path)
-            kept = f"kept as {self.damaged_path.name}"
-        except OSError as e:
-            kept = f"it could not be moved aside: {e}"
-        logger.error(f"The stored meter value is lost, {self.file_path} is damaged ({damage}); {kept}")
-
     def forget_lost_value(self) -> None:
-        """The owner has reset the value: a loss does not matter any more."""
+        """The owner resets the value: a loss does not matter any more. ``clear()`` then deletes the damaged copy."""
         self.value_lost = False
-        try:
-            self.damaged_path.unlink(missing_ok=True)
-        except OSError as e:
-            logger.error(f"Failed to delete {self.damaged_path}: {e}")
 
     def load_published_value(self) -> Optional[float]:
         """The last value for Home Assistant, or None."""
-        value = self._load_raw().get("published_value")
+        value = self._known().get("published_value")
         if value is not None and not _is_meter_value(value):
             logger.warning("Ignored the stored value for Home Assistant, which is not a usable number")
             return None
@@ -159,7 +165,7 @@ class StateStore:
 
     def load_last_reset(self) -> Optional[str]:
         """Start of the current meter cycle with its offset, or None if none was announced yet."""
-        text = self._load_raw().get("last_reset")
+        text = self._known().get("last_reset")
         try:
             return text if text and datetime.fromisoformat(text).tzinfo else None
         except (TypeError, ValueError):
@@ -171,7 +177,7 @@ class StateStore:
 
         Ignored are damaged entries, values above the stored one, times in the future and times out of order.
         """
-        entries = self._load_raw().get("rate_history")
+        entries = self._known().get("rate_history")
         if not isinstance(entries, list) or not isinstance(previous_value, (int, float)):
             return []
         history: list[tuple[float, datetime]] = []
@@ -196,30 +202,28 @@ class StateStore:
             logger.warning(f"Ignored {ignored} stored rate history entries that do not fit the stored value")
         return history[::-1]
 
-    def _load_raw(self) -> dict:
-        """The stored keys, or an empty dict if there is no readable file."""
-        try:
-            return self._read()
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError) as e:
-            logger.error(f"Failed to read {self.file_path}: {e}")
-            return {}
+    def _known(self) -> dict:
+        """What belongs on the disk, or an empty dict if there is no readable file."""
+        if self._content is None:
+            try:
+                self._content = self._read()
+            except (FileNotFoundError, NotADirectoryError):
+                self._content = {}
+            except (OSError, ValueError) as e:
+                logger.error(f"Failed to read {self.file_path}: {e}")
+                self._content = {}
+        return self._content
 
     def clear(self) -> None:
         """Forget the accepted value and its history. What Home Assistant still has stays."""
         if self.value_lost:
             return  # nothing is stored; a declined first value must not end the loss
         published_value, last_reset = self.load_published_value(), self.load_last_reset()
+        self._content = {}
         if published_value is not None or last_reset:
             self.save(None, None, published_value=published_value, rate_history=[], last_reset=last_reset)
-            return
-        try:
-            if self.file_path.exists():
-                self.file_path.unlink()
-                logger.info(f"State cleared from {self.file_path}")
-        except Exception as e:
-            logger.error(f"Failed to clear state: {e}")
+        else:
+            self._change({})
 
 
 class FailureStore:
@@ -248,7 +252,6 @@ class FailureStore:
 
     def __init__(self, file_path):
         self.file_path = Path(file_path)
-        self.file_path.parent.mkdir(parents=True, exist_ok=True)
 
     def record_failure(
         self,
@@ -271,7 +274,7 @@ class FailureStore:
                 }
             )
             records = records[-self.MAX_RECORDS :]
-            self._save({"records": records})
+            json_files.write_json(self.file_path, {"records": records})
         except Exception as e:  # never let persistence failure break the pipeline
             logger.error(f"Failed to record failure: {e}")
 
@@ -292,31 +295,11 @@ class FailureStore:
         except Exception as e:
             logger.error(f"Failed to clear failure store: {e}")
 
-    def _load(self) -> dict:
-        if not self.file_path.exists():
-            return {"records": []}
-        try:
-            with open(self.file_path, "r") as f:
-                data = json.load(f)
-            if not isinstance(data, dict) or "records" not in data:
-                return {"records": []}
-            if not isinstance(data["records"], list):
-                return {"records": []}
-            return data
-        except (json.JSONDecodeError, OSError) as e:
-            logger.warning(f"FailureStore: failed to load {self.file_path}, resetting history: {e}")
-            return {"records": []}
+    @staticmethod
+    def _check(data: dict) -> None:
+        records = data.get("records")
+        if not isinstance(records, list) or not all(isinstance(record, dict) for record in records):
+            raise ValueError("records is no list of failures")
 
-    def _save(self, data: dict) -> None:
-        # Atomic write: tempfile in same directory + os.replace.
-        fd, tmp_path = tempfile.mkstemp(dir=self.file_path.parent, suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w") as f:
-                json.dump(data, f, indent=2)
-            os.replace(tmp_path, self.file_path)
-        except BaseException:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            raise
+    def _load(self) -> dict:
+        return json_files.load_statistics(self.file_path, self._check) or {"records": []}

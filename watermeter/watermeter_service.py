@@ -7,8 +7,6 @@ import asyncio
 import base64
 import json
 import logging
-import logging.handlers
-import os
 import shutil
 import threading
 import time
@@ -28,6 +26,7 @@ from .health import HealthResult, HealthSnapshot, evaluate, limits_from_config
 from .image_pipeline import AlignmentResult, BrokenImage, ImagePipeline
 from .inference import get_inference_service
 from .leak_detector import LeakDetector
+from .log_file import add_log_file
 from .low_confidence_capture import LowConfidenceCapture
 from .meter_state import MeterState
 from .metrics import PipelineMetrics
@@ -66,14 +65,7 @@ class WatermeterService:
         log_level = getattr(logging, self.config["logging"]["level"])
         logging.getLogger().setLevel(log_level)
 
-        # Configure file logging if specified in config
-        log_file = self.config["logging"].get("file")
-        if log_file:
-            log_format = self.config["logging"].get("format", "%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-            os.makedirs(os.path.dirname(log_file), exist_ok=True)
-            file_handler = logging.handlers.RotatingFileHandler(log_file, maxBytes=10 * 1024 * 1024, backupCount=5)
-            file_handler.setFormatter(logging.Formatter(log_format))
-            logging.getLogger().addHandler(file_handler)
+        add_log_file(self.config["logging"])
 
         # State management — grouped in MeterState data container
         ha_enabled: bool = self.config["homeassistant"]["enabled"]
@@ -288,6 +280,11 @@ class WatermeterService:
         self._state_store = value
         if hasattr(self, "_confirmation_manager"):
             self._confirmation_manager._state_store = value
+
+    @property
+    def storage_error(self) -> Optional[str]:
+        """Why the current value, or a reset, could not be stored; None if it is, or if nothing is to be stored."""
+        return self.state_store.error if self.state_store else None
 
     # ── MQTT delegation properties ──────────────────────────────────────────
 
@@ -675,6 +672,7 @@ class WatermeterService:
                 waiting_age_s=seconds_since(self._state.waiting_since),
                 image_unchanged_s=self._state.images.unchanged_s,
                 value_lost=bool(self.state_store and self.state_store.value_lost),
+                storage_error=self.storage_error,
             ),
             limits_from_config(self.config),
             datetime.now(),
@@ -1238,6 +1236,8 @@ class WatermeterService:
                 if self._recovery_due and self.current_state["pipeline_status"] == "OK":
                     self._recovery_due = False
                     self._notify_recovered()
+                if self.state_store:
+                    self.state_store.retry()  # also after a reading that was not accepted: there can be space again
                 self.update_health()
 
         return self.current_state

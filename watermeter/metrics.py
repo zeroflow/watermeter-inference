@@ -7,15 +7,14 @@ seconds. All writes are atomic (tmp + rename).
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 import statistics
-import tempfile
 from collections import deque
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Deque, Dict, List, Optional
+
+from . import json_files
 
 logger = logging.getLogger(__name__)
 
@@ -33,8 +32,7 @@ class PipelineMetrics:
 
     def __init__(self, file_path):
         self.file_path = Path(file_path)
-        self.file_path.parent.mkdir(parents=True, exist_ok=True)
-        data = self._load()
+        data = json_files.load_statistics(self.file_path, self._check)
         self._readings_total: Dict[str, int] = data.get(
             "readings_total", {"ok": 0, "alignment_failed": 0, "inference_failed": 0}
         )
@@ -52,7 +50,7 @@ class PipelineMetrics:
             "M2": deque(persisted_samples.get("M2", []), maxlen=self.ROLLING_CONFIDENCE_WINDOW),
         }
         # Events: list of {ts: iso, status: str}
-        self._events: List[dict] = data.get("events", []) or []
+        self._events: List[dict] = data.get("events", [])
         self._prune_old_events()
 
     # --- Recorders ---
@@ -133,18 +131,20 @@ class PipelineMetrics:
                 continue
         self._events = kept
 
-    def _load(self) -> dict:
-        if not self.file_path.exists():
-            return {}
-        try:
-            with open(self.file_path, "r") as f:
-                data = json.load(f)
-            if not isinstance(data, dict):
-                return {}
-            return data
-        except (json.JSONDecodeError, OSError) as e:
-            logger.warning(f"PipelineMetrics: failed to load {self.file_path}, resetting: {e}")
-            return {}
+    @staticmethod
+    def _check(data: dict) -> None:
+        for section in ("readings_total", "marker_detection_failures_total"):
+            counts = data.get(section, {})
+            if not isinstance(counts, dict) or not all(json_files.is_number(n, minimum=0) for n in counts.values()):
+                raise ValueError(f"{section} has no usable numbers")
+        samples = data.get("confidence_samples", {})
+        if not isinstance(samples, dict) or not all(
+            isinstance(values, list) and all(json_files.is_number(value) for value in values)
+            for values in samples.values()
+        ):
+            raise ValueError("confidence_samples has no usable numbers")
+        if not isinstance(data.get("events", []), list):  # a single unusable event is dropped
+            raise ValueError("events is no list")
 
     def _save(self) -> None:
         data = {
@@ -154,16 +154,6 @@ class PipelineMetrics:
             "events": self._events,
         }
         try:
-            fd, tmp_path = tempfile.mkstemp(dir=self.file_path.parent, suffix=".tmp")
-            try:
-                with os.fdopen(fd, "w") as f:
-                    json.dump(data, f, indent=2)
-                os.replace(tmp_path, self.file_path)
-            except BaseException:
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-                raise
+            json_files.write_json(self.file_path, data)
         except Exception as e:  # never let persistence failure break the pipeline
             logger.error(f"PipelineMetrics: failed to save {self.file_path}: {e}")

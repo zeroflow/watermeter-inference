@@ -124,6 +124,14 @@ def ago(**kwargs):
             "image_repeated",
             "",
         ),
+        ({"storage_error": "No space left on device"}, CYCLIC, "value_not_stored", "stored (No space left on device), so"),
+        ({"storage_error": "x", "uptime_s": 0, "reading_age_s": None}, CYCLIC, "value_not_stored", "restart"),
+        ({"storage_error": "x", "reading_age_s": ago(minutes=31)}, CYCLIC, "reading_too_old", ""),
+        ({"storage_error": "x", "consecutive_rejections": 99}, CYCLIC, "rejected_repeatedly", ""),
+        ({"storage_error": "x", "image_unchanged_s": 9999}, CYCLIC, "image_repeated", ""),
+        ({"storage_error": "x", "value_lost": True}, CYCLIC, "value_lost", ""),
+        ({"storage_error": "x", "pipeline_status": "FAILED"}, CYCLIC, "pipeline_failed", ""),
+        ({"storage_error": "x", "setup_missing": "x"}, CYCLIC, "setup_incomplete", ""),
     ],
 )
 def test_reason(changes, config, reason, text):

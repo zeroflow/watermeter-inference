@@ -120,16 +120,28 @@ async def trigger_reading():
     return HTMLResponse('<span class="success">Reading triggered</span>')
 
 
+def _not_stored(done: str, error: str, **details) -> JSONResponse:
+    """The change is used, but a restart undoes it. An error, because a script would not notice a warning."""
+    message = (
+        f"{done}, but this could not be stored: {error}. It applies now and is lost at a restart, "
+        "unless it can be stored after one of the next readings."
+    )
+    return JSONResponse({"success": False, "applied": True, "message": message, **details}, status_code=500)
+
+
 @router.post(
     "/api/reset",
     tags=["Status & Reading"],
     summary="Reset previous value",
-    description="Forget the stored meter value after the meter was replaced. Answers after a running reading",
+    description="Forget the stored meter value after the meter was replaced. Answers after a running reading. "
+    "500 with applied: true means that the reset is used but could not be stored",
 )
 async def reset_previous_value():
     """Reset the previous value."""
     service = watermeter_service.get_service()
     await service.reset_previous_value()
+    if service.storage_error:
+        return _not_stored("The value was reset", service.storage_error)
     return JSONResponse({"message": "Previous value reset successfully"})
 
 
@@ -138,7 +150,7 @@ async def reset_previous_value():
     tags=["Status & Reading"],
     summary="Set meter value manually",
     description="Manually set the meter value (e.g., after physical meter replacement or correction). "
-    "Answers after a running reading",
+    "Answers after a running reading. 500 with applied: true means that the value is used but could not be stored",
 )
 async def set_value(request: SetValueRequest):
     """Manually set the meter value (BL-15)."""
@@ -151,14 +163,11 @@ async def set_value(request: SetValueRequest):
 
     service = watermeter_service.get_service()
     mqtt_published = await service.set_manual_value(request.value)
-    return JSONResponse(
-        {
-            "success": True,
-            "message": f"Meter set to {request.value:.4f} m\u00b3",
-            "value": round(request.value, 4),
-            "mqtt_published": mqtt_published,
-        }
-    )
+    message = f"Meter set to {request.value:.4f} m\u00b3"
+    details = {"value": round(request.value, 4), "mqtt_published": mqtt_published}
+    if service.storage_error:
+        return _not_stored(message, service.storage_error, **details)
+    return JSONResponse({"success": True, "message": message, **details})
 
 
 @router.post(

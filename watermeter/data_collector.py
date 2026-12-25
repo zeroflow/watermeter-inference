@@ -6,13 +6,13 @@ persists counters to disk, and enforces configurable quotas.
 """
 
 import copy
-import json
 import logging
 import math
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
+from watermeter import json_files
 from watermeter.image_hash import HashCache, compute_dhash
 
 logger = logging.getLogger(__name__)
@@ -38,6 +38,17 @@ def _defaultdict_to_dict(dd) -> dict:
     if isinstance(dd, defaultdict):
         return {k: _defaultdict_to_dict(v) for k, v in dd.items()}
     return dd
+
+
+def _check_counters(data: dict) -> None:
+    """Raise ValueError unless it is model_type -> roi_id -> class_name -> count."""
+    counts: list = [data]
+    for _ in range(3):
+        if not all(isinstance(level, dict) for level in counts):
+            raise ValueError("another structure than expected")
+        counts = [value for level in counts for value in level.values()]
+    if not all(json_files.is_number(count, minimum=0) for count in counts):
+        raise ValueError("no usable numbers")
 
 
 def _training_label(model_type: str, predicted_class: str) -> str:
@@ -82,7 +93,6 @@ class DataCollector:
         self._save_path = Path(save_path)
         self._save_path.mkdir(parents=True, exist_ok=True)
         self._data_dir = Path(data_dir)
-        self._data_dir.mkdir(parents=True, exist_ok=True)
 
         self._counters = _nested_defaultdict()
         self._load_counters()
@@ -198,34 +208,11 @@ class DataCollector:
             logger.warning("Failed to delete counters file: %s", e)
 
     def _load_counters(self) -> None:
-        """Load counters from the persistence file.
-
-        Handles missing file (starts fresh) and corrupted JSON (logs warning,
-        starts fresh).
-        """
-        if not self._counters_path.exists():
-            logger.debug("No counters file at %s, starting fresh", self._counters_path)
-            return
-
-        try:
-            with open(self._counters_path, "r") as f:
-                data = json.load(f)
+        """Load counters from the persistence file; a missing or damaged one starts fresh."""
+        data = json_files.load_statistics(self._counters_path, _check_counters)
+        if data:
             self._counters = _defaultdict_from_dict(data)
             logger.info("Loaded collection counters from %s", self._counters_path)
-        except (json.JSONDecodeError, ValueError) as e:
-            logger.warning(
-                "Corrupted counters file %s: %s — starting fresh",
-                self._counters_path,
-                e,
-            )
-            self._counters = _nested_defaultdict()
-        except OSError as e:
-            logger.warning(
-                "Failed to read counters file %s: %s — starting fresh",
-                self._counters_path,
-                e,
-            )
-            self._counters = _nested_defaultdict()
 
     def _save_counters(self) -> None:
         """Persist counters to disk.
@@ -233,6 +220,5 @@ class DataCollector:
         Converts defaultdicts to regular dicts for clean JSON serialization.
         """
         data = _defaultdict_to_dict(self._counters)
-        with open(self._counters_path, "w") as f:
-            json.dump(data, f, indent=2)
+        json_files.write_json(self._counters_path, data)
         logger.debug("Collection counters saved to %s", self._counters_path)
