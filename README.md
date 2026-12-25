@@ -100,6 +100,18 @@ The full schema is available at `/api/config/schema.json`.
 - If the file already has an unusable value, the service starts with the default. The Config page and the log name the setting, never its value. An unusable region or alignment has no default: no reading starts and Home shows a problem until it is corrected.
 - If `config.yaml` is empty or not valid YAML, the container stops. See [Troubleshooting](DOCKER.md#troubleshooting).
 
+### Confidence of a dial
+
+Home marks a position as uncertain, and its image is saved for labeling, if its confidence is below `inference.confidence_threshold` (default 0.8). For a dial, the meaning depends on how it is read:
+
+- **Dial model trained as "A number (regression)".** The model reads the image and four copies that are moved a little to the left, right, up and down. The confidence is 1 minus the largest difference: if a copy gives a value 0.3 away from the reading, it is 70 %. It does not depend on where the needle points. A low value means that a small movement of the camera would change the reading. A high value means a stable reading, not proof that it is right: a dial that the model always reads wrong in the same way is not marked.
+- **Dial model with classes**, such as the start model: the probability of the class, as for digits.
+- **`opencv` and `calibrated`:** how clearly the needle was found in the image.
+
+The four extra runs per dial make a reading slower, by 0.1 to 0.8 seconds for four dials with the three models tested on 4 CPU cores. Larger models take longer. The benchmark on the Training page measures the error of a regression model and reports no confidence.
+
+**Upgrading.** Regression models need no new training. Earlier versions showed the position of the needle instead of a confidence: 0 % at 5.0 and 100 % at 0. Fewer dials are marked now, and fewer but more useful images are saved for labeling. If you lowered the threshold because of the old values, set it back.
+
 ## Reading Health and Home Assistant Alerts
 
 The app decides once a minute, and after every reading, whether the displayed value can be trusted. While it cannot, the status line on Home shows the reason, and Home Assistant gets the same result.
@@ -438,6 +450,7 @@ watermeter/
 ├── scheduling.py             # Cyclic trigger scheduling
 ├── position_utils.py         # ROI position geometry
 ├── low_confidence_capture.py # Auto-save uncertain readings
+├── dial_confidence.py        # Confidence of regression dial models
 ├── synthetic_generator.py    # Synthetic training data generation
 ├── oneshot.py                # One-shot CLI inference mode
 ├── photo_master.py           # Camera image acquisition
