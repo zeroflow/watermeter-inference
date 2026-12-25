@@ -30,6 +30,8 @@ The value change depends on this: crops from the wrong place can show clear but 
 - **Fresh install:** the shipped config says `features`, but without digit regions no reading starts, and Home leads to the setup, which stores the reference first.
 - **One marker** with `template`: no alignment, as today. The ROI page always saves two.
 - **One-shot mode:** same rule. It ends with exit code 1 and the message if its config says `features` and there is no reference. The shipped test config has no method.
+- **Error attribute in Home Assistant:** `last_error` of the pipeline status keeps the reason code; only the message and the hint are new texts.
+- **Recorded outputs:** the test that compares every output with an old recording runs without the new alignment texts, so it still shows that nothing else changed.
 - **Damaged reference:** `cv2.imread` accepts a JPEG that is cut off and fills the rest with grey; half of the test image still gave 414 of 611 keypoints. The reference is therefore read with `imdecode`, which refused all cut images in the test, as for camera images.
 - **Storing:** both routes store a new reference through one function: decode, write a temporary file, replace. This closes BL-106.
 
