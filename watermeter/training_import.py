@@ -1,7 +1,7 @@
 """Import of a ZIP file with labelled images into the ground truth folders.
 
-The file is not trusted: the limits count what is really unpacked, not the sizes that the ZIP names, and only files
-that decode as an image are stored. An import that fails leaves nothing behind.
+The file is not trusted: the limits count what is really unpacked, not the sizes that the ZIP names. An import that
+fails leaves nothing behind.
 """
 
 import logging
@@ -14,8 +14,6 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
-from PIL import Image
-
 from .body_limit import MAX_ZIP_BYTES
 
 logger = logging.getLogger(__name__)
@@ -23,14 +21,12 @@ logger = logging.getLogger(__name__)
 # Far above a real dataset: 6000 crops of a meter have about 20 MB
 MAX_UNPACKED_BYTES = 1024**3
 MAX_FILES = 100_000
-MAX_PIXELS = 50_000_000  # of one image; decoded it needs 3 bytes per pixel
 
 DIGIT_CLASSES = {str(i) for i in range(10)} | {"NAN", "NaN", "nan"}
 ARROW_CLASSES = {f"{i}.{j}" for i in range(10) for j in range(10)}
 DIGIT_PREFIX_RE = re.compile(r"^(NaN|[0-9])_")
 ARROW_PREFIX_RE = re.compile(r"^([0-9]\.[0-9])_")
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp"}
-IMAGE_FORMATS = ("JPEG", "PNG", "BMP")
 
 _CHUNK = 1024**2
 _ENTRY_SIGNATURE = b"PK\x01\x02"  # in front of every entry of the ZIP directory
@@ -49,17 +45,10 @@ class ImportResult:
     format: str  # "subdirectory" or "prefix"
     images: int
     classes: int
-    skipped: int  # files that are not images
 
     @property
     def message(self) -> str:
-        text = f"Imported {self.images} images into {self.classes} classes ({self.format} format)"
-        return f"{text}. {_skipped_text(self.skipped)}" if self.skipped else text
-
-
-def _skipped_text(count: int) -> str:
-    files = "1 file that is" if count == 1 else f"{count} files that are"
-    return f"Skipped {files} not a readable JPEG, PNG or BMP image"
+        return f"Imported {self.images} images into {self.classes} classes ({self.format} format)"
 
 
 def import_zip(source: BinaryIO, data_type: str, ground_truth_dir: Path) -> ImportResult:
@@ -76,19 +65,18 @@ def import_zip(source: BinaryIO, data_type: str, ground_truth_dir: Path) -> Impo
     _check_file(source)
     with tempfile.TemporaryDirectory() as tmp_dir:
         try:
-            images, skipped = _unpack(source, Path(tmp_dir))
+            images = _unpack(source, Path(tmp_dir))
         except OSError as e:
             logger.error(f"ZIP import failed while unpacking: {e}")
             raise ImportRefused(f"The ZIP file could not be unpacked ({e.strerror}). Nothing was imported", 500) from None
         except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, ValueError):
             raise ImportRefused("Corrupt ZIP file") from None
         if not images:
-            hint = f" ({_skipped_text(skipped)})" if skipped else ""
-            raise ImportRefused(f"No image files found in ZIP{hint}")
+            raise ImportRefused("No image files found in ZIP")
         format_type, by_class = detect_classes(list(images), data_type)
         _store({name: [(path, images[path]) for path in paths] for name, paths in by_class.items()}, ground_truth_dir)
     count = sum(len(paths) for paths in by_class.values())
-    return ImportResult(format_type, count, len(by_class), skipped)
+    return ImportResult(format_type, count, len(by_class))
 
 
 def _check_file(source: BinaryIO) -> None:
@@ -110,21 +98,14 @@ def _check_file(source: BinaryIO) -> None:
         raise ImportRefused("Invalid ZIP file")
 
 
-def _unpack(source: BinaryIO, folder: Path) -> tuple[dict[PurePosixPath, Path], int]:
-    """Unpack the images into ``folder`` under neutral names.
-
-    Returns:
-        The unpacked file for each path in the ZIP, and the number of files that are not images.
-    """
+def _unpack(source: BinaryIO, folder: Path) -> dict[PurePosixPath, Path]:
+    """Unpack the files with an image extension into ``folder`` under neutral names. Returns them by path in the ZIP."""
     images: dict[PurePosixPath, Path] = {}
-    skipped = unpacked = 0
+    unpacked = 0
     with zipfile.ZipFile(source) as archive:
         for number, entry in enumerate(archive.infolist()):
-            if entry.is_dir():
-                continue
             path = PurePosixPath(entry.filename)
-            if path.suffix.lower() not in IMAGE_EXTENSIONS:
-                skipped += 1
+            if entry.is_dir() or path.suffix.lower() not in IMAGE_EXTENSIONS:
                 continue
             if entry.flag_bits & 0x1:
                 raise ImportRefused("The ZIP file is protected with a password. Create it without one")
@@ -143,24 +124,8 @@ def _unpack(source: BinaryIO, folder: Path) -> tuple[dict[PurePosixPath, Path], 
                             413,
                         )
                     file.write(chunk)
-            if _is_image(target):
-                images[path] = target
-            else:
-                skipped += 1
-                target.unlink()
-    return images, skipped
-
-
-def _is_image(path: Path) -> bool:
-    """Whether the file decodes completely. A training would stop at one that does not."""
-    try:
-        with Image.open(path, formats=IMAGE_FORMATS) as image:
-            if image.width * image.height > MAX_PIXELS:
-                return False
-            image.load()
-    except Exception:  # the decoders raise many types for damaged data
-        return False
-    return True
+            images[path] = target
+    return images
 
 
 def detect_classes(images: list[PurePosixPath], data_type: str) -> tuple[str, dict[str, list[PurePosixPath]]]:

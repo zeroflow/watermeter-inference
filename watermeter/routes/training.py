@@ -250,8 +250,8 @@ async def get_training_progress(job_id: str):
         "Upload a ZIP file containing training images. Supports two formats: "
         "subdirectory-based (class dirs with images inside) and prefix-based "
         "(flat files with class prefix in filename, e.g. 3_img.jpg). "
-        "Images are sorted into ground_truth/{class}/ directories. Files that are not JPEG, PNG or BMP images are "
-        "skipped. Limits: 200 MB packed, 1024 MB unpacked, 100000 files."
+        "Images are sorted into ground_truth/{class}/ directories. "
+        "Limits: 200 MB packed, 1024 MB unpacked, 100000 files."
     ),
 )
 async def upload_training_data(
@@ -281,5 +281,4 @@ async def upload_training_data(
         "format": result.format,
         "images": result.images,
         "classes": result.classes,
-        "skipped": result.skipped,
     }

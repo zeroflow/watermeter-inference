@@ -7,7 +7,6 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from PIL import Image
 
 import watermeter.app as app_module
 from watermeter import auth
@@ -225,13 +224,10 @@ def test_upload_above_the_json_limit_reaches_the_route(test_client, monkeypatch,
         return Path(str(path).replace("/training", str(tmp_path / "training"), 1))
 
     monkeypatch.setattr(training, "Path", redirect)
-    picture = io.BytesIO()
-    Image.new("RGB", (8, 8)).save(picture, "JPEG")
-    image = picture.getvalue() + bytes(11 * MB)
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w", zipfile.ZIP_STORED) as zf:
-        zf.writestr("3_a.jpg", image)
+        zf.writestr("3_a.jpg", b"\0" * (11 * MB))
     resp = test_client.post(UPLOAD_PATH, data={"type": "digits"}, files={"file": ("t.zip", data.getvalue())})
     assert resp.status_code == 200, resp.text
     assert resp.json()["images"] == 1
-    assert (tmp_path / "training/digits/ground_truth/3/3_a.jpg").stat().st_size == len(image)
+    assert (tmp_path / "training/digits/ground_truth/3/3_a.jpg").stat().st_size == 11 * MB

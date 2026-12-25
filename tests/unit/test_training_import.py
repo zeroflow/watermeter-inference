@@ -68,9 +68,9 @@ def assert_nothing_left(root):
 
 
 def test_folder_per_class(upload, root):
-    entries = {"set/0/a.jpg": JPEG, "set/1/a.png": picture("PNG"), "set/NaN/b.bmp": picture("BMP"), "set/x/c.jpg": JPEG}
+    entries = {"set/0/a.jpg": JPEG, "set/1/a.png": picture("PNG"), "set/NaN/b.bmp": picture("BMP"), "set/x/c.jpg": JPEG, "README.md": "text"}
     answer = upload(packed(entries)).json()
-    assert (answer["format"], answer["images"], answer["classes"], answer["skipped"]) == ("subdirectory", 3, 3, 0)
+    assert (answer["format"], answer["images"], answer["classes"]) == ("subdirectory", 3, 3)
     assert stored(root) == [f"digits/ground_truth/{name}" for name in ("0/a.jpg", "1/a.png", "NAN/b.bmp")]
     assert (root / "digits/ground_truth/0/a.jpg").read_bytes() == JPEG
     assert list((root.parent / "unpack").iterdir()) == []
@@ -93,31 +93,6 @@ def test_large_dataset_fits(upload, root):
     """Three times the size of a large real one."""
     answer = upload(packed({f"{i % 10}/{i}.jpg": JPEG for i in range(18_000)}, zipfile.ZIP_STORED)).json()
     assert answer["images"] == 18_000
-
-
-@pytest.mark.parametrize(
-    "content",
-    [
-        b"no image",
-        b"",
-        JPEG[: len(JPEG) // 2],
-        picture("GIF"),
-        picture("TIFF"),
-        b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X",  # what macOS adds as ._3_a.jpg
-    ],
-    ids=["text", "empty", "incomplete", "gif", "tiff", "mac metadata"],
-)
-def test_other_files_are_skipped_and_counted(upload, root, content):
-    answer = upload(packed({"3_a.jpg": JPEG, "3_b.jpg": content, "README.md": "text", "folder/": ""})).json()
-    assert (answer["images"], answer["skipped"]) == (1, 2)
-    assert "Skipped 2 files that are not a readable JPEG, PNG or BMP image" in answer["message"]
-    assert stored(root) == ["digits/ground_truth/3/3_a.jpg"]
-
-
-def test_picture_with_very_many_pixels_is_skipped(upload, root, monkeypatch):
-    monkeypatch.setattr(training_import, "MAX_PIXELS", 100 * 100)
-    answer = upload(packed({"3_a.png": picture("PNG", (100, 100)), "3_b.png": picture("PNG", (101, 100))})).json()
-    assert (answer["images"], answer["skipped"]) == (1, 1)
 
 
 def test_names_cannot_leave_the_folder(upload, root):
@@ -177,7 +152,7 @@ def test_files_are_counted_across_read_steps(monkeypatch):
     [
         (b"", "empty"),
         (b"no zip", "Invalid ZIP file"),
-        (packed({"a.txt": "text"}), "No image files found in ZIP (Skipped 1 file that is"),
+        (packed({"a.txt": "text"}), "No image files found in ZIP"),
         (packed({}), "No image files found in ZIP"),
         (packed({"a.jpg": JPEG}), "Could not detect data format"),
         (packed({"3_a.jpg": JPEG}, zipfile.ZIP_BZIP2), "Deflate"),
@@ -223,8 +198,8 @@ def test_full_disk_undoes_the_import(upload, root, monkeypatch):
 def test_other_requests_are_answered_during_an_import(root, monkeypatch):
     from starlette.datastructures import UploadFile
 
-    real = training_import._is_image
-    monkeypatch.setattr(training_import, "_is_image", lambda path: (time.sleep(0.6), real(path))[1])
+    real = training_import._unpack
+    monkeypatch.setattr(training_import, "_unpack", lambda *args: (time.sleep(0.6), real(*args))[1])
 
     async def run():
         file = UploadFile(io.BytesIO(packed({"3_a.jpg": JPEG})), filename="t.zip")
