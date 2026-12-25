@@ -1,436 +1,294 @@
 {% import '_icons.html' as icons %}
+{#- One region coordinate: a share of the image width or height, typed with point or comma -#}
+{% macro coordinate(id, name, label) -%}
+<div class="wm-field">
+    <label for="{{ id }}"><span class="visually-hidden">{{ name }}, </span>{{ label }}</label>
+    <input type="text" inputmode="decimal" autocomplete="off" id="{{ id }}" class="wm-input">
+</div>
+{%- endmacro %}
+{#- Heading of a step. roi-config.js fills in the state and shows the button -#}
+{% macro step_head(key, title) -%}
+<div class="step-head">
+    <h2 id="{{ key }}-title" tabindex="-1">{{ title }}</h2>
+    {{ icons.icon('check') }}
+    <button type="button" class="wm-btn small" id="{{ key }}-change" data-change="{{ key }}" aria-labelledby="{{ key }}-change {{ key }}-title" hidden>Change</button>
+</div>
+<p id="{{ key }}-note" class="step-note" hidden></p>
+{%- endmacro %}
 <!DOCTYPE html>
 <html lang="en" data-theme="auto">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ROI Configuration</title>
+    <title>{{ 'Set up the water meter' if setup_mode else 'ROI setup' }}</title>
     {% include '_theme.html' %}
 </head>
-<body>
+<body class="wm">
     {% include '_nav.html' %}
-    <div class="container">
-        <header>
-            <h1>ROI Configuration</h1>
-            <div class="header-actions">
-                <button id="reload-btn" class="wm-btn" onclick="fetchAndReload()">
-                    Reload Image
-                </button>
+    <div id="roi-page" class="wm-main roi" data-setup="{{ 'true' if setup_mode else 'false' }}">
+        <header class="wm-head">
+            <div>
+                <h1>{{ 'Set up the water meter' if setup_mode else 'ROI setup' }}</h1>
+                <p class="wm-muted">
+                    {%- if setup_mode %}Connect the camera, then show the app where the digits and dials are. Every step is saved on its own.
+                    {%- else %}The camera, and the regions of its image that are read.{% endif -%}
+                </p>
             </div>
+            <button type="button" id="reload-btn" class="wm-btn">{{ icons.icon('refresh-cw') }} <span>Reload image</span></button>
         </header>
 
-        <main class="roi-config-main">
-            {% if setup_mode %}
-            <div class="setup-wizard-banner">
-                <h2>Welcome to Watermeter Setup</h2>
-                <p>Let's configure your water meter reading. This wizard will guide you through connecting your camera and defining the regions of interest.</p>
-            </div>
-            {% endif %}
-
-            <section id="step-image-source" class="roi-step" {% if not setup_mode %}style="display:none"{% endif %}>
-                <h2>Step 0: Camera Image Source</h2>
-                <p class="step-description">Enter the URL of your AI-on-the-edge device's camera image.</p>
-                <div class="image-source-controls">
-                    <input type="url" id="image-source-url" value="{{ image_src }}"
-                           placeholder="http://192.168.1.x/img_tmp/alg.jpg" class="wm-input image-source-input"
-                           aria-label="Camera image URL">
-                    <button id="test-image-btn" class="wm-btn primary" onclick="testImageSource()">Test &amp; Save</button>
-                </div>
-                <p id="image-source-secret-hint" class="optional-hint"{% if not camera_secret_stored %} hidden{% endif %}>
-                    Credentials are set and shown as <code>__stored_secret__</code>. Leave that text to keep them,
-                    overwrite it to replace them, or delete it to remove them.
-                </p>
-                <div id="image-source-status" role="status"></div>
-            </section>
-
-            <!-- Completed Steps Container -->
-            <div id="completed-steps" class="completed-steps-container">
-                <!-- Dynamically populated with completed steps -->
-            </div>
-            {% set amode = arrows_mode() if arrows_mode is defined else 'model' %}
-            <div class="arrows-mode-row">
-                <label for="arrows-mode-select">Arrow reading</label>
-                <select id="arrows-mode-select" onchange="setArrowsMode(this.value)" class="wm-input">
-                    <option value="model"{{ ' selected' if amode == 'model' }}>ML model</option>
-                    <option value="opencv"{{ ' selected' if amode == 'opencv' }}>OpenCV (colour threshold)</option>
-                    <option value="calibrated"{{ ' selected' if amode == 'calibrated' }}>Calibrated (most precise)</option>
-                </select>
-                <span id="arrows-mode-hint" class="arrows-mode-hint">
-                    {%- if amode == 'calibrated' %}Calibrate in the <a href="/calibration">Calibration tab</a>.{% endif -%}
-                </span>
-            </div>
-
-            <!-- Image Preview -->
-            <div class="canvas-container">
-                <canvas id="roi-canvas"></canvas>
-                <div id="loading-indicator" class="loading">Loading image...</div>
-            </div>
-
-            <!-- Step 1: Rotation -->
-            <section id="step-rotation" class="roi-step">
-                <div id="rotation-edit" class="step-content">
-                    <h2>Step 1: Image Correction</h2>
-                    <div class="rotation-controls" style="margin-bottom: 1rem;">
-                        <label>Rotation</label>
-                        <div style="margin-bottom: 0.5rem;">
-                            <label for="rotation-coarse" style="font-size: 0.85rem;">Coarse</label>
-                            <div style="display: flex; align-items: center; gap: 0.5rem;">
-                                <span class="unit" style="font-size: 0.8rem;">-180&deg;</span>
-                                <input type="range" id="rotation-coarse" min="-180" max="180" step="1" value="0" style="flex: 1;">
-                                <span class="unit" style="font-size: 0.8rem;">+180&deg;</span>
-                            </div>
-                        </div>
-                        <div style="margin-bottom: 0.5rem;">
-                            <label for="rotation-fine" style="font-size: 0.85rem;">Fine</label>
-                            <div style="display: flex; align-items: center; gap: 0.5rem;">
-                                <span class="unit" style="font-size: 0.8rem;">-5&deg;</span>
-                                <input type="range" id="rotation-fine" min="-5" max="5" step="0.1" value="0" style="flex: 1;">
-                                <span class="unit" style="font-size: 0.8rem;">+5&deg;</span>
-                            </div>
-                        </div>
-                        <div style="text-align: center; margin-top: 0.25rem;">
-                            Total: <span id="total-rotation">0.0</span>&deg;
-                        </div>
-                    </div>
-                    <div class="fisheye-controls" style="margin-top: 1.25rem; margin-bottom: 1rem;">
-                        <label for="fisheye-slider">Lens Correction</label>
-                        <div style="display: flex; align-items: center; gap: 0.5rem;">
-                            <span class="unit" style="font-size: 0.8rem;">Barrel</span>
-                            <input type="range" id="fisheye-slider" min="-1" max="1" step="0.01" value="0"
-                                   style="flex: 1;">
-                            <span class="unit" style="font-size: 0.8rem;">Pincushion</span>
-                        </div>
-                        <div style="text-align: center; margin-top: 0.25rem;">
-                            Value: <span id="fisheye-value">0.00</span>
-                        </div>
-                    </div>
-                    <div class="step-actions" style="margin-top: 1rem;">
-                        <button class="wm-btn" onclick="resetStep1()">Reset</button>
-                        <button id="save-rotation-btn" class="wm-btn primary" onclick="saveRotation()">Save</button>
-                    </div>
-                </div>
-                <div id="rotation-saved" class="step-content step-saved" style="display: none;">
-                    <div class="step-header-saved">
-                        <h2>Step 1: Image Correction</h2>
-                        <div class="saved-value">
-                            Lens: <span id="saved-fisheye-value">0.00</span>,
-                            Rotation: <span id="saved-rotation-value">0.0</span>&deg;
-                        </div>
-                        <button class="wm-btn" onclick="restartRotation()">Restart</button>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Step 2: Markers -->
-            <section id="step-markers" class="roi-step roi-step-disabled">
-                <div id="markers-edit" class="step-content">
-                    <h2>Step 2: Alignment Markers</h2>
-                    <p class="step-description">Draw 2 marker boxes on the image to enable automatic alignment correction.</p>
-
-                    <div class="markers-container">
-                        <!-- Marker 1 -->
-                        <div class="marker-box" id="marker-1-box">
-                            <div class="marker-header">
-                                <span class="marker-label">Marker 1</span>
-                                <button class="wm-btn small" onclick="selectMarkerInPicture(0)">Select in Picture</button>
-                            </div>
-                            <div class="marker-inputs">
-                                <div class="input-row">
-                                    <label>X:</label>
-                                    <input type="number" id="marker-1-x" aria-label="Marker 1, X" min="0" max="1" step="0.001" value="0" onchange="updateMarkerFromInput(0)" class="wm-input">
-                                    <label>Y:</label>
-                                    <input type="number" id="marker-1-y" aria-label="Marker 1, Y" min="0" max="1" step="0.001" value="0" onchange="updateMarkerFromInput(0)" class="wm-input">
-                                </div>
-                                <div class="input-row">
-                                    <label>W:</label>
-                                    <input type="number" id="marker-1-w" aria-label="Marker 1, Width" min="0" max="1" step="0.001" value="0.1" onchange="updateMarkerFromInput(0)" class="wm-input">
-                                    <label>H:</label>
-                                    <input type="number" id="marker-1-h" aria-label="Marker 1, Height" min="0" max="1" step="0.001" value="0.1" onchange="updateMarkerFromInput(0)" class="wm-input">
-                                </div>
-                            </div>
-                            <div class="marker-preview" id="marker-1-preview">
-                                <span class="no-selection">No selection</span>
-                            </div>
-                        </div>
-
-                        <!-- Marker 2 -->
-                        <div class="marker-box" id="marker-2-box">
-                            <div class="marker-header">
-                                <span class="marker-label">Marker 2</span>
-                                <button class="wm-btn small" onclick="selectMarkerInPicture(1)">Select in Picture</button>
-                            </div>
-                            <div class="marker-inputs">
-                                <div class="input-row">
-                                    <label>X:</label>
-                                    <input type="number" id="marker-2-x" aria-label="Marker 2, X" min="0" max="1" step="0.001" value="0" onchange="updateMarkerFromInput(1)" class="wm-input">
-                                    <label>Y:</label>
-                                    <input type="number" id="marker-2-y" aria-label="Marker 2, Y" min="0" max="1" step="0.001" value="0" onchange="updateMarkerFromInput(1)" class="wm-input">
-                                </div>
-                                <div class="input-row">
-                                    <label>W:</label>
-                                    <input type="number" id="marker-2-w" aria-label="Marker 2, Width" min="0" max="1" step="0.001" value="0.1" onchange="updateMarkerFromInput(1)" class="wm-input">
-                                    <label>H:</label>
-                                    <input type="number" id="marker-2-h" aria-label="Marker 2, Height" min="0" max="1" step="0.001" value="0.1" onchange="updateMarkerFromInput(1)" class="wm-input">
-                                </div>
-                            </div>
-                            <div class="marker-preview" id="marker-2-preview">
-                                <span class="no-selection">No selection</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="step-actions">
-                        <button id="save-markers-btn" class="wm-btn primary" onclick="saveMarkers()">Save Markers</button>
-                    </div>
-                </div>
-
-                <div id="markers-saved" class="step-content step-saved" style="display: none;">
-                    <div class="step-header-saved">
-                        <h2>Step 2: Alignment Markers</h2>
-                        <div class="saved-value">2 Markers</div>
-                        <button class="wm-btn" onclick="restartMarkers()">Restart</button>
-                    </div>
-                    <div class="markers-preview-saved">
-                        <img id="saved-marker-1" src="" alt="Marker 1" onerror="this.style.display='none'">
-                        <img id="saved-marker-2" src="" alt="Marker 2" onerror="this.style.display='none'">
-                    </div>
-                </div>
-
-                <div id="markers-disabled" class="step-content">
-                    <h2>Step 2: Alignment Markers</h2>
-                    <p class="step-disabled-message">Complete Step 1 first</p>
-                </div>
-            </section>
-
-            <!-- Step 3: Digit ROIs -->
-            <section id="step-digits" class="roi-step roi-step-disabled">
-                <div id="digits-edit" class="step-content">
-                    <h2>Step 3: Digit ROIs</h2>
-                    <p class="step-description">Define the regions for each digit. Digits are ordered from highest place value (left) to lowest (right).</p>
-
-                    <div class="digits-count-selector">
-                        <label for="digits-count">Number of Digits:</label>
-                        <select id="digits-count" onchange="updateDigitBoxes()" class="wm-input">
-                            <option value="1">1</option>
-                            <option value="2">2</option>
-                            <option value="3" selected>3</option>
-                            <option value="4">4</option>
-                            <option value="5">5</option>
-                            <option value="6">6</option>
-                        </select>
-                    </div>
-
-                    <div id="digits-container" class="digits-container">
-                        <!-- Dynamically generated digit boxes -->
-                    </div>
-
-                    <div class="step-actions">
-                        <button id="save-digits-btn" class="wm-btn primary" onclick="saveDigits()">Save Digits</button>
-                    </div>
-                </div>
-
-                <div id="digits-saved" class="step-content step-saved" style="display: none;">
-                    <div class="step-header-saved">
-                        <h2>Step 3: Digit ROIs</h2>
-                        <div class="saved-value"><span id="saved-digits-count">3</span> Digits</div>
-                        <button class="wm-btn" onclick="restartDigits()">Restart</button>
-                    </div>
-                    <div id="digits-preview-saved" class="digits-preview-saved">
-                        <!-- Dynamically generated saved previews -->
-                    </div>
-                </div>
-
-                <div id="digits-disabled" class="step-content">
-                    <h2>Step 3: Digit ROIs</h2>
-                    <p class="step-disabled-message">Complete Step 2 first</p>
-                </div>
-            </section>
-
-            <!-- Step 4: Analog ROIs -->
-            <section id="step-analogs" class="roi-step roi-step-disabled">
-                <div id="analogs-edit" class="step-content">
-                    <h2>Step 4: Analog ROIs</h2>
-                    <p class="step-description">Define the regions for each analog dial. Analogs are ordered from highest place value (×0.1) to lowest.</p>
-
-                    <div class="analogs-count-selector">
-                        <label for="analogs-count">Number of Analogs:</label>
-                        <select id="analogs-count" onchange="updateAnalogBoxes()" class="wm-input">
-                            <option value="1">1</option>
-                            <option value="2">2</option>
-                            <option value="3">3</option>
-                            <option value="4" selected>4</option>
-                            <option value="5">5</option>
-                            <option value="6">6</option>
-                        </select>
-                    </div>
-
-                    <div id="analogs-container" class="analogs-container">
-                        <!-- Dynamically generated analog boxes -->
-                    </div>
-
-                    <div class="step-actions">
-                        <button id="save-analogs-btn" class="wm-btn primary" onclick="saveAnalogs()">Save Analogs</button>
-                    </div>
-                </div>
-
-                <div id="analogs-saved" class="step-content step-saved" style="display: none;">
-                    <div class="step-header-saved">
-                        <h2>Step 4: Analog ROIs</h2>
-                        <div class="saved-value"><span id="saved-analogs-count">4</span> Analogs</div>
-                        <button class="wm-btn" onclick="restartAnalogs()">Restart</button>
-                    </div>
-                    <div id="analogs-preview-saved" class="analogs-preview-saved">
-                        <!-- Dynamically generated saved previews -->
-                    </div>
-                </div>
-
-                <div id="analogs-disabled" class="step-content">
-                    <h2>Step 4: Analog ROIs</h2>
-                    <p class="step-disabled-message">Complete Step 3 first</p>
-                </div>
-            </section>
-
-    <!-- Step 5: MQTT & Home Assistant -->
-    <section id="step-mqtt" class="roi-step">
-        <h3>Step 5: MQTT & Home Assistant</h3>
-
-        <div id="mqtt-edit">
-            <!-- 5a: MQTT Broker -->
-            <div class="mqtt-section">
-                <h4 class="mqtt-section-title">MQTT Broker</h4>
-                <div class="mqtt-form-grid">
-                    <label for="mqtt-broker">Broker</label>
-                    <input type="text" id="mqtt-broker" placeholder="192.168.x.x" class="wm-input" />
-
-                    <label for="mqtt-port">Port</label>
-                    <input type="number" id="mqtt-port" value="1883" min="1" max="65535" class="wm-input" />
-                    <p id="mqtt-broker-lock" class="mqtt-lock-reason" hidden></p>
-
-                    <label for="mqtt-username">Username <span class="optional-hint">(optional)</span></label>
-                    <input type="text" id="mqtt-username" placeholder="${MQTT_USERNAME} or plain text" class="wm-input" />
-
-                    <label for="mqtt-password">Password <span class="optional-hint">(optional)</span></label>
-                    <div class="password-wrapper">
-                        <input type="password" id="mqtt-password" placeholder="${MQTT_PASSWORD} or plain text" class="wm-input" />
-                        <button type="button" class="wm-btn small" id="mqtt-password-toggle" title="Show/hide password">Show</button>
-                        <button type="button" class="wm-btn small" id="mqtt-password-clear" title="Remove the stored password" hidden>Clear</button>
-                    </div>
-                    <p id="mqtt-login-notes" class="mqtt-login-notes" role="status" hidden></p>
-
-                    <label for="mqtt-client-id">Client ID</label>
-                    <input type="text" id="mqtt-client-id" placeholder="watermeter-ai-service" class="wm-input" />
-                </div>
-
-                <div class="mqtt-test-row">
-                    <button class="wm-btn" id="mqtt-test-btn" onclick="MqttConfig.testConnection()">
-                        Test Connection
-                    </button>
-                    <span id="mqtt-test-result" role="status"></span>
-                </div>
-            </div>
-
-            <!-- 5b: Trigger Mode -->
-            <div class="mqtt-section">
-                <h4 class="mqtt-section-title">Trigger Mode</h4>
-                <div class="mqtt-radio-group">
-                    <label class="wm-check">
-                        <input type="radio" name="trigger-mode" value="mqtt" checked /> MQTT
-                    </label>
-                    <label class="wm-check">
-                        <input type="radio" name="trigger-mode" value="cyclic" /> Cyclic
-                    </label>
-                    <label class="wm-check">
-                        <input type="radio" name="trigger-mode" value="both" /> Both
-                    </label>
-                </div>
-
-                <div id="trigger-mqtt-fields" class="mqtt-conditional-fields">
-                    <div class="mqtt-form-grid">
-                        <label for="trigger-topic">Trigger Topic</label>
-                        <input type="text" id="trigger-topic" placeholder="watermeter/status" class="wm-input" />
-
-                        <label for="trigger-payload">Trigger Payload</label>
-                        <input type="text" id="trigger-payload" placeholder="Flow finished" class="wm-input" />
-                    </div>
-                </div>
-
-                <div id="trigger-cyclic-fields" class="mqtt-conditional-fields" style="display: none;">
-                    <div class="mqtt-form-grid">
-                        <label for="cyclic-interval">Interval (seconds)</label>
-                        <input type="number" id="cyclic-interval" value="300" min="10" class="wm-input" />
-                    </div>
-                </div>
-            </div>
-
-            <!-- 5c: Home Assistant -->
-            <div class="mqtt-section">
-                <h4 class="mqtt-section-title">Home Assistant</h4>
-                <div class="toggle-row">
-                    <label class="wm-check">
-                        <input type="checkbox" role="switch" class="wm-switch" id="ha-enabled" />
-                        Enable HA Discovery
-                    </label>
-                </div>
-
-                <div id="ha-fields" class="mqtt-conditional-fields" style="display: none;">
-                    <div class="mqtt-form-grid">
-                        <label for="ha-publish-topic">Publish Topic</label>
-                        <input type="text" id="ha-publish-topic" placeholder="watermeter/reading" class="wm-input" />
-
-                        <label for="ha-discovery-prefix">Discovery Prefix</label>
-                        <input type="text" id="ha-discovery-prefix" placeholder="homeassistant" class="wm-input" />
-
-                        <label for="ha-device-name">Device Name</label>
-                        <input type="text" id="ha-device-name" placeholder="Water meter" class="wm-input" />
-
-                        <label for="ha-sensor-type">Sensor Type</label>
-                        <select id="ha-sensor-type" class="wm-input">
-                            <option value="total_increasing">Total Increasing (meter reading)</option>
-                            <option value="measurement">Measurement (current flow)</option>
-                        </select>
-
-                        <label for="ha-unit">Unit</label>
-                        <select id="ha-unit" class="wm-input">
-                            <option value="m³">m³</option>
-                            <option value="L">L</option>
-                            <option value="gal">gal</option>
-                        </select>
-
-                        <label for="ha-update-interval">Update Interval (sec)</label>
-                        <input type="number" id="ha-update-interval" value="300" min="10" class="wm-input" />
-                    </div>
-                </div>
-            </div>
-
-            <div class="mqtt-actions">
-                <button class="wm-btn primary" id="mqtt-save-btn" onclick="MqttConfig.save()">
-                    Save & Continue
-                </button>
-                <span id="mqtt-save-result" role="status"></span>
-            </div>
-        </div>
-
-        <div id="mqtt-saved" style="display: none;">
-            <div class="saved-indicator">
-                {{ icons.icon('check') }} MQTT & Home Assistant configured
-            </div>
-            <button class="wm-btn" onclick="MqttConfig.edit()">Change Settings</button>
-        </div>
-    </section>
-        </main>
-
         {% if setup_mode %}
-        <div id="setup-complete" style="display:none" class="setup-complete-section">
-            <h2>Setup Complete!</h2>
-            <p>Your water meter is configured. You can now start reading values.</p>
-            <a href="/" class="wm-btn primary">Go to Dashboard</a>
-        </div>
+        <section id="setup-complete" class="wm-status" aria-labelledby="setup-complete-title" hidden>
+            <div>
+                <b id="setup-complete-title" tabindex="-1">Setup is complete</b>
+                <p>Open Home and press Read now for the first reading.</p>
+                <p class="roi-finish"><a href="/" class="wm-btn primary">Go to Home</a></p>
+            </div>
+        </section>
         {% endif %}
+
+        <main class="roi-layout">
+            <section class="roi-image" aria-label="Camera image">
+                <div class="canvas-container">
+                    <canvas id="roi-canvas" role="img" aria-label="Reference image with the regions" hidden></canvas>
+                    <p id="loading-indicator" class="roi-loading" role="status">Loading the image</p>
+                </div>
+                <p id="roi-hint" role="status"></p>
+                <p id="roi-error" role="status"></p>
+                <p id="reference-age" class="wm-muted" hidden>
+                    Reference image from <time id="reference-time"></time>, <span id="reference-age-text"></span> old.
+                    The values on this page are read from it, so they can differ from Home.
+                </p>
+            </section>
+
+            <ol id="roi-steps" class="roi-steps">
+                <li id="step-image-source" class="roi-step">
+                    {{ step_head('camera', 'Camera') }}
+                    <p id="camera-result" class="step-result" hidden></p>
+                    <div id="camera-edit" class="step-edit" hidden>
+                        <div class="wm-field">
+                            <label for="image-source-url">Address of the camera image</label>
+                            <input type="url" id="image-source-url" value="{{ image_src }}" class="wm-input" autocomplete="off" aria-describedby="image-source-hint">
+                            <p id="image-source-hint" class="wm-muted">For AI-on-the-edge devices: http://192.168.x.x/img_tmp/alg.jpg with the address of your device.</p>
+                        </div>
+                        <p id="image-source-secret-hint" class="wm-muted"{% if not camera_secret_stored %} hidden{% endif %}>
+                            Credentials are set and shown as <code>__stored_secret__</code>. Leave that text to keep them,
+                            overwrite it to replace them, or delete it to remove them.
+                        </p>
+                        <p id="image-source-status" role="status"></p>
+                        <div class="step-actions">
+                            <button type="button" id="test-image-btn" class="wm-btn primary">Test and save</button>
+                            <button type="button" class="wm-btn" data-cancel="camera">Cancel</button>
+                        </div>
+                    </div>
+                </li>
+
+                <li id="step-rotation" class="roi-step">
+                    {{ step_head('rotation', 'Lens and rotation') }}
+                    <p id="rotation-result" class="step-result wm-num" hidden></p>
+                    <div id="rotation-edit" class="step-edit" hidden>
+                        <p class="wm-muted">Turn the image until the digits are level. Click or tap the image to set a guide line.</p>
+                        <p id="rotation-warning" class="wm-muted" hidden>A new correction moves the image under the saved regions. Markers, digits and dials are checked again afterwards.</p>
+                        <div class="wm-field">
+                            <label for="rotation-coarse">Rotation, coarse</label>
+                            <input type="range" id="rotation-coarse" min="-180" max="180" step="1" value="0">
+                        </div>
+                        <div class="wm-field">
+                            <label for="rotation-fine">Rotation, fine</label>
+                            <input type="range" id="rotation-fine" min="-5" max="5" step="0.1" value="0">
+                        </div>
+                        <p>Total: <span class="wm-num"><span id="total-rotation">0.0</span>&deg;</span></p>
+                        <div class="wm-field">
+                            <label for="fisheye-slider">Lens correction, barrel to pincushion</label>
+                            <input type="range" id="fisheye-slider" min="-1" max="1" step="0.01" value="0">
+                        </div>
+                        <p>Value: <span id="fisheye-value" class="wm-num">0.00</span></p>
+                        <p id="rotation-message" role="status"></p>
+                        <div class="step-actions">
+                            <button type="button" id="save-rotation-btn" class="wm-btn primary">Save correction</button>
+                            <button type="button" id="reset-rotation-btn" class="wm-btn">Set to zero</button>
+                            <button type="button" class="wm-btn" data-cancel="rotation">Cancel</button>
+                        </div>
+                    </div>
+                </li>
+
+                <li id="step-markers" class="roi-step">
+                    {{ step_head('markers', 'Markers') }}
+                    <div id="markers-result" class="step-result" hidden></div>
+                    <div id="markers-edit" class="step-edit" hidden>
+                        <p class="wm-muted">Mark two printed details that never change, far apart from each other. They keep the regions in place when the camera moves a little.</p>
+                        {% for n in (1, 2) %}
+                        <div class="region" id="marker-{{ n }}-box">
+                            <div class="region-head">
+                                <div class="region-preview" id="marker-{{ n }}-preview"></div>
+                                <p><b>M{{ n }}</b></p>
+                                <button type="button" class="wm-btn small" data-draw="marker" data-index="{{ n - 1 }}">Draw M{{ n }}</button>
+                            </div>
+                            <details>
+                                <summary>Coordinates of M{{ n }}</summary>
+                                <div class="region-fields" data-region="marker" data-index="{{ n - 1 }}">
+                                    {{ coordinate('marker-%d-x' % n, 'M%d' % n, 'Left') }}
+                                    {{ coordinate('marker-%d-y' % n, 'M%d' % n, 'Top') }}
+                                    {{ coordinate('marker-%d-w' % n, 'M%d' % n, 'Width') }}
+                                    {{ coordinate('marker-%d-h' % n, 'M%d' % n, 'Height') }}
+                                </div>
+                            </details>
+                        </div>
+                        {% endfor %}
+                        <p id="markers-message" role="status"></p>
+                        <div class="step-actions">
+                            <button type="button" id="save-markers-btn" class="wm-btn primary">Save markers</button>
+                            <button type="button" class="wm-btn" data-cancel="markers">Cancel</button>
+                        </div>
+                    </div>
+                </li>
+
+                <li id="step-digits" class="roi-step">
+                    {{ step_head('digits', 'Digits') }}
+                    <div id="digits-result" class="step-result" hidden></div>
+                    <div id="digits-edit" class="step-edit" hidden>
+                        <p class="wm-muted">Draw a box around each digit, from left to right.</p>
+                        <div class="wm-field">
+                            <label for="digits-count">Number of digits</label>
+                            <select id="digits-count" class="wm-input">
+                                {% for n in range(1, 7) %}<option value="{{ n }}"{{ ' selected' if n == 3 }}>{{ n }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div id="digits-container" class="regions"></div>
+                        <p id="digits-message" role="status"></p>
+                        <div class="step-actions">
+                            <button type="button" id="save-digits-btn" class="wm-btn primary">Save digits</button>
+                            <button type="button" class="wm-btn" data-cancel="digits">Cancel</button>
+                        </div>
+                    </div>
+                </li>
+
+                <li id="step-analogs" class="roi-step">
+                    {{ step_head('analogs', 'Dials') }}
+                    <div id="analogs-result" class="step-result" hidden></div>
+                    <div id="analogs-edit" class="step-edit" hidden>
+                        <p class="wm-muted">Draw a box around each dial, from the largest place value (0.1) to the smallest. The cross belongs on the centre of the needle.</p>
+                        <div class="wm-field">
+                            <label for="analogs-count">Number of dials</label>
+                            <select id="analogs-count" class="wm-input">
+                                {% for n in range(1, 7) %}<option value="{{ n }}"{{ ' selected' if n == 4 }}>{{ n }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div id="analogs-container" class="regions"></div>
+                        <p id="analogs-message" role="status"></p>
+                        <div class="step-actions">
+                            <button type="button" id="save-analogs-btn" class="wm-btn primary">Save dials</button>
+                            <button type="button" class="wm-btn" data-cancel="analogs">Cancel</button>
+                        </div>
+                    </div>
+                    {% set amode = arrows_mode() if arrows_mode is defined else 'model' %}
+                    <div id="arrows-mode" class="wm-field" hidden>
+                        <label for="arrows-mode-select">Dials are read by</label>
+                        <select id="arrows-mode-select" class="wm-input" aria-describedby="arrows-mode-hint">
+                            <option value="model"{{ ' selected' if amode == 'model' }}>Trained model</option>
+                            <option value="opencv"{{ ' selected' if amode == 'opencv' }}>Needle colour</option>
+                            <option value="calibrated"{{ ' selected' if amode == 'calibrated' }}>Calibrated needle (most precise)</option>
+                        </select>
+                        <p id="arrows-mode-hint" class="wm-muted" role="status"></p>
+                        <p id="arrows-mode-calibrate" class="wm-muted"{% if amode != 'calibrated' %} hidden{% endif %}>
+                            Collect images and calibrate on the <a href="/calibration">Calibration page</a>.
+                            Until then the needle colour is used.
+                        </p>
+                    </div>
+                </li>
+
+                <li id="step-mqtt" class="roi-step">
+                    {{ step_head('mqtt', 'MQTT and Home Assistant') }}
+                    <p id="mqtt-result" class="step-result" hidden></p>
+                    <div id="mqtt-edit" class="step-edit" hidden>
+                        <h3>Start of a reading</h3>
+                        <div class="wm-choices" role="radiogroup" aria-label="Start of a reading">
+                            <label class="wm-check"><input type="radio" name="trigger-mode" value="mqtt" checked> MQTT message</label>
+                            <label class="wm-check"><input type="radio" name="trigger-mode" value="cyclic"> Fixed interval</label>
+                            <label class="wm-check"><input type="radio" name="trigger-mode" value="both"> Both</label>
+                        </div>
+                        <div id="trigger-mqtt-fields" class="step-fields">
+                            <div class="wm-field">
+                                <label for="trigger-topic">Topic that starts a reading</label>
+                                <input type="text" id="trigger-topic" class="wm-input" autocomplete="off">
+                            </div>
+                            <div class="wm-field">
+                                <label for="trigger-payload">Message on this topic</label>
+                                <input type="text" id="trigger-payload" class="wm-input" autocomplete="off">
+                            </div>
+                        </div>
+                        <div id="trigger-cyclic-fields" class="step-fields" hidden>
+                            <div class="wm-field">
+                                <label for="cyclic-interval">Interval in seconds</label>
+                                <input type="number" id="cyclic-interval" value="300" min="10" class="wm-input">
+                            </div>
+                        </div>
+
+                        <h3>MQTT broker</h3>
+                        <div class="wm-field">
+                            <label for="mqtt-broker">Address</label>
+                            <input type="text" id="mqtt-broker" class="wm-input" autocomplete="off" aria-describedby="mqtt-broker-lock">
+                        </div>
+                        <div class="wm-field">
+                            <label for="mqtt-port">Port</label>
+                            <input type="number" id="mqtt-port" value="1883" min="1" max="65535" class="wm-input" aria-describedby="mqtt-broker-lock">
+                        </div>
+                        <p id="mqtt-broker-lock" class="wm-muted" hidden></p>
+                        <div class="wm-field">
+                            <label for="mqtt-username">User name (optional)</label>
+                            <input type="text" id="mqtt-username" class="wm-input" autocomplete="off" aria-describedby="mqtt-reference-hint">
+                        </div>
+                        <div class="wm-field">
+                            <label for="mqtt-password">Password (optional)</label>
+                            <input type="password" id="mqtt-password" class="wm-input" autocomplete="new-password" aria-describedby="mqtt-password-state mqtt-reference-hint">
+                            <p id="mqtt-password-state" class="wm-muted" role="status"></p>
+                            <div class="step-actions">
+                                <button type="button" class="wm-btn small" id="mqtt-password-toggle">Show password</button>
+                                <button type="button" class="wm-btn small" id="mqtt-password-clear" hidden>Clear password</button>
+                            </div>
+                        </div>
+                        <p id="mqtt-reference-hint" class="wm-muted">Enter the text itself, or a reference to an environment variable such as <code>${MQTT_PASSWORD}</code>.</p>
+                        <p id="mqtt-login-notes" class="wm-status check" role="status" hidden></p>
+                        <div class="wm-field">
+                            <label for="mqtt-client-id">Client ID</label>
+                            <input type="text" id="mqtt-client-id" class="wm-input" autocomplete="off">
+                        </div>
+                        <div class="step-actions">
+                            <button type="button" class="wm-btn" id="mqtt-test-btn">Test connection</button>
+                        </div>
+                        <p id="mqtt-test-result" role="status"></p>
+
+                        <h3>Home Assistant</h3>
+                        <label class="wm-check">
+                            <input type="checkbox" role="switch" class="wm-switch" id="ha-enabled">
+                            Send readings to Home Assistant
+                        </label>
+                        <div id="ha-fields" class="step-fields" hidden>
+                            <div class="wm-field">
+                                <label for="ha-device-name">Name of the meter</label>
+                                <input type="text" id="ha-device-name" class="wm-input" autocomplete="off">
+                            </div>
+                            <div class="wm-field">
+                                <label for="ha-publish-topic">Topic for the readings</label>
+                                <input type="text" id="ha-publish-topic" class="wm-input" autocomplete="off">
+                            </div>
+                            <div class="wm-field">
+                                <label for="ha-discovery-prefix">Discovery prefix</label>
+                                <input type="text" id="ha-discovery-prefix" class="wm-input" autocomplete="off">
+                            </div>
+                        </div>
+
+                        <p id="mqtt-save-result" role="status"></p>
+                        <div class="step-actions">
+                            <button type="button" class="wm-btn primary" id="mqtt-save-btn">Save MQTT settings</button>
+                            <button type="button" class="wm-btn" data-cancel="mqtt">Cancel</button>
+                        </div>
+                    </div>
+                </li>
+            </ol>
+        </main>
     </div>
 
-    <script>
-        window.setupMode = {{ "true" if setup_mode else "false" }};
-    </script>
     <script src="/static/roi-config.js?v={{ build_id() }}"></script>
     <script src="/static/mqtt-config.js?v={{ build_id() }}"></script>
 </body>

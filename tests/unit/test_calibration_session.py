@@ -332,3 +332,14 @@ def test_pivot_override_not_stored_without_frames(env):
     with pytest.raises(SessionError):
         s.clear_pivot_override("analog_1")
     assert s.status()["pending_overrides"] == {}
+
+
+def test_status_tells_the_elapsed_time(env):
+    """The page shows it instead of using the clock of the browser."""
+    s = env["make"]()
+    assert s.status()["elapsed_seconds"] is None
+    s.start("hours", 2)
+    env["clock"].advance(hours=1, seconds=5)
+    assert s.status()["elapsed_seconds"] == 3605
+    s.stop()
+    assert s.status()["elapsed_seconds"] is None

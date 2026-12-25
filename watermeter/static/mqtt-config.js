@@ -3,6 +3,7 @@ const MqttConfig = (function () {
     // As in scheduling.py
     const DEFAULT_TRIGGER_MODE = 'mqtt';
     const DEFAULT_CYCLIC_INTERVAL = 300;
+    const NO_BROKER = '192.168.x.x';  // placeholder of the shipped config
 
     // ============================================================
     // Private helpers
@@ -23,14 +24,11 @@ const MqttConfig = (function () {
         if (el) el.checked = !!checked;
     }
 
-    function _show(id) {
+    /** Result of saving or testing; a fault is inverted, a doubt is marked. */
+    function _showResult(id, text, state) {
         const el = document.getElementById(id);
-        if (el) el.style.display = 'block';
-    }
-
-    function _hide(id) {
-        const el = document.getElementById(id);
-        if (el) el.style.display = 'none';
+        el.textContent = text;
+        el.className = text ? ('wm-status ' + (state || '')).trim() : '';
     }
 
     function _getCheckedRadio(name) {
@@ -69,24 +67,16 @@ const MqttConfig = (function () {
         const showCyclic = (mode === 'cyclic' || mode === 'both');
         const mqttFields = document.getElementById('trigger-mqtt-fields');
         const cyclicFields = document.getElementById('trigger-cyclic-fields');
-        if (mqttFields) mqttFields.style.display = showMqtt ? 'block' : 'none';
-        if (cyclicFields) cyclicFields.style.display = showCyclic ? 'block' : 'none';
+        if (mqttFields) mqttFields.hidden = !showMqtt;
+        if (cyclicFields) cyclicFields.hidden = !showCyclic;
     }
 
     // ============================================================
     // HA Toggle
     // ============================================================
 
-    function _setupHaToggle() {
-        const toggle = document.getElementById('ha-enabled');
-        if (!toggle) return;
-        toggle.addEventListener('change', function () {
-            const haFields = document.getElementById('ha-fields');
-            if (haFields) haFields.style.display = this.checked ? 'block' : 'none';
-        });
-        // Set initial state
-        const haFields = document.getElementById('ha-fields');
-        if (haFields) haFields.style.display = toggle.checked ? 'block' : 'none';
+    function _updateHaFields() {
+        document.getElementById('ha-fields').hidden = !document.getElementById('ha-enabled').checked;
     }
 
     // ============================================================
@@ -101,10 +91,10 @@ const MqttConfig = (function () {
             if (!input) return;
             if (input.type === 'password') {
                 input.type = 'text';
-                btn.textContent = 'Hide';
+                btn.textContent = 'Hide password';
             } else {
                 input.type = 'password';
-                btn.textContent = 'Show';
+                btn.textContent = 'Show password';
             }
         });
     }
@@ -116,22 +106,22 @@ const MqttConfig = (function () {
     let _passwordStored = false;   // a password is stored that the server does not show
     let _loadedReference = '';     // a ${VAR} reference is not secret and is shown as it is
     let _clearPassword = false;    // the Clear button was pressed, applied on save
-    let _emptyPlaceholder = '';
 
     function _renderPassword() {
-        const input = document.getElementById('mqtt-password');
+        const state = document.getElementById('mqtt-password-state');
         const btn = document.getElementById('mqtt-password-clear');
-        if (!input || !btn) return;
+        if (!state || !btn) return;
         if (_clearPassword) {
-            input.placeholder = 'Password will be removed when you save';
+            state.textContent = 'The password will be removed when you save.';
         } else if (_passwordStored) {
-            input.placeholder = 'Password set. Leave empty to keep it';
+            state.textContent = _getVal('mqtt-password') === ''
+                ? 'A password is set. Leave the field empty to keep it.'
+                : 'This replaces the stored password when you save.';
         } else {
-            input.placeholder = _emptyPlaceholder;
+            state.textContent = '';
         }
         btn.hidden = !_passwordStored;
-        btn.textContent = _clearPassword ? 'Undo' : 'Clear';
-        btn.title = _clearPassword ? 'Keep the stored password' : 'Remove the stored password';
+        btn.textContent = _clearPassword ? 'Keep password' : 'Clear password';
     }
 
     // ============================================================
@@ -175,19 +165,10 @@ const MqttConfig = (function () {
         el.hidden = notes.length === 0;
     }
 
-    // New references are accepted on the first setup only, so do not suggest them afterwards
-    function _hideReferenceHints(broker) {
-        if (!broker || broker === '192.168.x.x') return;
-        _emptyPlaceholder = '';
-        const username = document.getElementById('mqtt-username');
-        if (username) username.placeholder = '';
-    }
-
     function _setupPasswordClear() {
         const input = document.getElementById('mqtt-password');
         const btn = document.getElementById('mqtt-password-clear');
         if (!input || !btn) return;
-        _emptyPlaceholder = input.placeholder;
         btn.addEventListener('click', function () {
             _clearPassword = !_clearPassword;
             input.value = '';
@@ -224,20 +205,18 @@ const MqttConfig = (function () {
             const resp = await fetch('/api/mqtt/config');
             const data = await resp.json();
             if (!resp.ok) {
-                const resultEl = document.getElementById('mqtt-save-result');
-                if (resultEl) {
-                    resultEl.textContent = data.message || 'The settings cannot be loaded.';
-                    resultEl.className = 'wm-status fault';
-                }
+                _loadFailed(data.message);
                 return;
             }
 
             // MQTT broker settings
             const mqtt = data.mqtt || {};
-            _setVal('mqtt-broker', mqtt.broker);
+            const hasBroker = !!mqtt.broker && mqtt.broker !== NO_BROKER;
+            _setVal('mqtt-broker', hasBroker ? mqtt.broker : '');
             _setVal('mqtt-port', mqtt.port !== undefined ? mqtt.port : 1883);
             _setVal('mqtt-username', mqtt.username);
-            _hideReferenceHints(mqtt.broker);
+            // New references are accepted on the first setup only, so do not suggest them afterwards
+            document.getElementById('mqtt-reference-hint').hidden = hasBroker;
             _passwordStored = !!data.password_stored;
             _loadedReference = _passwordStored ? '' : String(mqtt.password || '');
             _clearPassword = false;
@@ -248,6 +227,7 @@ const MqttConfig = (function () {
             _renderBrokerLock();
             _renderLoginNotes(data.login_notes || []);
             _setVal('mqtt-client-id', mqtt.client_id);
+            _loadedMqtt = mqtt;
 
             // Trigger mode
             const trigger = data.trigger || {};
@@ -266,21 +246,73 @@ const MqttConfig = (function () {
             const ha = data.homeassistant || {};
             const haEnabled = !!(ha.enabled);
             _setChecked('ha-enabled', haEnabled);
-            const haFields = document.getElementById('ha-fields');
-            if (haFields) haFields.style.display = haEnabled ? 'block' : 'none';
+            _updateHaFields();
 
             _setVal('ha-publish-topic', ha.publish_topic);
             _setVal('ha-discovery-prefix', ha.discovery_prefix !== undefined ? ha.discovery_prefix : 'homeassistant');
             // device_name may be in ha.device_name OR ha.device.name
             const deviceName = ha.device_name || (ha.device && ha.device.name) || '';
             _setVal('ha-device-name', deviceName);
-            _setVal('ha-sensor-type', ha.sensor_type || 'sensor');
-            _setVal('ha-unit', ha.unit || 'm3');
-            _setVal('ha-update-interval', ha.update_interval !== undefined ? ha.update_interval : 60);
+
+            _loadedForm = _formValues();
+            document.getElementById('mqtt-save-btn').disabled = false;
+            _reportState(hasBroker, triggerMode, haEnabled, data.login_notes || []);
 
         } catch (e) {
             console.error('MqttConfig: failed to load config:', e);
+            _loadFailed(e.message);
         }
+    }
+
+    /** Without the stored settings a save would replace them by an empty form. */
+    function _loadFailed(message) {
+        const text = 'The settings cannot be loaded. ' + (message || '');
+        document.getElementById('mqtt-save-btn').disabled = true;
+        _showResult('mqtt-save-result', text, 'fault');
+        setMqttState({ done: true, text: text });
+    }
+
+    /** Tell the page whether this step is finished, and its result in words. */
+    function _reportState(hasBroker, triggerMode, haEnabled, notes) {
+        const cyclic = triggerMode === 'cyclic';
+        const parts = [
+            hasBroker ? 'Broker ' + _getVal('mqtt-broker') + ':' + _getVal('mqtt-port') : 'No broker',
+            { mqtt: 'reading on an MQTT message', cyclic: 'reading at a fixed interval',
+                both: 'reading at a fixed interval and on an MQTT message' }[triggerMode],
+            haEnabled ? 'Home Assistant on' : 'Home Assistant off'
+        ];
+        setMqttState({
+            // The meter also runs without a broker, but the first setup asks once
+            done: hasBroker || (cyclic && (!window.setupMode || _savedHere)),
+            text: [parts.filter(Boolean).join(', ') + '.'].concat(notes).join(' ')
+        });
+    }
+
+    // ============================================================
+    // Unsaved changes
+    // ============================================================
+
+    let _loadedMqtt = {};          // the stored section, for what the form does not show
+    let _loadedForm = '';
+    let _savedHere = false;
+
+    function _formValues() {
+        return JSON.stringify([...document.querySelectorAll('#mqtt-edit input')].map(function (el) {
+            return el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value;
+        }));
+    }
+
+    function hasDraft() {
+        return _loadedForm !== '' && (_clearPassword || _formValues() !== _loadedForm);
+    }
+
+    function discard() {
+        _showResult('mqtt-save-result', '');
+        _showResult('mqtt-test-result', '');
+        ['mqtt-broker', 'mqtt-port', 'mqtt-password'].forEach(function (id) {
+            document.getElementById(id).removeAttribute('aria-invalid');
+        });
+        return loadConfig();
     }
 
     // ============================================================
@@ -288,17 +320,12 @@ const MqttConfig = (function () {
     // ============================================================
 
     async function save() {
-        const resultEl = document.getElementById('mqtt-save-result');
-
         // Clear previous errors
         ['mqtt-broker', 'mqtt-port', 'mqtt-password'].forEach(function (id) {
             const el = document.getElementById(id);
             if (el) el.removeAttribute('aria-invalid');
         });
-        if (resultEl) {
-            resultEl.textContent = '';
-            resultEl.className = '';
-        }
+        _showResult('mqtt-save-result', '');
 
         const triggerMode = _getCheckedRadio('trigger-mode') || DEFAULT_TRIGGER_MODE;
         const broker = _getVal('mqtt-broker').trim();
@@ -307,30 +334,21 @@ const MqttConfig = (function () {
 
         // Validation
         const needsBroker = (triggerMode === 'mqtt' || triggerMode === 'both');
-        let valid = true;
-
+        const wrong = [];
         if (needsBroker && !broker) {
-            const el = document.getElementById('mqtt-broker');
-            if (el) el.setAttribute('aria-invalid', 'true');
-            if (resultEl) {
-                resultEl.textContent = 'Broker address is required for MQTT trigger mode.';
-                resultEl.className = 'wm-status fault';
-            }
-            valid = false;
+            wrong.push(['mqtt-broker', 'Enter the address of the broker, or choose the fixed interval.']);
         }
-
         if (portStr && (isNaN(port) || port < 1 || port > 65535)) {
-            const el = document.getElementById('mqtt-port');
-            if (el) el.setAttribute('aria-invalid', 'true');
-            if (resultEl) {
-                const msg = 'Port must be between 1 and 65535.';
-                resultEl.textContent = valid ? msg : resultEl.textContent + ' ' + msg;
-                resultEl.className = 'wm-status fault';
-            }
-            valid = false;
+            wrong.push(['mqtt-port', 'Enter a port between 1 and 65535.']);
         }
-
-        if (!valid) return;
+        if (wrong.length) {
+            wrong.forEach(function (entry) {
+                document.getElementById(entry[0]).setAttribute('aria-invalid', 'true');
+            });
+            _showResult('mqtt-save-result', wrong.map(function (entry) { return entry[1]; }).join(' '), 'fault');
+            document.getElementById(wrong[0][0]).focus();
+            return;
+        }
 
         const haEnabled = !!(document.getElementById('ha-enabled') && document.getElementById('ha-enabled').checked);
 
@@ -340,10 +358,10 @@ const MqttConfig = (function () {
                 port: port || 1883,
                 username: _getVal('mqtt-username').trim(),
                 client_id: _getVal('mqtt-client-id').trim(),
-                keepalive: 60,
+                keepalive: _loadedMqtt.keepalive !== undefined ? _loadedMqtt.keepalive : 60,
                 trigger_topic: _getVal('trigger-topic').trim(),
                 trigger_payload: _getVal('trigger-payload').trim(),
-                reset_topic: 'watermeter/reset'
+                reset_topic: _loadedMqtt.reset_topic !== undefined ? _loadedMqtt.reset_topic : 'watermeter/reset'
             },
             trigger: {
                 mode: triggerMode,
@@ -353,10 +371,7 @@ const MqttConfig = (function () {
                 enabled: haEnabled,
                 publish_topic: _getVal('ha-publish-topic').trim(),
                 discovery_prefix: _getVal('ha-discovery-prefix').trim() || 'homeassistant',
-                device_name: _getVal('ha-device-name').trim(),
-                sensor_type: _getVal('ha-sensor-type') || 'sensor',
-                unit: _getVal('ha-unit') || 'm3',
-                update_interval: parseInt(_getVal('ha-update-interval'), 10) || 60
+                device_name: _getVal('ha-device-name').trim()
             }
         };
 
@@ -370,7 +385,7 @@ const MqttConfig = (function () {
         const saveBtn = document.getElementById('mqtt-save-btn');
         if (saveBtn) {
             saveBtn.disabled = true;
-            saveBtn.textContent = 'Saving...';
+            saveBtn.textContent = 'Saving';
         }
 
         try {
@@ -382,47 +397,21 @@ const MqttConfig = (function () {
             const data = await resp.json();
 
             if (data.success) {
-                _hide('mqtt-edit');
-                _show('mqtt-saved');
-                await loadConfig();  // replaces a typed password by "password set"
-
-                if (resultEl) {
-                    resultEl.textContent = data.message || 'Settings saved.';
-                    resultEl.className = 'wm-status';
-                }
-
-                // In setup mode, show setup-complete
-                if (window.setupMode) {
-                    const el = document.getElementById('setup-complete');
-                    if (el) el.style.display = 'block';
-                }
+                _savedHere = true;
+                await loadConfig();  // replaces a typed password by "a password is set"
+                stepSaved('mqtt');
             } else {
-                if (resultEl) {
-                    resultEl.textContent = data.message || 'Save failed.';
-                    resultEl.className = 'wm-status fault';
-                }
+                _showResult('mqtt-save-result', data.message || 'The settings were not saved.', 'fault');
                 _askForPassword(data);
             }
         } catch (e) {
-            if (resultEl) {
-                resultEl.textContent = 'Save failed: ' + e.message;
-                resultEl.className = 'wm-status fault';
-            }
+            _showResult('mqtt-save-result', 'The settings were not saved: ' + e.message, 'fault');
         } finally {
             if (saveBtn) {
                 saveBtn.disabled = false;
-                saveBtn.textContent = 'Save & Continue';
+                saveBtn.textContent = 'Save MQTT settings';
             }
         }
-    }
-
-    // ============================================================
-    // edit
-    // ============================================================
-
-    function edit() {
-        _show('mqtt-edit');
-        _hide('mqtt-saved');
     }
 
     // ============================================================
@@ -445,25 +434,18 @@ const MqttConfig = (function () {
             body.password = _getVal('mqtt-password');
         }
 
-        const resultEl = document.getElementById('mqtt-test-result');
         const btn = document.getElementById('mqtt-test-btn');
 
         if (!broker) {
-            if (resultEl) {
-                resultEl.textContent = 'Broker address is required.';
-                resultEl.className = 'wm-status fault';
-            }
+            _showResult('mqtt-test-result', 'Enter the address of the broker.', 'fault');
             return;
         }
 
         if (btn) {
             btn.disabled = true;
-            btn.textContent = 'Testing...';
+            btn.textContent = 'Testing';
         }
-        if (resultEl) {
-            resultEl.textContent = 'Testing connection...';
-            resultEl.className = '';
-        }
+        _showResult('mqtt-test-result', 'Connecting to the broker');
 
         try {
             const resp = await fetch('/api/mqtt/test', {
@@ -479,26 +461,17 @@ const MqttConfig = (function () {
                 if (warned) {
                     msg += ' Warnings: ' + data.warnings.join('; ');
                 }
-                if (resultEl) {
-                    resultEl.textContent = msg;
-                    resultEl.className = warned ? 'wm-status check' : 'wm-status';
-                }
+                _showResult('mqtt-test-result', msg, warned ? 'check' : '');
             } else {
-                if (resultEl) {
-                    resultEl.textContent = data.message || 'Connection failed.';
-                    resultEl.className = 'wm-status fault';
-                }
+                _showResult('mqtt-test-result', data.message || 'Connection failed.', 'fault');
                 _askForPassword(data);
             }
         } catch (e) {
-            if (resultEl) {
-                resultEl.textContent = 'Connection error: ' + e.message;
-                resultEl.className = 'wm-status fault';
-            }
+            _showResult('mqtt-test-result', 'Connection failed: ' + e.message, 'fault');
         } finally {
             if (btn) {
                 btn.disabled = false;
-                btn.textContent = 'Test Connection';
+                btn.textContent = 'Test connection';
             }
         }
     }
@@ -509,7 +482,9 @@ const MqttConfig = (function () {
 
     function init() {
         _setupTriggerModeRadios();
-        _setupHaToggle();
+        document.getElementById('ha-enabled').addEventListener('change', _updateHaFields);
+        document.getElementById('mqtt-save-btn').addEventListener('click', save);
+        document.getElementById('mqtt-test-btn').addEventListener('click', testConnection);
         _setupPasswordToggle();
         _setupPasswordClear();
         const username = document.getElementById('mqtt-username');
@@ -521,7 +496,7 @@ const MqttConfig = (function () {
     // Public API
     // ============================================================
 
-    return { init, loadConfig, save, edit, testConnection };
+    return { init, loadConfig, save, testConnection, hasDraft, discard };
 
 })();
 

@@ -307,6 +307,9 @@ class CalibrationSession:
     def status(self) -> dict:
         with self._lock:
             st = copy.deepcopy(self._state)
+            # The clock of the browser can be off, so the page does not calculate this itself
+            running = st["collecting"] and st["started_at"]
+            st["elapsed_seconds"] = max(0, int(self._elapsed().total_seconds())) if running else None
         st["frames_on_disk"] = self.frames_on_disk()
         st["min_frames"] = MIN_FRAMES
         return st

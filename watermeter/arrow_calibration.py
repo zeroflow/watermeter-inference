@@ -179,12 +179,7 @@ def encode_jpeg(img: np.ndarray, quality: int = 90) -> bytes:
     return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
 
 
-_SOURCE_COLOURS = {  # BGR
-    "needle_axes": (60, 180, 60),
-    "manual": (230, 140, 30),
-    "parallax": (40, 200, 230),
-    "tick_centre": (40, 40, 230),
-}
+_PIVOT_LINES = (((36, 32, 12), 5), ((209, 200, 134), 2))  # BGR and width: the overlay colour on a dark outline
 
 
 def render_overlay(
@@ -195,7 +190,7 @@ def render_overlay(
     value_min: int = 50,
     tip_percentile: float = DEFAULT_TIP_PERCENTILE,
 ) -> np.ndarray:
-    """Draw the calibration onto a crop: tick ellipse + ticks, pivot (coloured by source), tip pixels, value.
+    """Draw the calibration onto a crop: tick ellipse + ticks, pivot, tip pixels, value.
 
     Without a calibration the crop is returned unchanged.
     """
@@ -213,7 +208,6 @@ def render_overlay(
     mask = needle_mask(crop_bgr, hue_ranges, saturation_min, value_min)
     value, _conf = measure(mask, dial, tip_percentile)
     px, py = dial.pivot
-    colour = _SOURCE_COLOURS.get(dial.pivot_source, (255, 255, 255))
     if value is not None:
         ys, xs = np.nonzero(mask)
         q = (np.column_stack([xs, ys]).astype(float) - [px, py]) @ dial.rect_matrix().T
@@ -221,10 +215,12 @@ def render_overlay(
         tip = r >= np.percentile(r, tip_percentile)
         out[ys[tip], xs[tip]] = (255, 255, 0)
         tx, ty = xs[tip].mean(), ys[tip].mean()
-        cv2.line(out, (int(px), int(py)), (int(tx), int(ty)), colour, 2, cv2.LINE_AA)
+        for colour, width in _PIVOT_LINES:
+            cv2.line(out, (int(px), int(py)), (int(tx), int(ty)), colour, width, cv2.LINE_AA)
         cv2.putText(out, f"{value:.2f}", (6, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 4, cv2.LINE_AA)
         cv2.putText(out, f"{value:.2f}", (6, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
-    cv2.drawMarker(out, (int(round(px)), int(round(py))), colour, cv2.MARKER_CROSS, 18, 3, cv2.LINE_AA)
+    for colour, width in _PIVOT_LINES:
+        cv2.drawMarker(out, (int(round(px)), int(round(py))), colour, cv2.MARKER_CROSS, 18, width, cv2.LINE_AA)
     return out
 
 

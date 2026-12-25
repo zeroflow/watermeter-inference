@@ -791,9 +791,7 @@ class TestCameraLogs:
         """The placeholder is resolved for the request and the file, but not for another host."""
         import watermeter.routes.roi as roi_module
 
-        monkeypatch.setattr(
-            roi_module, "Path", lambda p: tmp_path / "data" if p == "/data" else tmp_path / Path(p).name
-        )
+        monkeypatch.setattr(roi_module, "REFERENCE_PATH", tmp_path / "data" / "reference_raw.jpg")
         caplog.set_level(logging.DEBUG)
         camera.answer = ANSWERS["success"]()
 

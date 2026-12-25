@@ -57,6 +57,36 @@ def analog_rois_from_config(config: dict) -> dict[str, dict] | None:
     return {f"analog_{i + 1}": {k: r[k] for k in keys if k in r} for i, r in enumerate(analog_rois)}
 
 
+def matching_dial(raw: dict | None, crop: np.ndarray, roi: dict | None) -> DialCalibration | None:
+    """The stored calibration of a dial, or None if it does not belong to this crop and ROI."""
+    if not raw:
+        return None
+    dial = DialCalibration.from_dict(raw)
+    height, width = crop.shape[:2]
+    if roi is not None and not _same_roi(dial.roi, roi):
+        return None
+    if any(abs(a - b) > _CROP_SIZE_TOLERANCE for a, b in zip((width, height), dial.crop_size)):
+        return None
+    return dial
+
+
+def compare_readings(crop: np.ndarray, dial: DialCalibration | None, inference_cfg: dict) -> dict:
+    """Value and angle of a dial as measured around the crop centre, and as corrected by its calibration."""
+
+    def entry(value):
+        # value 10 is a full turn, 0 is at the top
+        return None if value is None else {"value": round(value, 2) % 10.0, "angle": round(value * 36.0, 1) % 360.0}
+
+    color = inference_cfg.get("opencv_arrows", {}) or {}
+    settings = (color.get("hue_ranges"), color.get("saturation_min", 50), color.get("value_min", 50))
+    corrected = None
+    if dial is not None:
+        calibrated = inference_cfg.get("calibrated_arrows", {}) or {}
+        tip = calibrated.get("tip_percentile", DEFAULT_TIP_PERCENTILE)
+        corrected = measure(needle_mask(crop, *settings), dial, tip)[0]
+    return {"measured": entry(OpenCVArrowDetector(*settings)._detect(crop)[0]), "corrected": entry(corrected)}
+
+
 class CalibratedArrowDetector:
     """Same predict interface as ``OpenCVArrowDetector``, plus an optional ``image_id``."""
 
