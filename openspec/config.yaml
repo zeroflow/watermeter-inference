@@ -13,7 +13,7 @@ context: |
   .planning/REQUIREMENTS.md.
   Planned order of changes: close-auth-phase, show-reading-health, harden-behind-auth, upgrade-openvino,
   stabilize-service-runtime, rework-ui-zaehlwerk, publish-correct-readings,
-  flag-hidden-faults, review-production-readiness.
+  flag-hidden-faults, guide-new-installs, review-production-readiness.
 
 rules:
   proposal:

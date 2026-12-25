@@ -10,6 +10,7 @@ from .. import config_utils, watermeter_service
 from ..build_info import build_id
 from ..health import format_age
 from ..inference import get_inference_service
+from ..start_models import active_start_models
 
 router = APIRouter()
 
@@ -94,6 +95,7 @@ async def roi_config_page(request: Request):
             "nav_active": "roi",
             "setup_mode": setup_mode,
             "image_src": image_src,
+            "start_models": active_start_models(service.config),
             "camera_secret_stored": config_utils.SECRET_PLACEHOLDER in image_src,
         },
     )

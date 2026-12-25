@@ -70,7 +70,7 @@ def test_digits_that_contradict_the_last_value(tmp_path, monkeypatch):
         view = b.service.reading_view().status
         assert view.title == "Reading rejected" and view.position == "digit_3"
         assert "D3 shows no clear digit" in view.text and "when the digit is clear" in view.text
-        assert "enter the value of the meter on the Config page" in view.action
+        assert "If 12.3000 is wrong, enter the right one on the Config page" in view.action
         await b.service.set_manual_value(40.5)
         await turning(b, 40.51, ("0", "4", "NAN"))
         assert usage(b) == 40.51

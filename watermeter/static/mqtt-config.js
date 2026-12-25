@@ -197,6 +197,36 @@ const MqttConfig = (function () {
     }
 
     // ============================================================
+    // Connection of the service, also shown while the step is folded
+    // ============================================================
+
+    const ASK_AGAIN_MS = 2000;     // a new connection takes a moment
+    const ASK_AT_MOST = 10;
+    let _connectionTimer = null;
+
+    function _renderConnection(connection, hasBroker, asked) {
+        clearTimeout(_connectionTimer);
+        const el = document.getElementById('mqtt-connection');
+        const problem = hasBroker && !connection.connected && connection.problem;
+        el.textContent = problem ? 'MQTT is not connected. ' + problem : '';
+        el.hidden = !problem;
+        if (hasBroker && !connection.connected && !problem && asked < ASK_AT_MOST) {
+            _connectionTimer = setTimeout(function () { _askForConnection(asked + 1); }, ASK_AGAIN_MS);
+        }
+    }
+
+    async function _askForConnection(asked) {
+        let connection = {};
+        try {
+            const resp = await fetch('/api/mqtt/config');
+            if (resp.ok) connection = (await resp.json()).connection || {};
+        } catch (e) {
+            // asked again below; the page itself reports a lost server
+        }
+        _renderConnection(connection, true, asked);
+    }
+
+    // ============================================================
     // loadConfig
     // ============================================================
 
@@ -257,6 +287,7 @@ const MqttConfig = (function () {
             _loadedForm = _formValues();
             document.getElementById('mqtt-save-btn').disabled = false;
             _reportState(hasBroker, triggerMode, haEnabled, data.login_notes || []);
+            _renderConnection(data.connection || {}, hasBroker, 0);
 
         } catch (e) {
             console.error('MqttConfig: failed to load config:', e);

@@ -899,7 +899,9 @@ function modelCells(model) {
     const state = model.status === 'failed' ? 'Training failed' + (model.error ? ': ' + model.error : '')
         : model.status === 'archived' ? 'Archived' : '';
     return [
-        [el('b', { textContent: model.id }), muted(model.seed === undefined || model.seed === null ? '' : 'Seed ' + model.seed), state && el('span', { textContent: state })],
+        [el('b', { textContent: model.id }), muted(model.seed === undefined || model.seed === null ? '' : 'Seed ' + model.seed),
+            muted(model.start_model ? 'Start model, only for collecting images' : ''),
+            state && el('span', { textContent: state })],
         [{ digits: 'Digits', arrows: 'Dials' }[model.model_type]],
         [model.architecture_display || prettifyModelName(model.architecture) || 'unknown', muted(model.architecture)],
         [String(model.resolution || 'unknown')],

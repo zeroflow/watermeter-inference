@@ -6,7 +6,7 @@ import logging
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from .. import config_utils, watermeter_service
+from .. import config_utils, mqtt_login, watermeter_service
 from ..config_changes import CONFIG_PATH, change_config
 from ..url_guard import UrlRefused, check_host
 
@@ -42,7 +42,8 @@ def _stored_mqtt() -> dict:
     summary="Get MQTT configuration",
     description=(
         "Returns MQTT, trigger and Home Assistant config. "
-        "${...} tokens stay visible, a stored password is replaced by a placeholder"
+        "${...} tokens stay visible, a stored password is replaced by a placeholder. "
+        "connection tells whether the service is connected, and why not"
     ),
 )
 async def get_mqtt_config():
@@ -70,6 +71,7 @@ async def get_mqtt_config():
         stored_mqtt = config_utils.service_mqtt(stored)
         result["broker_lock"] = config_utils.broker_lock(stored_mqtt) if config_utils.has_broker(stored_mqtt) else []
         result["login_notes"] = config_utils.login_notes(stored_mqtt)
+        result["connection"] = watermeter_service.get_service().mqtt_connection()
         return JSONResponse(result)
 
     except Exception as e:
@@ -158,7 +160,10 @@ async def save_mqtt_config(request: Request):
     "/api/mqtt/test",
     tags=["MQTT"],
     summary="Test MQTT broker connection",
-    description="Creates a temporary MQTT client and tests connectivity to the broker without affecting the running service",
+    description=(
+        "Logs in at the broker with a temporary MQTT client, without affecting the running service. "
+        "Successful only if the broker accepts the login"
+    ),
 )
 async def test_mqtt_connection(request: Request):
     """Test MQTT broker connection with a temporary client."""
@@ -260,8 +265,7 @@ async def test_mqtt_connection(request: Request):
         try:
             if not is_saved_broker:  # the service itself connects to the saved one, for example on the same host
                 await check_host(broker, port, BROKER_LOOKUP_TIMEOUT)
-            await asyncio.to_thread(client.connect, broker, port, 5)
-            await asyncio.to_thread(client.disconnect)
+            problem = await asyncio.to_thread(mqtt_login.log_in, client, broker, port)
         except UrlRefused as e:
             message = f"This broker address cannot be tested: {e}. Save it first if it is the right one."
             return JSONResponse({"success": False, "message": message}, status_code=400)
@@ -270,6 +274,11 @@ async def test_mqtt_connection(request: Request):
             if warnings:
                 message += f" | Warnings: {'; '.join(warnings)}"
             return JSONResponse({"success": False, "message": message})
+
+        if problem:
+            if warnings:
+                problem += f" | Warnings: {'; '.join(warnings)}"
+            return JSONResponse({"success": False, "message": problem})
 
         result = {"success": True, "message": "Connection successful"}
         if warnings:

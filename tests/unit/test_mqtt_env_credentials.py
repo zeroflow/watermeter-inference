@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 import watermeter.routes.mqtt as mqtt_module
+from tests.unit.test_mqtt_routes import accept_login
 from watermeter.config_utils import SECRET_PLACEHOLDER as P
 
 SHIPPED = (Path(__file__).resolve().parents[2] / "config.yaml").read_text()
@@ -331,6 +332,7 @@ class TestReferencesInTheConnectionTest:
     @pytest.fixture
     def client(self, monkeypatch):
         client = MagicMock()
+        accept_login(client)
         monkeypatch.setattr(mqtt_module, "mqtt_client_class", MagicMock(return_value=client))
         monkeypatch.setenv("MQTT_USER", "resolved-user")
         monkeypatch.setenv("MQTT_BROKER_PW", "resolved-password")

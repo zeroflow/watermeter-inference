@@ -40,6 +40,11 @@ const heads = page.byId('models-container').all('th').filter((head) => head.all(
 assert.strictEqual(heads.length, 8);
 assert.deepStrictEqual(heads.map((head) => head.attributes['aria-sort']).filter(Boolean), ['descending']);
 
+// Start models are marked, active or not
+const marked = show([{ ...model, id: 'supplied', start_model: true }, { ...model, id: 'trained', start_model: false }], 'arch');
+marked.forEach((row) => assert.strictEqual(row.textContent.includes('Start model, only for collecting images'), names([row])[0] === 'supplied'));
+assert.ok(!page.byId('models-container').textContent.includes('false'));
+
 // A long list is cut, and the page says so
 assert.strictEqual(show(Array.from({ length: 40 }, (_, i) => ({ ...model, id: 'm' + i }))).length, 15);
 assert.strictEqual(page.byId('show-all-models').hidden, false);

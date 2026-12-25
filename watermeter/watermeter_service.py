@@ -38,6 +38,7 @@ from .rate_tracker import RateTracker
 from .reading_view import ReadingView, build_view
 from .recognition import RecognitionHangs, end_process, recognize_reading
 from .scheduling import SchedulingManager, trigger_settings
+from .start_models import active_start_models
 from .training_images import TrainingImages
 from .url_guard import UrlRefused
 
@@ -424,6 +425,7 @@ class WatermeterService:
             unread=raw_values.get("unread", ()),
             rolled_over=raw_values.get("rolled_over", False),
             image=image.id if image else None,
+            start_model="digits" in active_start_models(self.config),
         )
 
     def _reset_reanchor_candidates(self) -> None:
@@ -605,6 +607,7 @@ class WatermeterService:
                 waiting_age_s=seconds_since(self._state.waiting_since),
                 image_unchanged_s=self._state.images.unchanged_s,
                 value_lost=bool(self.state_store and self.state_store.value_lost),
+                first_value_by_hand="digits" in active_start_models(self.config),
                 storage_error=self.storage_error,
             ),
             limits_from_config(self.config),
@@ -614,6 +617,11 @@ class WatermeterService:
         state["is_live"] = state["is_live"] and not health.problem
         return health
 
+    def mqtt_connection(self) -> dict:
+        """Whether the broker is connected, and if not, why. Neither is known for a moment after a start."""
+        connected = bool(self.mqtt_client and self.mqtt_client.is_connected())
+        return {"connected": connected, "problem": None if connected else self._mqtt.connection_problem}
+
     def reading_view(self) -> ReadingView:
         """What Home shows right now, with a fresh health result."""
         health = self.refresh_health()
@@ -622,9 +630,11 @@ class WatermeterService:
             self.previous_value,
             self.config,
             health,
-            mqtt_connected=bool(self.mqtt_client and self.mqtt_client.is_connected()),
+            mqtt_connected=self.mqtt_connection()["connected"],
+            mqtt_problem=self._mqtt.connection_problem,
             published_value=self._state.published_value,
             confirmation=self.get_confirmation_status(),
+            start_models=active_start_models(self.config),
         )
 
     def update_health(self) -> None:
