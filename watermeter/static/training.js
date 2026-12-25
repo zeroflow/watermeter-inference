@@ -41,10 +41,10 @@ window.addEventListener('load', function() {
 function showMessage(text, type) {
     const message = document.getElementById('message');
     message.textContent = text;
-    message.className = 'message ' + type;
+    message.className = 'wm-status wm-toast' + (type === 'error' ? ' fault' : '');
 
     setTimeout(() => {
-        message.className = 'message';
+        message.textContent = '';
     }, 5000);
 }
 
@@ -238,7 +238,7 @@ function initArchCombobox() {
         dropdown.classList.remove('open');
     });
 
-    document.addEventListener('click', (e) => {
+    const closeOutside = (e) => {
         if (!e.target.closest('.arch-combobox')) {
             dropdown.classList.remove('open');
             // Reset display if value was not changed
@@ -246,7 +246,9 @@ function initArchCombobox() {
                 input.value = CURATED_LABELS[hidden.value] || prettifyModelName(hidden.value);
             }
         }
-    });
+    };
+    document.addEventListener('click', closeOutside);
+    document.addEventListener('focusin', closeOutside); // Tab leaves the field too, and the list covers the next ones
 }
 
 initArchCombobox();
@@ -475,12 +477,14 @@ function initMatrixArchCombobox() {
         dropdown.classList.remove('open');
     });
 
-    document.addEventListener('click', (e) => {
+    const closeOutside = (e) => {
         if (!e.target.closest('#matrix-arch-combobox')) {
             dropdown.classList.remove('open');
             if (input.value) input.value = '';
         }
-    });
+    };
+    document.addEventListener('click', closeOutside);
+    document.addEventListener('focusin', closeOutside); // Tab leaves the field too, and the list covers the next ones
 }
 
 initMatrixArchCombobox();
@@ -735,7 +739,7 @@ async function pollTrainingStatus() {
             updateBenchmarkProgress(benchmarkStatus.progress || {});
             loadBenchmarkLogs(benchmarkStatus.job_id);
             // Disable benchmark buttons
-            document.querySelectorAll('.btn-benchmark').forEach(btn => btn.disabled = true);
+            document.querySelectorAll('.benchmark-btn').forEach(btn => btn.disabled = true);
             const benchAllBtn = document.getElementById('benchmark-all-btn');
             if (benchAllBtn) benchAllBtn.disabled = true;
 
@@ -754,14 +758,14 @@ async function pollTrainingStatus() {
             }
             benchmarkSection.classList.remove('visible');
             hideLogSectionIfIdle();
-            document.querySelectorAll('.btn-benchmark').forEach(btn => btn.disabled = false);
+            document.querySelectorAll('.benchmark-btn').forEach(btn => btn.disabled = false);
             const benchAllBtn = document.getElementById('benchmark-all-btn');
             if (benchAllBtn) benchAllBtn.disabled = false;
 
         } else {
             benchmarkSection.classList.remove('visible');
             hideLogSectionIfIdle();
-            document.querySelectorAll('.btn-benchmark').forEach(btn => btn.disabled = false);
+            document.querySelectorAll('.benchmark-btn').forEach(btn => btn.disabled = false);
             const benchAllBtn = document.getElementById('benchmark-all-btn');
             if (benchAllBtn) benchAllBtn.disabled = false;
         }
@@ -1203,7 +1207,7 @@ function renderQueue(queue) {
                     <span>${item.epochs} epochs</span>
                     ${item.auto_benchmark ? '<span>+ benchmark</span>' : ''}
                 </div>
-                <button class="btn-remove" onclick="removeFromQueue(${i})">Remove</button>
+                <button class="wm-btn small" onclick="removeFromQueue(${i})">Remove</button>
             </div>
         `;
     }
@@ -1412,26 +1416,26 @@ function renderModels() {
         let actionsHtml;
         if (isFailed) {
             actionsHtml = `
-                <button class="btn-viewlog" onclick="viewModelLog('${modelType}', '${model.id}')">Log</button>
-                <button class="btn-delete" onclick="deleteModel('${modelType}', '${model.id}', true)">Delete</button>
+                <button class="wm-btn small" onclick="viewModelLog('${modelType}', '${model.id}')">Log</button>
+                <button class="wm-btn small" onclick="deleteModel('${modelType}', '${model.id}', true)">Delete</button>
             `;
         } else {
             // Benchmark button: show accuracy if already benchmarked
             let benchBtnHtml;
             const bmValue = bm?.accuracy ?? bm?.within_half_pct;
             if (bm && bmValue !== undefined) {
-                benchBtnHtml = `<button class="btn-benchmark benchmarked" onclick="startBenchmark('${modelType}', '${model.id}')">${bmValue}%</button>`;
+                benchBtnHtml = `<button class="wm-btn small benchmark-btn" onclick="startBenchmark('${modelType}', '${model.id}')">${bmValue}%</button>`;
             } else {
-                benchBtnHtml = `<button class="btn-benchmark" onclick="startBenchmark('${modelType}', '${model.id}')">Benchmark</button>`;
+                benchBtnHtml = `<button class="wm-btn small benchmark-btn" onclick="startBenchmark('${modelType}', '${model.id}')">Benchmark</button>`;
             }
 
             actionsHtml = `
-                <button class="btn-activate" onclick="activateModel('${modelType}', '${model.id}')" ${isActive ? 'disabled' : ''}>
+                <button class="wm-btn small" onclick="activateModel('${modelType}', '${model.id}')" ${isActive ? 'disabled' : ''}>
                     ${isActive ? 'Active' : 'Activate'}
                 </button>
                 ${benchBtnHtml}
-                <button class="btn-archive" onclick="archiveModel('${modelType}', '${model.id}')"${model.status === 'archived' ? ' disabled title="Already archived"' : ''}>Archive</button>
-                <button class="btn-delete" onclick="deleteModel('${modelType}', '${model.id}')" ${isActive ? 'disabled' : ''}>Delete</button>
+                <button class="wm-btn small" onclick="archiveModel('${modelType}', '${model.id}')"${model.status === 'archived' ? ' disabled title="Already archived"' : ''}>Archive</button>
+                <button class="wm-btn small" onclick="deleteModel('${modelType}', '${model.id}')" ${isActive ? 'disabled' : ''}>Delete</button>
             `;
         }
 
@@ -1549,14 +1553,14 @@ function uploadTrainingData() {
 
     if (!fileInput.files.length) {
         statusEl.textContent = 'Please select a ZIP file.';
-        statusEl.style.color = 'var(--danger)';
+        statusEl.className = 'wm-status fault';
         return;
     }
 
     const file = fileInput.files[0];
     if (!file.name.endsWith('.zip')) {
         statusEl.textContent = 'Only ZIP files are supported.';
-        statusEl.style.color = 'var(--danger)';
+        statusEl.className = 'wm-status fault';
         return;
     }
 
@@ -1567,6 +1571,7 @@ function uploadTrainingData() {
     btn.disabled = true;
     btn.textContent = 'Uploading...';
     statusEl.textContent = '';
+    statusEl.className = '';
     progressEl.style.display = 'flex';
 
     const xhr = new XMLHttpRequest();
@@ -1589,16 +1594,16 @@ function uploadTrainingData() {
             const data = JSON.parse(xhr.responseText);
             if (xhr.status === 200) {
                 statusEl.textContent = data.message;
-                statusEl.style.color = 'var(--success)';
+                statusEl.className = 'wm-status';
                 loadTrainingStats();  // Refresh dataset stats
                 fileInput.value = '';  // Clear file input
             } else {
                 statusEl.textContent = 'Error: ' + (data.detail || 'Upload failed');
-                statusEl.style.color = 'var(--danger)';
+                statusEl.className = 'wm-status fault';
             }
         } catch (e) {
             statusEl.textContent = 'Error: Invalid response from server';
-            statusEl.style.color = 'var(--danger)';
+            statusEl.className = 'wm-status fault';
         }
     };
 
@@ -1607,7 +1612,7 @@ function uploadTrainingData() {
         btn.disabled = false;
         btn.textContent = 'Upload ZIP';
         statusEl.textContent = 'Upload failed.';
-        statusEl.style.color = 'var(--danger)';
+        statusEl.className = 'wm-status fault';
     };
 
     xhr.send(formData);

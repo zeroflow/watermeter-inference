@@ -1,214 +1,24 @@
-{% set active = nav_active|default('') -%}
-<style>
-/* Nav: mobile-first bottom tab bar, desktop side rail */
-.app-nav {
-    position: fixed;
-    z-index: 900;
-    background: var(--plate);
-    border-top: 1px solid var(--line);
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 56px;
-    padding: 0;
-    margin: 0;
-}
-.app-nav .nav-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-decoration: none;
-    color: var(--ink-2);
-    gap: 2px;
-    position: relative;
-    flex: 1;
-    height: 100%;
-    padding: 4px 0;
-    border-radius: 0;
-    min-width: 0;
-}
-.app-nav .nav-item:hover { color: var(--ink); }
-.app-nav .nav-item.active { color: var(--ink); }
-.app-nav .nav-item.active::after {
-    content: '';
-    position: absolute;
-    background: var(--ink);
-    border-radius: 2px;
-    top: 0;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 24px;
-    height: 3px;
-}
-.app-nav .nav-icon { width: 20px; height: 20px; flex-shrink: 0; }
-.app-nav .nav-label { font-size: 10px; font-weight: 500; line-height: 1; white-space: nowrap; }
-
-/* Desktop: left rail */
-@media (min-width: 769px) {
-    .app-nav {
-        right: auto;
-        top: 0;
-        width: 72px;
-        height: auto;
-        flex-direction: column;
-        justify-content: flex-start;
-        padding: 20px 0;
-        gap: 4px;
-        border-top: none;
-        border-right: 1px solid var(--line);
-    }
-    .app-nav .nav-item {
-        flex: none;
-        width: 56px;
-        height: 48px;
-        border-radius: 12px;
-        padding: 6px 0 2px;
-    }
-    .app-nav .nav-item:hover { background: var(--panel); }
-    .app-nav .nav-item.active { background: var(--panel); }
-    .app-nav .nav-item.active::after {
-        top: 50%; left: 0;
-        transform: translateY(-50%);
-        width: 3px; height: 20px;
-    }
-    .app-nav .nav-icon { width: 22px; height: 22px; }
-    .app-nav .nav-label { font-size: 11px; }
-    body { padding-left: 92px !important; padding-bottom: 20px !important; }
-}
-@media (max-width: 768px) {
-    body { padding-bottom: 60px !important; }
-}
-.theme-toggle {
-    border: none;
-    cursor: pointer;
-}
-@media (min-width: 769px) {
-    .theme-toggle {
-        margin-top: auto;
-    }
-}
-/* Account and Logout sit next to the theme toggle; the logout form must not become a flex item itself */
-.nav-logout-form { display: contents; }
-.app-nav button.nav-item { background: none; border: none; font: inherit; cursor: pointer; }
-.app-nav .nav-label { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-@media (max-width: 768px) {
-    .app-nav .nav-item-compact { flex: 0 0 44px; }
-    .app-nav .nav-item-compact .nav-label { display: none; }
-}
-</style>
-<nav class="app-nav" role="navigation" aria-label="Main">
-    <a href="/" class="nav-item{{ ' active' if active == 'dashboard' else '' }}">
-        <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>
-            <polyline points="9 22 9 12 15 12 15 22"/>
-        </svg>
-        <span class="nav-label">Home</span>
-    </a>
-    <a href="/label" class="nav-item{{ ' active' if active == 'label' else '' }}">
-        <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/>
-            <line x1="7" y1="7" x2="7.01" y2="7"/>
-        </svg>
-        <span class="nav-label">Label</span>
-    </a>
-    <a href="/training" class="nav-item{{ ' active' if active == 'training' else '' }}">
-        <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-        </svg>
-        <span class="nav-label">Training</span>
-    </a>
-    <a href="/roi-config" class="nav-item{{ ' active' if active == 'roi' else '' }}">
-        <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"/>
-            <line x1="22" y1="12" x2="18" y2="12"/>
-            <line x1="6" y1="12" x2="2" y2="12"/>
-            <line x1="12" y1="6" x2="12" y2="2"/>
-            <line x1="12" y1="22" x2="12" y2="18"/>
-        </svg>
-        <span class="nav-label">ROI</span>
-    </a>
-    {% if arrows_mode is defined and arrows_mode() == 'calibrated' %}
-    <a href="/calibration" class="nav-item{{ ' active' if active == 'calibration' else '' }}">
-        <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2a10 10 0 1 0 10 10"/>
-            <path d="M12 12l6-6"/>
-            <circle cx="12" cy="12" r="2"/>
-            <path d="M16 2h6v6"/>
-        </svg>
-        <span class="nav-label">Calib</span>
-    </a>
-    {% endif %}
-    <a href="/config-editor" class="nav-item{{ ' active' if active == 'config' else '' }}">
-        <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/>
-        </svg>
-        <span class="nav-label">Config</span>
-    </a>
-    <button class="nav-item theme-toggle" onclick="cycleTheme()" aria-label="Toggle theme">
-        <svg class="nav-icon theme-icon-auto" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
-            <line x1="8" y1="21" x2="16" y2="21"/>
-            <line x1="12" y1="17" x2="12" y2="21"/>
-        </svg>
-        <svg class="nav-icon theme-icon-light" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
-            <circle cx="12" cy="12" r="5"/>
-            <line x1="12" y1="1" x2="12" y2="3"/>
-            <line x1="12" y1="21" x2="12" y2="23"/>
-            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
-            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-            <line x1="1" y1="12" x2="3" y2="12"/>
-            <line x1="21" y1="12" x2="23" y2="12"/>
-            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
-            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-        </svg>
-        <svg class="nav-icon theme-icon-dark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-        </svg>
-        <span class="nav-label theme-label">Auto</span>
-    </button>
-    <a href="/account" class="nav-item nav-item-compact{{ ' active' if active == 'account' else '' }}" aria-label="Account" title="Account">
-        <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/>
-            <circle cx="12" cy="7" r="4"/>
-        </svg>
-        <span class="nav-label">Account</span>
-    </a>
-    <form method="post" action="/logout" class="nav-logout-form">
-        <button type="submit" class="nav-item nav-item-compact nav-logout" aria-label="Log out" title="Log out">
-            <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/>
-                <polyline points="16 17 21 12 16 7"/>
-                <line x1="21" y1="12" x2="9" y2="12"/>
-            </svg>
-            <span class="nav-label">Logout</span>
-        </button>
-    </form>
+{%- import '_icons.html' as icons -%}
+{%- set active = nav_active|default('') -%}
+{%- set entries = [
+    ('dashboard', '/', icons.icon('house'), 'Home'),
+    ('label', '/label', icons.icon('tag'), 'Label'),
+    ('training', '/training', icons.icon('zap'), 'Training'),
+    ('roi', '/roi-config', icons.icon('crosshair'), 'ROI'),
+    ('calibration', '/calibration', icons.icon('gauge'), 'Calib'),
+    ('config', '/config-editor', icons.icon('settings'), 'Config'),
+    ('account', '/account', icons.icon('user'), 'Account'),
+] -%}
+{#- Rail on the left, bottom bar on phones. Theme and logout are on the Account page. -#}
+<nav class="wm-rail" aria-label="Main">
+    <div>
+        {%- for key, href, icon, name in entries %}
+        {%- if key != 'calibration' or (arrows_mode is defined and arrows_mode() == 'calibrated') %}
+        <a href="{{ href }}"{{ ' aria-current="page"'|safe if key == active }}{{ ' class="end"'|safe if key == 'account' }}>
+            {{ icon }}
+            <span>{{ name }}</span>
+        </a>
+        {%- endif %}
+        {%- endfor %}
+    </div>
 </nav>
-<script>
-function cycleTheme() {
-    var current = localStorage.getItem('theme') || 'auto';
-    var next = current === 'auto' ? 'light' : current === 'light' ? 'dark' : 'auto';
-    localStorage.setItem('theme', next);
-    document.documentElement.setAttribute('data-theme', next);
-    updateThemeIcon(next);
-}
-
-function updateThemeIcon(theme) {
-    document.querySelectorAll('.theme-icon-auto, .theme-icon-light, .theme-icon-dark').forEach(function(el) {
-        el.style.display = 'none';
-    });
-    var active = document.querySelector('.theme-icon-' + theme);
-    if (active) active.style.display = '';
-    var label = document.querySelector('.theme-label');
-    if (label) label.textContent = theme.charAt(0).toUpperCase() + theme.slice(1);
-}
-
-document.addEventListener('DOMContentLoaded', function() {
-    updateThemeIcon(localStorage.getItem('theme') || 'auto');
-});
-</script>

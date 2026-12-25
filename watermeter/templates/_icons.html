@@ -4,12 +4,26 @@
 
     SHA-256 of the published files, compared by a unit test:
     check f67152c462edce2d844111dff32d290136c30c7e8b7ce5d3db3b5edea9105734
+    crosshair 8da2958811c9cb97462a1788b92608ede92739a323d89be36a7fd67eb63a0460
+    gauge acc42f543dd7ff3b43d5e7d45b021e3ceb4848e18e358ac4a4d6127d906ac8bf
+    house f667a43942e178cbc0414c1bb4a5ab98738a7e940272e131fa55e3d51533ba92
     refresh-cw 0985f94eba2cfda5dc9eca3bb90563a55aa7bc22c79e0a65d69627a5eb955038
-    tag a22baa762b43d9356129152880010e3341ad76651e46bd938ff2faf142a0e028 -#}
+    settings baf1882142451c462eb61d858e355669a4e0e8cb22d5f6e02af0e23f85d4172e
+    tag a22baa762b43d9356129152880010e3341ad76651e46bd938ff2faf142a0e028
+    user 3264e11b2301df44e9fe9b6fc9b30a005f3a93b29e6e4c6048a838320fd2e30e
+    x b9979608ca8f8a909616b61feda50c01d400652e5dde9ffdf710c20db82b71a5
+    zap cafee6e07dbb08503b3a561cdc4d885de70b3bde73386c03aa4727538a9a46ac -#}
 {%- set paths = {
     'check': '<path d="M20 6 9 17l-5-5" />',
+    'crosshair': '<circle cx="12" cy="12" r="10" /><line x1="22" x2="18" y1="12" y2="12" /><line x1="6" x2="2" y1="12" y2="12" /><line x1="12" x2="12" y1="6" y2="2" /><line x1="12" x2="12" y1="22" y2="18" />',
+    'gauge': '<path d="m12 14 4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" />',
+    'house': '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />',
     'refresh-cw': '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" />',
+    'settings': '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" />',
     'tag': '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" /><circle cx="7.5" cy="7.5" r=".5" fill="currentColor" />',
+    'user': '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />',
+    'x': '<path d="M18 6 6 18" /><path d="m6 6 12 12" />',
+    'zap': '<path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z" />',
 } -%}
 {%- macro icon(name) -%}
 <svg class="wm-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{{ paths[name] | safe }}</svg>

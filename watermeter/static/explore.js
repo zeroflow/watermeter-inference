@@ -175,8 +175,8 @@ function clearImageGrid() {
 function showMessage(text, type) {
     var el = document.getElementById('message');
     el.textContent = text;
-    el.className = 'message ' + type;
-    setTimeout(function() { el.className = 'message'; }, 5000);
+    el.className = 'wm-status wm-toast' + (type === 'error' ? ' fault' : '');
+    setTimeout(function() { el.textContent = ''; }, 5000);
 }
 
 // --- Image Selection & Bulk Actions ---
@@ -332,7 +332,7 @@ function updateSidebarCount(delta) {
 function showResultGone(kind, message) {
     document.getElementById(kind + '-results').style.display = 'none';
     var statusEl = document.getElementById(kind + '-status');
-    statusEl.className = 'tool-status error';
+    statusEl.className = 'wm-status tool-status fault';
     statusEl.textContent = message;
 }
 
@@ -350,7 +350,7 @@ async function startMislabelScan() {
     sectionEl.style.display = 'block';
     resultsEl.style.display = 'none';
 
-    statusEl.className = 'tool-status scanning';
+    statusEl.className = 'wm-status tool-status';
     statusEl.textContent = 'Scanning ground truth against the active model...';
 
     try {
@@ -362,19 +362,19 @@ async function startMislabelScan() {
         var data = await resp.json();
 
         if (!resp.ok || !data.success) {
-            statusEl.className = 'tool-status error';
+            statusEl.className = 'wm-status tool-status fault';
             statusEl.textContent = data.detail || data.message || 'Scan failed';
             return;
         }
 
-        statusEl.className = 'tool-status complete';
+        statusEl.className = 'wm-status tool-status';
         statusEl.textContent = 'Scanned ' + data.total_scanned + ' images. Found ' + data.total_suspects + ' suspect(s).';
 
         if (data.suspects.length > 0) {
             renderMislabelResults(data.suspects);
         }
     } catch (err) {
-        statusEl.className = 'tool-status error';
+        statusEl.className = 'wm-status tool-status fault';
         statusEl.textContent = 'Network error: ' + err.message;
     } finally {
         btn.disabled = false;
@@ -484,7 +484,7 @@ async function startPrunePreview() {
     sectionEl.style.display = 'block';
     resultsEl.style.display = 'none';
 
-    statusEl.className = 'tool-status scanning';
+    statusEl.className = 'wm-status tool-status';
     statusEl.textContent = 'Analyzing ground truth for near-duplicate clusters...';
 
     try {
@@ -496,22 +496,22 @@ async function startPrunePreview() {
         var data = await resp.json();
 
         if (!resp.ok || !data.success) {
-            statusEl.className = 'tool-status error';
+            statusEl.className = 'wm-status tool-status fault';
             statusEl.textContent = data.message || 'Preview failed';
             return;
         }
 
         if (data.total_removable === 0) {
-            statusEl.className = 'tool-status complete';
+            statusEl.className = 'wm-status tool-status';
             statusEl.textContent = 'Dataset balanced. No pruning needed (' + data.total_before + ' images).';
             return;
         }
 
-        statusEl.className = 'tool-status complete';
+        statusEl.className = 'wm-status tool-status';
         statusEl.textContent = 'Found ' + data.total_removable + ' removable out of ' + data.total_before + '.';
         renderPrunePreview(data);
     } catch (err) {
-        statusEl.className = 'tool-status error';
+        statusEl.className = 'wm-status tool-status fault';
         statusEl.textContent = 'Network error: ' + err.message;
     } finally {
         btn.disabled = false;

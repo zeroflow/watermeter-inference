@@ -15,6 +15,8 @@
 
         .editor-toolbar {
             display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
             justify-content: space-between;
             align-items: center;
             padding: 12px 16px;
@@ -30,6 +32,7 @@
 
         .editor-toolbar-right {
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             gap: 12px;
         }
@@ -58,45 +61,6 @@
             border-radius: 0 0 8px 8px;
         }
 
-        .save-btn {
-            padding: 8px 20px;
-            font-size: 14px;
-            font-weight: 600;
-            color: var(--text-on-primary);
-            background: var(--primary);
-            border: none;
-            border-radius: 6px;
-            cursor: pointer;
-            transition: background 0.2s;
-        }
-
-        .save-btn:hover {
-            background: var(--primary-dark);
-        }
-
-        .save-btn:disabled {
-            background: transparent;
-            color: var(--text-light);
-            border: 1px solid var(--border);
-            cursor: not-allowed;
-        }
-
-        .reload-btn {
-            padding: 8px 16px;
-            font-size: 14px;
-            font-weight: 500;
-            color: var(--text-dark);
-            background: var(--bg-surface);
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-
-        .reload-btn:hover {
-            background: var(--bg-light);
-        }
-
         .editor-info {
             display: flex;
             align-items: center;
@@ -111,50 +75,6 @@
             border-radius: 4px;
             font-family: var(--font-mono);
             font-size: 12px;
-        }
-
-        .message-toast {
-            position: fixed;
-            bottom: 20px;
-            right: 20px;
-            padding: 12px 20px;
-            border-radius: 8px;
-            font-weight: 500;
-            z-index: 1000;
-            display: none;
-            animation: slideUp 0.3s ease;
-        }
-
-        @keyframes slideUp {
-            from {
-                transform: translateY(20px);
-                opacity: 0;
-            }
-            to {
-                transform: translateY(0);
-                opacity: 1;
-            }
-        }
-
-        .message-toast.success {
-            background: var(--success-bg);
-            border: 1px solid var(--success);
-            color: var(--success-text);
-            display: block;
-        }
-
-        .message-toast.error {
-            background: var(--danger-bg);
-            border: 1px solid var(--danger);
-            color: var(--danger-text);
-            display: block;
-        }
-
-        .message-toast.info {
-            background: var(--info-bg);
-            border: 1px solid var(--info-text);
-            color: var(--info-text);
-            display: block;
         }
 
         .loading-overlay {
@@ -225,52 +145,6 @@
             margin-top: 4px;
         }
 
-        .toggle-switch {
-            position: relative;
-            display: inline-block;
-            width: 52px;
-            height: 28px;
-            flex-shrink: 0;
-        }
-
-        .toggle-switch input[type="checkbox"] {
-            opacity: 0;
-            width: 0;
-            height: 0;
-        }
-
-        .toggle-slider {
-            position: absolute;
-            cursor: pointer;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background-color: var(--border-input);
-            transition: 0.3s;
-            border-radius: 28px;
-        }
-
-        .toggle-slider:before {
-            position: absolute;
-            content: "";
-            height: 20px;
-            width: 20px;
-            left: 4px;
-            bottom: 4px;
-            background-color: var(--bg-surface);
-            transition: 0.3s;
-            border-radius: 50%;
-        }
-
-        .toggle-switch input:checked + .toggle-slider {
-            background-color: var(--primary);
-        }
-
-        .toggle-switch input:checked + .toggle-slider:before {
-            transform: translateX(24px);
-        }
-
         .danger-zone {
             margin-top: 32px;
             padding: 20px;
@@ -286,9 +160,14 @@
 
         .danger-zone-item {
             display: flex;
+            flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
             gap: 16px;
+        }
+
+        .danger-zone-item > :first-child {
+            flex: 1 1 260px;
         }
 
         .danger-zone-item p {
@@ -297,20 +176,8 @@
             margin-top: 4px;
         }
 
-        .btn-danger {
-            background: var(--bg-surface);
-            color: var(--text-dark);
-            white-space: nowrap;
-            padding: 8px 16px;
-            font-size: 14px;
-            font-weight: 500;
-            border: 1px solid var(--border-input);
-            border-radius: 6px;
-            cursor: pointer;
-        }
-
-        .btn-danger:hover {
-            background: var(--bg-inset);
+        .meter-value-input {
+            width: 190px;
         }
     </style>
 </head>
@@ -326,12 +193,11 @@
                 <h3>Settings</h3>
                 <div class="settings-item">
                     <div>
-                        <strong>Home Assistant Publishing</strong>
+                        <strong id="ha-publish-title">Home Assistant Publishing</strong>
                         <p>Enable or disable MQTT publishing to Home Assistant.</p>
                     </div>
-                    <label class="toggle-switch">
-                        <input type="checkbox" id="ha-publish-toggle" onchange="toggleHaPublish()">
-                        <span class="toggle-slider"></span>
+                    <label class="wm-check">
+                        <input type="checkbox" role="switch" class="wm-switch" id="ha-publish-toggle" aria-labelledby="ha-publish-title" onchange="toggleHaPublish()">
                     </label>
                 </div>
             </div>
@@ -340,14 +206,14 @@
                 <h3>Danger Zone</h3>
                 <div class="danger-zone-item">
                     <div>
-                        <strong>Set Meter Value</strong>
+                        <strong id="meter-value-title">Set Meter Value</strong>
                         <p>Manually override the current meter reading. Use this to initialize or correct the meter value.</p>
                     </div>
                     <div style="display: flex; gap: 8px; align-items: center;">
                         <input type="number" id="meter-value-input"
                                step="0.0001" min="0" placeholder="e.g. 34.8961"
-                               style="width: 160px; padding: 8px 12px; border: 1px solid var(--border-input); border-radius: 6px; font-size: 14px; color: var(--text-dark); background: var(--bg-surface);">
-                        <button class="btn-danger" onclick="setMeterValue()">
+                               class="wm-input meter-value-input" aria-labelledby="meter-value-title">
+                        <button class="wm-btn" onclick="setMeterValue()">
                             Set Value
                         </button>
                     </div>
@@ -357,7 +223,7 @@
                         <strong>Reset Previous Value</strong>
                         <p>Clear the stored previous meter reading and all historical state. The next reading will be accepted without plausibility checks.</p>
                     </div>
-                    <button class="btn-danger" onclick="resetReadings()">
+                    <button class="wm-btn" onclick="resetReadings()">
                         Reset Readings
                     </button>
                 </div>
@@ -372,14 +238,15 @@
                     <div class="editor-toolbar-right">
                         <div class="editor-info">
                             <kbd>Ctrl+S</kbd> Save
+                            <span id="editor-tab-hint" hidden><kbd>Ctrl+M</kbd> Tab key leaves the editor</span>
                         </div>
-                        <a href="/roi-config?setup=1" class="reload-btn" title="Run the setup wizard to configure camera and ROIs">
+                        <a href="/roi-config?setup=1" class="wm-btn" title="Run the setup wizard to configure camera and ROIs">
                             Setup Wizard
                         </a>
-                        <button class="reload-btn" onclick="loadConfig()" title="Reload config from file">
+                        <button class="wm-btn" onclick="loadConfig()" title="Reload config from file">
                             Reload
                         </button>
-                        <button id="save-btn" class="save-btn" onclick="saveConfig()" disabled>
+                        <button id="save-btn" class="wm-btn primary" onclick="saveConfig()" disabled>
                             Save Config
                         </button>
                     </div>
@@ -397,7 +264,7 @@
         </main>
     </div>
 
-    <div id="message-toast" class="message-toast"></div>
+    <div id="message-toast" class="wm-status wm-toast" role="status"></div>
 
     <!-- Loads the Monaco editor from its CDN, or falls back to a plain text field -->
     <script src="/static/config-editor.js?v={{ build_id() }}"></script>

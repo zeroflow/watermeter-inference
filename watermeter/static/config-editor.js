@@ -92,6 +92,9 @@ function initMonaco() {
         formatOnType: false,
     });
 
+    // In the editor the Tab key writes, so say how to get out with the keyboard
+    document.getElementById('editor-tab-hint').hidden = false;
+
     // Listen for theme changes and update Monaco editor
     const observer = new MutationObserver((mutations) => {
         mutations.forEach((mutation) => {
@@ -216,19 +219,19 @@ let hideMessageTimer = null;
 function showMessage(text, type, keep = false) {
     const toast = document.getElementById('message-toast');
     toast.textContent = text;
-    toast.className = 'message-toast ' + type;
+    toast.className = 'wm-status wm-toast' + (type === 'error' ? ' fault' : '');
 
     // Auto-hide after 4 seconds, unless the message stands until the next one
     clearTimeout(hideMessageTimer);
     if (keep) return;
     hideMessageTimer = setTimeout(() => {
-        toast.className = 'message-toast';
+        toast.textContent = '';
     }, 4000);
 }
 
 function hideMessage() {
     clearTimeout(hideMessageTimer);
-    document.getElementById('message-toast').className = 'message-toast';
+    document.getElementById('message-toast').textContent = '';
 }
 
 // Reset and manual value are applied after a running reading, and only then does the server answer

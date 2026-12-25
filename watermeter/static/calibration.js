@@ -21,10 +21,9 @@
     function showMessage(text, isError) {
         const el = $('cal-message');
         el.textContent = text;
-        el.className = 'cal-message ' + (isError ? 'cal-message-error' : 'cal-message-ok');
-        el.hidden = false;
+        el.className = 'wm-status wm-toast' + (isError ? ' fault' : '');
         clearTimeout(showMessage.timer);
-        showMessage.timer = setTimeout(() => { el.hidden = true; }, 6000);
+        showMessage.timer = setTimeout(() => { el.textContent = ''; }, 6000);
     }
 
     async function api(method, url, body) {
@@ -97,7 +96,7 @@
         lines.forEach(([text, kind]) => {
             const p = document.createElement('p');
             p.textContent = text;
-            if (kind) p.className = 'cal-warn';
+            if (kind) p.className = 'wm-status check';
             body.appendChild(p);
         });
     }
@@ -193,7 +192,7 @@
             card.appendChild(badge);
             if (d.stale) {
                 const w = document.createElement('div');
-                w.className = 'cal-warn';
+                w.className = 'wm-status check';
                 w.textContent = 'ROI changed – recalibrate';
                 card.appendChild(w);
             }
@@ -203,15 +202,15 @@
         actions.className = 'cal-dial-actions';
         const busy = jobBusy(st);
         if (pivotEdit && pivotEdit.id === id) {
-            const apply = button('Apply', 'btn btn-primary', () => applyPivot(id));
+            const apply = button('Apply', 'wm-btn small primary', () => applyPivot(id));
             apply.disabled = pivotEdit.x == null || busy;
-            actions.append(apply, button('Cancel', 'btn btn-secondary', () => { pivotEdit = null; render(); }));
+            actions.append(apply, button('Cancel', 'wm-btn small', () => { pivotEdit = null; render(); }));
         } else {
-            const set = button('Set pivot', 'btn btn-secondary', () => { pivotEdit = { id, x: null, y: null }; render(); });
+            const set = button('Set pivot', 'wm-btn small', () => { pivotEdit = { id, x: null, y: null }; render(); });
             set.disabled = busy || pivotEdit !== null;
             actions.appendChild(set);
             if (d && d.pivot_source === 'manual') {
-                const auto = button('Automatic', 'btn btn-secondary', () => clearPivot(id));
+                const auto = button('Automatic', 'wm-btn small', () => clearPivot(id));
                 auto.disabled = busy;
                 actions.appendChild(auto);
             }

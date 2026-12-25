@@ -8,14 +8,14 @@
 
             if (!url) {
                 status.textContent = 'Please enter a URL.';
-                status.style.color = 'var(--danger)';
+                status.className = 'wm-status fault';
                 return;
             }
 
             btn.disabled = true;
             btn.textContent = 'Testing...';
             status.textContent = 'Connecting to device...';
-            status.style.color = 'var(--text-light)';
+            status.className = 'wm-muted';
 
             try {
                 const resp = await fetch('/api/roi/image-source', {
@@ -27,7 +27,7 @@
 
                 if (data.success) {
                     status.textContent = data.message;
-                    status.style.color = 'var(--success)';
+                    status.className = 'wm-status';
                     document.getElementById('image-source-url').value = data.url;
                     document.getElementById('image-source-secret-hint').hidden = !data.secret_stored;
                     // Hide step 0, reload image onto canvas
@@ -35,11 +35,11 @@
                     fetchAndReload();
                 } else {
                     status.textContent = data.message;
-                    status.style.color = 'var(--danger)';
+                    status.className = 'wm-status fault';
                 }
             } catch (e) {
                 status.textContent = 'Connection failed: ' + e.message;
-                status.style.color = 'var(--danger)';
+                status.className = 'wm-status fault';
             } finally {
                 btn.disabled = false;
                 btn.textContent = 'Test & Save';
@@ -617,20 +617,20 @@
                 <div class="digit-box" id="digit-${i + 1}-box">
                     <div class="digit-header">
                         <span class="digit-label">Digit ${i + 1} <small>(×${placeValue})</small></span>
-                        <button class="btn btn-small btn-secondary" onclick="selectDigitInPicture(${i})">Select in Picture</button>
+                        <button class="wm-btn small" onclick="selectDigitInPicture(${i})">Select in Picture</button>
                     </div>
                     <div class="digit-inputs">
                         <div class="input-row">
                             <label>X:</label>
-                            <input type="number" id="digit-${i + 1}-x" min="0" max="1" step="0.005" value="0" onchange="updateDigitFromInput(${i})">
+                            <input type="number" id="digit-${i + 1}-x" aria-label="Digit ${i + 1}, X" min="0" max="1" step="0.005" value="0" onchange="updateDigitFromInput(${i})" class="wm-input">
                             <label>Y:</label>
-                            <input type="number" id="digit-${i + 1}-y" min="0" max="1" step="0.005" value="0" onchange="updateDigitFromInput(${i})">
+                            <input type="number" id="digit-${i + 1}-y" aria-label="Digit ${i + 1}, Y" min="0" max="1" step="0.005" value="0" onchange="updateDigitFromInput(${i})" class="wm-input">
                         </div>
                         <div class="input-row">
                             <label>W:</label>
-                            <input type="number" id="digit-${i + 1}-w" min="0" max="1" step="0.005" value="0.1" onchange="updateDigitFromInput(${i})">
+                            <input type="number" id="digit-${i + 1}-w" aria-label="Digit ${i + 1}, Width" min="0" max="1" step="0.005" value="0.1" onchange="updateDigitFromInput(${i})" class="wm-input">
                             <label>H:</label>
-                            <input type="number" id="digit-${i + 1}-h" min="0" max="1" step="0.005" value="0.1" onchange="updateDigitFromInput(${i})">
+                            <input type="number" id="digit-${i + 1}-h" aria-label="Digit ${i + 1}, Height" min="0" max="1" step="0.005" value="0.1" onchange="updateDigitFromInput(${i})" class="wm-input">
                         </div>
                     </div>
                     <div class="digit-preview" id="digit-${i + 1}-preview">
@@ -899,7 +899,7 @@
                 <div class="completed-step">
                     <div class="completed-step-header">
                         <span class="completed-step-title">Step 1: Image Correction</span>
-                        <button class="btn btn-small btn-secondary" onclick="changeRotation()">Change</button>
+                        <button class="wm-btn small" onclick="changeRotation()">Change</button>
                     </div>
                     <div class="completed-step-data">
                         <span class="completed-value">Lens: ${(savedFisheye || 0).toFixed(2)}, Rotation: ${savedRotation.toFixed(1)}°</span>
@@ -916,7 +916,7 @@
                 <div class="completed-step">
                     <div class="completed-step-header">
                         <span class="completed-step-title">Step 2: Markers</span>
-                        <button class="btn btn-small btn-secondary" onclick="changeMarkers()">Change</button>
+                        <button class="wm-btn small" onclick="changeMarkers()">Change</button>
                     </div>
                     <div class="completed-step-data completed-step-images">
                         <img src="/api/roi/marker-image/1?t=${t}" alt="M1" onerror="this.style.display='none'">
@@ -945,7 +945,7 @@
                 <div class="completed-step">
                     <div class="completed-step-header">
                         <span class="completed-step-title">Step 3: Digits</span>
-                        <button class="btn btn-small btn-secondary" onclick="changeDigits()">Change</button>
+                        <button class="wm-btn small" onclick="changeDigits()">Change</button>
                     </div>
                     <div class="completed-step-data completed-step-digits">
                         ${digitsHtml}
@@ -973,7 +973,7 @@
                 <div class="completed-step completed-step-analog">
                     <div class="completed-step-header">
                         <span class="completed-step-title">Step 4: Analogs</span>
-                        <button class="btn btn-small btn-secondary" onclick="changeAnalogs()">Change</button>
+                        <button class="wm-btn small" onclick="changeAnalogs()">Change</button>
                     </div>
                     <div class="completed-step-data completed-step-analogs">
                         ${analogsHtml}
@@ -1011,20 +1011,20 @@
                 <div class="analog-box" id="analog-${i + 1}-box">
                     <div class="analog-header">
                         <span class="analog-label">Analog ${i + 1} <small>(${placeLabel})</small></span>
-                        <button class="btn btn-small btn-secondary" onclick="selectAnalogInPicture(${i})">Select in Picture</button>
+                        <button class="wm-btn small" onclick="selectAnalogInPicture(${i})">Select in Picture</button>
                     </div>
                     <div class="analog-inputs">
                         <div class="input-row">
                             <label>X:</label>
-                            <input type="number" id="analog-${i + 1}-x" min="0" max="1" step="0.005" value="0" onchange="updateAnalogFromInput(${i})">
+                            <input type="number" id="analog-${i + 1}-x" aria-label="Analog ${i + 1}, X" min="0" max="1" step="0.005" value="0" onchange="updateAnalogFromInput(${i})" class="wm-input">
                             <label>Y:</label>
-                            <input type="number" id="analog-${i + 1}-y" min="0" max="1" step="0.005" value="0" onchange="updateAnalogFromInput(${i})">
+                            <input type="number" id="analog-${i + 1}-y" aria-label="Analog ${i + 1}, Y" min="0" max="1" step="0.005" value="0" onchange="updateAnalogFromInput(${i})" class="wm-input">
                         </div>
                         <div class="input-row">
                             <label>W:</label>
-                            <input type="number" id="analog-${i + 1}-w" min="0" max="1" step="0.005" value="0.1" onchange="updateAnalogFromInput(${i})">
+                            <input type="number" id="analog-${i + 1}-w" aria-label="Analog ${i + 1}, Width" min="0" max="1" step="0.005" value="0.1" onchange="updateAnalogFromInput(${i})" class="wm-input">
                             <label>H:</label>
-                            <input type="number" id="analog-${i + 1}-h" min="0" max="1" step="0.005" value="0.1" onchange="updateAnalogFromInput(${i})">
+                            <input type="number" id="analog-${i + 1}-h" aria-label="Analog ${i + 1}, Height" min="0" max="1" step="0.005" value="0.1" onchange="updateAnalogFromInput(${i})" class="wm-input">
                         </div>
                     </div>
                     <div class="analog-preview" id="analog-${i + 1}-preview">

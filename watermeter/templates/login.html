@@ -6,21 +6,23 @@
     <title>Log in - Watermeter</title>
     {% include '_theme.html' %}
 </head>
-<body class="auth-page">
+<body class="wm auth-page">
     <main class="auth-card">
         <h1>Log in</h1>
-        <p class="auth-lead">Enter the admin password to open Watermeter.</p>
+        <p class="wm-muted">Enter the admin password to open Watermeter.</p>
         {% if error %}
-        <div class="auth-error" role="alert">{{ error }}</div>
+        <div class="wm-status fault" role="alert">{{ error }}</div>
         {% endif %}
         <form method="post" action="/login" class="auth-form">
             <input type="text" name="username" value="admin" autocomplete="username" class="visually-hidden" tabindex="-1" aria-hidden="true">
             <input type="hidden" name="next" value="{{ next }}">
-            <label for="login-password">Password</label>
-            <input type="password" id="login-password" name="password" autocomplete="current-password" required autofocus>
-            <button type="submit" class="btn btn-primary">Log in</button>
+            <div class="wm-field">
+                <label for="login-password">Password</label>
+                <input type="password" id="login-password" name="password" autocomplete="current-password" required autofocus class="wm-input">
+            </div>
+            <button type="submit" class="wm-btn primary">Log in</button>
         </form>
-        <p class="auth-hint">Forgot it? <a href="{{ recovery_url }}">See README</a></p>
+        <p class="wm-muted">Forgot it? <a href="{{ recovery_url }}">See README</a></p>
     </main>
     <script src="/static/auth-form.js?v={{ build_id() }}"></script>
 </body>

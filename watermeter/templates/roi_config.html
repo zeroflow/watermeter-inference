@@ -13,7 +13,7 @@
         <header>
             <h1>ROI Configuration</h1>
             <div class="header-actions">
-                <button id="reload-btn" class="btn btn-primary" onclick="fetchAndReload()">
+                <button id="reload-btn" class="wm-btn" onclick="fetchAndReload()">
                     Reload Image
                 </button>
             </div>
@@ -32,14 +32,15 @@
                 <p class="step-description">Enter the URL of your AI-on-the-edge device's camera image.</p>
                 <div class="image-source-controls">
                     <input type="url" id="image-source-url" value="{{ image_src }}"
-                           placeholder="http://192.168.1.x/img_tmp/alg.jpg" class="image-source-input">
-                    <button id="test-image-btn" class="btn btn-primary" onclick="testImageSource()">Test &amp; Save</button>
+                           placeholder="http://192.168.1.x/img_tmp/alg.jpg" class="wm-input image-source-input"
+                           aria-label="Camera image URL">
+                    <button id="test-image-btn" class="wm-btn primary" onclick="testImageSource()">Test &amp; Save</button>
                 </div>
                 <p id="image-source-secret-hint" class="optional-hint"{% if not camera_secret_stored %} hidden{% endif %}>
                     Credentials are set and shown as <code>__stored_secret__</code>. Leave that text to keep them,
                     overwrite it to replace them, or delete it to remove them.
                 </p>
-                <div id="image-source-status"></div>
+                <div id="image-source-status" role="status"></div>
             </section>
 
             <!-- Completed Steps Container -->
@@ -49,7 +50,7 @@
             {% set amode = arrows_mode() if arrows_mode is defined else 'model' %}
             <div class="arrows-mode-row">
                 <label for="arrows-mode-select">Arrow reading</label>
-                <select id="arrows-mode-select" onchange="setArrowsMode(this.value)">
+                <select id="arrows-mode-select" onchange="setArrowsMode(this.value)" class="wm-input">
                     <option value="model"{{ ' selected' if amode == 'model' }}>ML model</option>
                     <option value="opencv"{{ ' selected' if amode == 'opencv' }}>OpenCV (colour threshold)</option>
                     <option value="calibrated"{{ ' selected' if amode == 'calibrated' }}>Calibrated (most precise)</option>
@@ -104,8 +105,8 @@
                         </div>
                     </div>
                     <div class="step-actions" style="margin-top: 1rem;">
-                        <button class="btn btn-secondary" onclick="resetStep1()">Reset</button>
-                        <button id="save-rotation-btn" class="btn btn-primary" onclick="saveRotation()">Save</button>
+                        <button class="wm-btn" onclick="resetStep1()">Reset</button>
+                        <button id="save-rotation-btn" class="wm-btn primary" onclick="saveRotation()">Save</button>
                     </div>
                 </div>
                 <div id="rotation-saved" class="step-content step-saved" style="display: none;">
@@ -115,7 +116,7 @@
                             Lens: <span id="saved-fisheye-value">0.00</span>,
                             Rotation: <span id="saved-rotation-value">0.0</span>&deg;
                         </div>
-                        <button class="btn btn-secondary" onclick="restartRotation()">Restart</button>
+                        <button class="wm-btn" onclick="restartRotation()">Restart</button>
                     </div>
                 </div>
             </section>
@@ -131,20 +132,20 @@
                         <div class="marker-box" id="marker-1-box">
                             <div class="marker-header">
                                 <span class="marker-label">Marker 1</span>
-                                <button class="btn btn-small btn-secondary" onclick="selectMarkerInPicture(0)">Select in Picture</button>
+                                <button class="wm-btn small" onclick="selectMarkerInPicture(0)">Select in Picture</button>
                             </div>
                             <div class="marker-inputs">
                                 <div class="input-row">
                                     <label>X:</label>
-                                    <input type="number" id="marker-1-x" min="0" max="1" step="0.001" value="0" onchange="updateMarkerFromInput(0)">
+                                    <input type="number" id="marker-1-x" aria-label="Marker 1, X" min="0" max="1" step="0.001" value="0" onchange="updateMarkerFromInput(0)" class="wm-input">
                                     <label>Y:</label>
-                                    <input type="number" id="marker-1-y" min="0" max="1" step="0.001" value="0" onchange="updateMarkerFromInput(0)">
+                                    <input type="number" id="marker-1-y" aria-label="Marker 1, Y" min="0" max="1" step="0.001" value="0" onchange="updateMarkerFromInput(0)" class="wm-input">
                                 </div>
                                 <div class="input-row">
                                     <label>W:</label>
-                                    <input type="number" id="marker-1-w" min="0" max="1" step="0.001" value="0.1" onchange="updateMarkerFromInput(0)">
+                                    <input type="number" id="marker-1-w" aria-label="Marker 1, Width" min="0" max="1" step="0.001" value="0.1" onchange="updateMarkerFromInput(0)" class="wm-input">
                                     <label>H:</label>
-                                    <input type="number" id="marker-1-h" min="0" max="1" step="0.001" value="0.1" onchange="updateMarkerFromInput(0)">
+                                    <input type="number" id="marker-1-h" aria-label="Marker 1, Height" min="0" max="1" step="0.001" value="0.1" onchange="updateMarkerFromInput(0)" class="wm-input">
                                 </div>
                             </div>
                             <div class="marker-preview" id="marker-1-preview">
@@ -156,20 +157,20 @@
                         <div class="marker-box" id="marker-2-box">
                             <div class="marker-header">
                                 <span class="marker-label">Marker 2</span>
-                                <button class="btn btn-small btn-secondary" onclick="selectMarkerInPicture(1)">Select in Picture</button>
+                                <button class="wm-btn small" onclick="selectMarkerInPicture(1)">Select in Picture</button>
                             </div>
                             <div class="marker-inputs">
                                 <div class="input-row">
                                     <label>X:</label>
-                                    <input type="number" id="marker-2-x" min="0" max="1" step="0.001" value="0" onchange="updateMarkerFromInput(1)">
+                                    <input type="number" id="marker-2-x" aria-label="Marker 2, X" min="0" max="1" step="0.001" value="0" onchange="updateMarkerFromInput(1)" class="wm-input">
                                     <label>Y:</label>
-                                    <input type="number" id="marker-2-y" min="0" max="1" step="0.001" value="0" onchange="updateMarkerFromInput(1)">
+                                    <input type="number" id="marker-2-y" aria-label="Marker 2, Y" min="0" max="1" step="0.001" value="0" onchange="updateMarkerFromInput(1)" class="wm-input">
                                 </div>
                                 <div class="input-row">
                                     <label>W:</label>
-                                    <input type="number" id="marker-2-w" min="0" max="1" step="0.001" value="0.1" onchange="updateMarkerFromInput(1)">
+                                    <input type="number" id="marker-2-w" aria-label="Marker 2, Width" min="0" max="1" step="0.001" value="0.1" onchange="updateMarkerFromInput(1)" class="wm-input">
                                     <label>H:</label>
-                                    <input type="number" id="marker-2-h" min="0" max="1" step="0.001" value="0.1" onchange="updateMarkerFromInput(1)">
+                                    <input type="number" id="marker-2-h" aria-label="Marker 2, Height" min="0" max="1" step="0.001" value="0.1" onchange="updateMarkerFromInput(1)" class="wm-input">
                                 </div>
                             </div>
                             <div class="marker-preview" id="marker-2-preview">
@@ -179,7 +180,7 @@
                     </div>
 
                     <div class="step-actions">
-                        <button id="save-markers-btn" class="btn btn-primary" onclick="saveMarkers()">Save Markers</button>
+                        <button id="save-markers-btn" class="wm-btn primary" onclick="saveMarkers()">Save Markers</button>
                     </div>
                 </div>
 
@@ -187,7 +188,7 @@
                     <div class="step-header-saved">
                         <h2>Step 2: Alignment Markers</h2>
                         <div class="saved-value">2 Markers</div>
-                        <button class="btn btn-secondary" onclick="restartMarkers()">Restart</button>
+                        <button class="wm-btn" onclick="restartMarkers()">Restart</button>
                     </div>
                     <div class="markers-preview-saved">
                         <img id="saved-marker-1" src="" alt="Marker 1" onerror="this.style.display='none'">
@@ -209,7 +210,7 @@
 
                     <div class="digits-count-selector">
                         <label for="digits-count">Number of Digits:</label>
-                        <select id="digits-count" onchange="updateDigitBoxes()">
+                        <select id="digits-count" onchange="updateDigitBoxes()" class="wm-input">
                             <option value="1">1</option>
                             <option value="2">2</option>
                             <option value="3" selected>3</option>
@@ -224,7 +225,7 @@
                     </div>
 
                     <div class="step-actions">
-                        <button id="save-digits-btn" class="btn btn-primary" onclick="saveDigits()">Save Digits</button>
+                        <button id="save-digits-btn" class="wm-btn primary" onclick="saveDigits()">Save Digits</button>
                     </div>
                 </div>
 
@@ -232,7 +233,7 @@
                     <div class="step-header-saved">
                         <h2>Step 3: Digit ROIs</h2>
                         <div class="saved-value"><span id="saved-digits-count">3</span> Digits</div>
-                        <button class="btn btn-secondary" onclick="restartDigits()">Restart</button>
+                        <button class="wm-btn" onclick="restartDigits()">Restart</button>
                     </div>
                     <div id="digits-preview-saved" class="digits-preview-saved">
                         <!-- Dynamically generated saved previews -->
@@ -253,7 +254,7 @@
 
                     <div class="analogs-count-selector">
                         <label for="analogs-count">Number of Analogs:</label>
-                        <select id="analogs-count" onchange="updateAnalogBoxes()">
+                        <select id="analogs-count" onchange="updateAnalogBoxes()" class="wm-input">
                             <option value="1">1</option>
                             <option value="2">2</option>
                             <option value="3">3</option>
@@ -268,7 +269,7 @@
                     </div>
 
                     <div class="step-actions">
-                        <button id="save-analogs-btn" class="btn btn-primary" onclick="saveAnalogs()">Save Analogs</button>
+                        <button id="save-analogs-btn" class="wm-btn primary" onclick="saveAnalogs()">Save Analogs</button>
                     </div>
                 </div>
 
@@ -276,7 +277,7 @@
                     <div class="step-header-saved">
                         <h2>Step 4: Analog ROIs</h2>
                         <div class="saved-value"><span id="saved-analogs-count">4</span> Analogs</div>
-                        <button class="btn btn-secondary" onclick="restartAnalogs()">Restart</button>
+                        <button class="wm-btn" onclick="restartAnalogs()">Restart</button>
                     </div>
                     <div id="analogs-preview-saved" class="analogs-preview-saved">
                         <!-- Dynamically generated saved previews -->
@@ -299,32 +300,32 @@
                 <h4 class="mqtt-section-title">MQTT Broker</h4>
                 <div class="mqtt-form-grid">
                     <label for="mqtt-broker">Broker</label>
-                    <input type="text" id="mqtt-broker" placeholder="192.168.x.x" />
+                    <input type="text" id="mqtt-broker" placeholder="192.168.x.x" class="wm-input" />
 
                     <label for="mqtt-port">Port</label>
-                    <input type="number" id="mqtt-port" value="1883" min="1" max="65535" />
+                    <input type="number" id="mqtt-port" value="1883" min="1" max="65535" class="wm-input" />
                     <p id="mqtt-broker-lock" class="mqtt-lock-reason" hidden></p>
 
                     <label for="mqtt-username">Username <span class="optional-hint">(optional)</span></label>
-                    <input type="text" id="mqtt-username" placeholder="${MQTT_USERNAME} or plain text" />
+                    <input type="text" id="mqtt-username" placeholder="${MQTT_USERNAME} or plain text" class="wm-input" />
 
                     <label for="mqtt-password">Password <span class="optional-hint">(optional)</span></label>
                     <div class="password-wrapper">
-                        <input type="password" id="mqtt-password" placeholder="${MQTT_PASSWORD} or plain text" />
-                        <button type="button" class="btn-icon" id="mqtt-password-toggle" title="Show/hide password">Show</button>
-                        <button type="button" class="btn-icon" id="mqtt-password-clear" title="Remove the stored password" hidden>Clear</button>
+                        <input type="password" id="mqtt-password" placeholder="${MQTT_PASSWORD} or plain text" class="wm-input" />
+                        <button type="button" class="wm-btn small" id="mqtt-password-toggle" title="Show/hide password">Show</button>
+                        <button type="button" class="wm-btn small" id="mqtt-password-clear" title="Remove the stored password" hidden>Clear</button>
                     </div>
                     <p id="mqtt-login-notes" class="mqtt-login-notes" role="status" hidden></p>
 
                     <label for="mqtt-client-id">Client ID</label>
-                    <input type="text" id="mqtt-client-id" placeholder="watermeter-ai-service" />
+                    <input type="text" id="mqtt-client-id" placeholder="watermeter-ai-service" class="wm-input" />
                 </div>
 
                 <div class="mqtt-test-row">
-                    <button class="btn btn-secondary" id="mqtt-test-btn" onclick="MqttConfig.testConnection()">
+                    <button class="wm-btn" id="mqtt-test-btn" onclick="MqttConfig.testConnection()">
                         Test Connection
                     </button>
-                    <span id="mqtt-test-result"></span>
+                    <span id="mqtt-test-result" role="status"></span>
                 </div>
             </div>
 
@@ -332,13 +333,13 @@
             <div class="mqtt-section">
                 <h4 class="mqtt-section-title">Trigger Mode</h4>
                 <div class="mqtt-radio-group">
-                    <label class="mqtt-radio-label">
+                    <label class="wm-check">
                         <input type="radio" name="trigger-mode" value="mqtt" checked /> MQTT
                     </label>
-                    <label class="mqtt-radio-label">
+                    <label class="wm-check">
                         <input type="radio" name="trigger-mode" value="cyclic" /> Cyclic
                     </label>
-                    <label class="mqtt-radio-label">
+                    <label class="wm-check">
                         <input type="radio" name="trigger-mode" value="both" /> Both
                     </label>
                 </div>
@@ -346,17 +347,17 @@
                 <div id="trigger-mqtt-fields" class="mqtt-conditional-fields">
                     <div class="mqtt-form-grid">
                         <label for="trigger-topic">Trigger Topic</label>
-                        <input type="text" id="trigger-topic" placeholder="watermeter/status" />
+                        <input type="text" id="trigger-topic" placeholder="watermeter/status" class="wm-input" />
 
                         <label for="trigger-payload">Trigger Payload</label>
-                        <input type="text" id="trigger-payload" placeholder="Flow finished" />
+                        <input type="text" id="trigger-payload" placeholder="Flow finished" class="wm-input" />
                     </div>
                 </div>
 
                 <div id="trigger-cyclic-fields" class="mqtt-conditional-fields" style="display: none;">
                     <div class="mqtt-form-grid">
                         <label for="cyclic-interval">Interval (seconds)</label>
-                        <input type="number" id="cyclic-interval" value="300" min="10" />
+                        <input type="number" id="cyclic-interval" value="300" min="10" class="wm-input" />
                     </div>
                 </div>
             </div>
@@ -365,48 +366,47 @@
             <div class="mqtt-section">
                 <h4 class="mqtt-section-title">Home Assistant</h4>
                 <div class="toggle-row">
-                    <label class="toggle-switch">
-                        <input type="checkbox" id="ha-enabled" />
-                        <span class="toggle-slider"></span>
+                    <label class="wm-check">
+                        <input type="checkbox" role="switch" class="wm-switch" id="ha-enabled" />
+                        Enable HA Discovery
                     </label>
-                    <span>Enable HA Discovery</span>
                 </div>
 
                 <div id="ha-fields" class="mqtt-conditional-fields" style="display: none;">
                     <div class="mqtt-form-grid">
                         <label for="ha-publish-topic">Publish Topic</label>
-                        <input type="text" id="ha-publish-topic" placeholder="watermeter/reading" />
+                        <input type="text" id="ha-publish-topic" placeholder="watermeter/reading" class="wm-input" />
 
                         <label for="ha-discovery-prefix">Discovery Prefix</label>
-                        <input type="text" id="ha-discovery-prefix" placeholder="homeassistant" />
+                        <input type="text" id="ha-discovery-prefix" placeholder="homeassistant" class="wm-input" />
 
                         <label for="ha-device-name">Device Name</label>
-                        <input type="text" id="ha-device-name" placeholder="Water meter" />
+                        <input type="text" id="ha-device-name" placeholder="Water meter" class="wm-input" />
 
                         <label for="ha-sensor-type">Sensor Type</label>
-                        <select id="ha-sensor-type">
+                        <select id="ha-sensor-type" class="wm-input">
                             <option value="total_increasing">Total Increasing (meter reading)</option>
                             <option value="measurement">Measurement (current flow)</option>
                         </select>
 
                         <label for="ha-unit">Unit</label>
-                        <select id="ha-unit">
+                        <select id="ha-unit" class="wm-input">
                             <option value="m³">m³</option>
                             <option value="L">L</option>
                             <option value="gal">gal</option>
                         </select>
 
                         <label for="ha-update-interval">Update Interval (sec)</label>
-                        <input type="number" id="ha-update-interval" value="300" min="10" />
+                        <input type="number" id="ha-update-interval" value="300" min="10" class="wm-input" />
                     </div>
                 </div>
             </div>
 
             <div class="mqtt-actions">
-                <button class="btn btn-primary" id="mqtt-save-btn" onclick="MqttConfig.save()">
+                <button class="wm-btn primary" id="mqtt-save-btn" onclick="MqttConfig.save()">
                     Save & Continue
                 </button>
-                <span id="mqtt-save-result"></span>
+                <span id="mqtt-save-result" role="status"></span>
             </div>
         </div>
 
@@ -414,7 +414,7 @@
             <div class="saved-indicator">
                 {{ icons.icon('check') }} MQTT & Home Assistant configured
             </div>
-            <button class="btn btn-secondary" onclick="MqttConfig.edit()">Change Settings</button>
+            <button class="wm-btn" onclick="MqttConfig.edit()">Change Settings</button>
         </div>
     </section>
         </main>
@@ -423,7 +423,7 @@
         <div id="setup-complete" style="display:none" class="setup-complete-section">
             <h2>Setup Complete!</h2>
             <p>Your water meter is configured. You can now start reading values.</p>
-            <a href="/" class="btn btn-primary">Go to Dashboard</a>
+            <a href="/" class="wm-btn primary">Go to Dashboard</a>
         </div>
         {% endif %}
     </div>

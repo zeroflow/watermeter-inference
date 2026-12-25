@@ -27,10 +27,10 @@ Start after `harden-behind-auth` is finished. Order follows the style guide.
 
 ## 3. Navigation and shared controls
 
-- [ ] 3.1 Rebuild `_nav.html` as the rail and bottom bar (D15) and adapt `test_auth_nav.py`; verify at 1280 px and 360 px, with and without the Calibration entry
-- [ ] 3.2 Move theme and logout to Account; verify that a theme stored before the update still applies and that logout works
-- [ ] 3.3 Convert buttons, fields, messages and the connection and update banners on all pages, including login and setup; verify with the auth tests and by keyboard that focus is always visible
-- [ ] 3.4 Update the README on logout and theme; verify the described steps on a throwaway instance
+- [x] 3.1 Rebuild `_nav.html` as the rail and bottom bar (D15) and adapt `test_auth_nav.py`; verify at 1280 px and 360 px, with and without the Calibration entry
+- [x] 3.2 Move theme and logout to Account; verify that a theme stored before the update still applies and that logout works
+- [x] 3.3 Convert buttons, fields, messages and the connection and update banners on all pages, including login and setup; verify with the auth tests and by keyboard that focus is always visible
+- [x] 3.4 Update the README on logout and theme; verify the described steps on a throwaway instance
 
 ## 4. Label
 

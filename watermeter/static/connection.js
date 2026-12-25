@@ -21,18 +21,24 @@
     var timer = null;
     var running = 0; // number of the current check; answers to older ones are ignored
 
-    function banner(id, text, action) {
+    function banner(id, look, text, action) {
         var el = document.getElementById(id);
         if (el || !document.body) return;
         el = document.createElement('div');
         el.id = id;
-        el.className = 'app-banner';
+        el.className = 'wm-status ' + look;
         el.setAttribute('role', 'status');
         var label = document.createElement('span');
         label.textContent = text;
         el.appendChild(label);
         if (action) el.appendChild(action);
-        document.body.appendChild(el);
+        var holder = document.querySelector('.wm-banners');
+        if (!holder) {
+            holder = document.createElement('div');
+            holder.className = 'wm-banners';
+            document.body.appendChild(holder);
+        }
+        holder.appendChild(el);
     }
 
     function removeBanner(id) {
@@ -58,11 +64,12 @@
         }
         var button = document.createElement('button');
         button.type = 'button';
+        button.className = 'wm-btn';
         button.textContent = 'Reload';
         button.addEventListener('click', function () {
             window.location.reload();
         });
-        banner('update-banner', 'The app was updated. Save your changes, then reload.', button);
+        banner('update-banner', 'check', 'The app was updated. Save your changes, then reload.', button);
     }
 
     /** Home hides its status while the connection is lost: what it says may no longer be true. */
@@ -84,7 +91,7 @@
     function onFailure() {
         failures += 1;
         if (failures >= FAILURES_BEFORE_BANNER) {
-            banner('connection-banner', 'Connection lost. The page shows old data until the server answers again.');
+            banner('connection-banner', 'fault', 'Connection lost. The page shows old data until the server answers again.');
             setLost(true);
         }
     }

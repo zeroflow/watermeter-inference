@@ -134,7 +134,8 @@ def test_icons_are_the_published_ones():
 def test_used_icons_exist_and_no_other_is_listed():
     used = {
         name
-        for path in TEMPLATES.glob("[!_]*.html")
+        for path in TEMPLATES.glob("*.html")
+        if path.name != "_icons.html"
         for name in re.findall(r"icons\.icon\('([^']+)'\)", path.read_text())
     }
     assert used == set(icon_paths())
@@ -171,6 +172,60 @@ SCANNED = [
 def test_no_emoji(path):
     lines = path.read_text().splitlines()
     assert [(number, line.strip()) for number, line in enumerate(lines, 1) if EMOJI.search(decoded(line))] == []
+
+
+# --- Shared controls ---
+
+MARKUP = [path for path in SCANNED if path.suffix in {".html", ".js"}]
+
+
+def tags(path: Path, names: str) -> list[str]:
+    """Opening tags in a template or in the HTML that a script builds; attributes may hold > in ${...} or a call."""
+    return re.findall(rf"<(?:{names})\b(?:\"[^\"]*\"|'[^']*'|[^>\"'])*>", path.read_text())
+
+
+def classes(tag: str) -> set[str]:
+    found = re.search(r'class="([^"]*)"', tag)
+    return set(found[1].split()) if found else set()
+
+
+@pytest.mark.parametrize("path", MARKUP, ids=lambda path: path.name)
+def test_controls_use_the_shared_classes(path):
+    for tag in tags(path, "button"):
+        assert classes(tag) & {"wm-btn", "tab", "crop"}, tag  # crop: the images below the rollers
+    for tag in tags(path, "input|select|textarea"):
+        kind = re.search(r'\btype="(\w+)"', tag)
+        expected = {"hidden": None, "radio": None, "checkbox": None, "range": None, "file": "wm-file"}
+        name = expected.get(kind[1] if kind else "text", "wm-input")
+        if 'autocomplete="username"' in tag:  # only for password managers
+            assert classes(tag) == {"visually-hidden"}, tag
+        elif name:
+            assert name in classes(tag), tag
+    assert not re.search(
+        r"""["' ]btn(?:-[\w-]+)?(?=["' ])""",
+        " ".join(re.findall(r"(?:class=|className = |, )[\"'][^\"']*[\"']", path.read_text())),
+    )
+
+
+@pytest.mark.parametrize("path", STYLESHEETS + sorted(TEMPLATES.glob("*.html")), ids=lambda path: path.name)
+def test_focus_ring_is_never_removed(path):
+    assert not re.search(r"outline(?:-width|-style)?:\s*(?:none|0)\b", without_comments(path.read_text()))
+
+
+def rule(selector: str) -> dict[str, str]:
+    return declarations(re.search(rf"^{re.escape(selector)} \{{([^}}]*)\}}", ZAEHLWERK, re.M)[1])
+
+
+def test_focus_ring_and_touch_targets():
+    assert rule(":focus-visible")["outline"] == "2px solid var(--cabinet)"
+    for selector in (".wm-btn", ".wm-input", ".wm-check"):
+        assert rule(selector)["min-height"] == "44px", selector
+    assert "min-height" not in rule(".wm-btn.small")
+
+
+def test_rail_text_is_not_cut_off():
+    assert rule(".wm-rail a")["font"].startswith("400 13px/18px ")
+    assert not re.search(r"\.wm-rail[^{}]*\{[^}]*overflow:\s*hidden", ZAEHLWERK)
 
 
 # --- Contrast ---
@@ -273,19 +328,27 @@ def rules_with_both_colours():
                 yield f"{name}: {' '.join(selector.split())}", found["color"], surface
 
 
+# The shared components carry the colours of every page, so the check below must have seen them
+SHARED_RULES = {
+    f"zaehlwerk.css: {selector}"
+    for selector in (".wm-btn", ".wm-btn.primary", ".wm-input", ".wm-status.fault", ".wm-rail a[aria-current]")
+}
+
+
 @pytest.mark.parametrize("theme", THEMES)
 def test_rules_that_set_text_and_surface(theme):
-    checked, unreadable = 0, []
+    checked, unreadable = set(), []
     for place, text, surface in rules_with_both_colours():
         colours = resolve(text, theme), resolve(surface, theme)
         if None in colours:
             assert {text, surface} & {"transparent", "none", "inherit"}, f"{place}: cannot check {text} on {surface}"
             continue
-        checked += 1
+        checked.add(place)
         if contrast(*colours) < 4.5:
             unreadable.append(f"{place}: {contrast(*colours):.2f}")
     assert unreadable == []
-    assert checked > 50
+    assert SHARED_RULES <= checked
+    assert any(place.split(":")[0].endswith(".html") for place in checked)  # the <style> blocks were read too
 
 
 # --- Number and time scripts (D11, D14) ---

@@ -1,4 +1,22 @@
-// Account page: change the admin password through the JSON API.
+// Account page: theme of this browser, and the admin password through the JSON API.
+
+// The key and its values are read by _theme.html on every page.
+(function () {
+    const section = document.getElementById('theme-section');
+    if (!section) return;
+    const current = document.documentElement.getAttribute('data-theme');
+    section.querySelectorAll('input[name="theme"]').forEach(function (radio) {
+        radio.checked = radio.value === current;
+        radio.addEventListener('change', function () {
+            document.documentElement.setAttribute('data-theme', radio.value);
+            try {
+                localStorage.setItem('theme', radio.value);
+            } catch (e) {} // storage switched off in the browser: the choice holds for this page
+        });
+    });
+    section.hidden = false; // the choice needs JavaScript
+})();
+
 (function () {
     const form = document.getElementById('change-password-form');
     const message = document.getElementById('account-message');
@@ -6,8 +24,7 @@
 
     function show(text, ok) {
         message.textContent = text;
-        message.classList.toggle('auth-success', ok);
-        message.classList.toggle('auth-error', !ok);
+        message.className = ok ? 'wm-status' : 'wm-status fault';
     }
 
     form.addEventListener('submit', async function (event) {

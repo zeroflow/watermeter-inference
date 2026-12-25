@@ -115,7 +115,7 @@ file and `./debug.sh --detach` set it as well.
 
 - `/setup` — First-boot page where the admin password is chosen (only answers while no password is set)
 - `/login` — Login page
-- `/account` — Change the admin password (logs out every other session)
+- `/account` — Choose the theme, change the admin password (logs out every other session), log out
 - `/` — Dashboard (live meter reading)
 - `/training` — Model training, benchmarking, and model management
 - `/label` — Interactive labeling of training data
