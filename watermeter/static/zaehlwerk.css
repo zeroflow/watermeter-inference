@@ -122,20 +122,42 @@
 .wm-btn.primary:hover { background: var(--cabinet-hover); border-color: var(--cabinet-hover); }
 .wm-btn:disabled { background: transparent; border-color: var(--line); color: var(--ink-2); cursor: not-allowed; }
 
-/* Register: one column per digit; its evidence sits directly below */
-.wm-reg { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)) 12px repeat(4, minmax(0,1fr)); column-gap: 6px; }
-.wm-reg > .col { display: grid; row-gap: 8px; align-content: start; text-align: center; }
-.wm-reg .drum { display: grid; place-items: center; aspect-ratio: 4 / 5; background: var(--roller); color: var(--roller-ink); border-radius: var(--radius-1); box-shadow: var(--recess); font: 700 clamp(26px, 8.4vw, 84px)/1 var(--font-sans); }
+/* Register: a row of rollers and, in equal columns below, the evidence of each. 1 to 6 digits and 0 to 6 dials */
+.wm-reg { display: grid; gap: 8px; }
+.wm-reg .drums, .wm-reg .evidence { display: flex; column-gap: 6px; }
+.wm-reg .col { flex: 1 1 0; max-width: 132px; container-type: inline-size; text-align: center; }
+.wm-reg .col.unit:not(:last-child) { margin-right: 12px; }
+.wm-reg .drum { aspect-ratio: 4 / 5; background: var(--roller); color: var(--roller-ink); border-radius: var(--radius-1); box-shadow: var(--recess); font: 700 26px/1 var(--font-sans); }
+.wm-reg .window { position: relative; display: grid; place-items: center; height: 100%; overflow: hidden; font-size: 26px; font-size: 80cqi; }
 .wm-reg .lead .drum { color: var(--roller-dim); }
 .wm-reg .dec .drum { background: var(--pointer); color: var(--on-pointer); }
-.wm-reg .unit .drum { position: relative; }
-.wm-reg .unit .drum::after { content: ""; position: absolute; right: -16px; bottom: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
-.wm-reg img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-1); background: var(--well); }
-.wm-reg .digit img { filter: grayscale(1) brightness(2.6) contrast(1.15); }
-.wm-reg .raw { font: 400 clamp(13px, 2.2vw, 15px)/20px var(--font-mono); padding-block: 2px; }
-.wm-reg .place { color: var(--ink-2); font: 400 13px/18px var(--font-mono); }
+.wm-reg .drums { position: relative; }
+.wm-reg .drums .unit:not(:last-child) { container-type: normal; position: relative; }
+.wm-reg .drums .unit:not(:last-child) .drum { container-type: inline-size; }
+.wm-reg .drums .unit:not(:last-child)::after { content: ""; position: absolute; right: -13px; bottom: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+.wm-reg .crop { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--radius-1); background: none; color: inherit; font: inherit; cursor: pointer; }
+.wm-reg .crop:hover { background: var(--well); }
+.wm-reg img, .wm-reg .none { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: var(--radius-1); background: var(--well); }
+.wm-reg .none { display: grid; place-items: center; color: var(--ink); font: 400 13px/16px var(--font-sans); }
+.wm-reg .digits img, .wm-dialog .digits { filter: grayscale(1) brightness(2.6) contrast(1.15); }
+.wm-reg .raw, .wm-reg .sure { display: block; margin-top: 8px; padding-block: 2px; overflow-wrap: anywhere; font: 400 15px/20px var(--font-mono); }
+.wm-reg .sure { margin-top: 0; font-size: 13px; line-height: 18px; }
+.wm-reg .place { display: block; margin-top: 8px; color: var(--ink-2); font: 400 13px/18px var(--font-mono); }
 .wm-reg .place b, .wm-reg .place span { display: block; }
 .wm-reg .check .raw { background: var(--check); color: var(--on-check); font-weight: 700; border-radius: var(--radius-1); }
+.wm-reg .no-images { display: none; }
+@container (max-width: 63px) { .wm-reg .place span { display: none; } .wm-reg .raw { font-size: 13px; } }
+@container (max-width: 30px) { .wm-reg .raw, .wm-reg .sure { font-size: 12px; } } /* three characters still fit */
+
+/* A changed digit rolls on once */
+@keyframes wm-roll-in { from { transform: translateY(100%); } }
+@keyframes wm-roll-out { to { transform: translateY(-100%); } }
+.wm-reg .roll .figure { animation: wm-roll-in 200ms ease-out; }
+.wm-reg .roll::before { content: attr(data-old); position: absolute; transform: translateY(-100%); animation: wm-roll-out 200ms ease-out; animation-fill-mode: both; }
+@media (prefers-reduced-motion: reduce) {
+  .wm-reg .roll .figure { animation: none; }
+  .wm-reg .roll::before { content: none; }
+}
 
 /* Status: one line, one state */
 .wm-status { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; border-radius: var(--radius-2); background: var(--plate); border: 1px solid var(--line); }
@@ -144,6 +166,17 @@
 .wm-status.check { background: var(--check-tint); border-color: var(--check-line); }
 .wm-status.fault { background: var(--ink); border-color: var(--ink); color: var(--plate); }
 .wm-status.fault .wm-muted { color: inherit; }
+.wm-status { overflow-wrap: anywhere; }
+.wm-status a { color: inherit; }
+.wm-status ul { display: grid; gap: 8px; margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line-strong); list-style: none; }
+.wm-status.check ul { border-color: var(--check-line); }
+
+/* Dialog */
+.wm-dialog { width: 360px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); margin: auto; padding: 24px; overflow: auto; background: var(--plate); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-2); }
+.wm-dialog[open] { display: grid; gap: 16px; }
+.wm-dialog::backdrop { background: rgba(0,0,0,0.6); }
+.wm-dialog a { color: var(--cabinet); }
+.wm-dialog .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Rail */
 .wm-rail { display: flex; flex-direction: column; gap: 4px; width: 88px; padding: 12px 8px; background: var(--plate); border-right: 1px solid var(--line); }
@@ -185,7 +218,9 @@
   .wm-rail a { flex: 1 0 60px; }
   .wm-rail .end { margin-top: 0; }
   .wm-main { padding: 16px; }
-  .wm-reg { column-gap: 4px; grid-template-columns: repeat(3, minmax(0,1fr)) 8px repeat(4, minmax(0,1fr)); }
-  .wm-reg .unit .drum::after { right: -11px; width: 6px; height: 6px; }
-  .wm-reg .place span { display: none; }
+  .wm-reg .drums, .wm-reg .evidence { column-gap: 2px; }
+  .wm-reg .col.unit:not(:last-child) { margin-right: 6px; }
+  .wm-reg .drums .unit:not(:last-child)::after { right: -7px; width: 6px; height: 6px; }
+  .wm-reg.dense .none span { display: none; } /* too narrow: one line below says it */
+  .wm-reg.dense .no-images { display: block; }
 }

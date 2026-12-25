@@ -171,7 +171,7 @@ persistence:
 dashboard:
   host: "0.0.0.0"
   port: 8001
-  auto_refresh_interval: 5  # seconds
+  auto_refresh_interval: 5  # seconds between two refreshes of Home, 2 to 60
 
 # Web UI protection
 security:

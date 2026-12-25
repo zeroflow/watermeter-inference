@@ -407,10 +407,10 @@ class TestServiceState:
         self.read(service)
         env = Environment(loader=FileSystemLoader(str(PACKAGE / "templates")), autoescape=True)
         env.filters["age"] = format_age
-        html = env.get_template("status_fragment.html").render(**service.current_state, mqtt_connected=True)
-        banner = re.search(r'<div class="health-banner" data-reason="camera_address_refused">.*?</div>', html, re.S)
-        assert "The camera address is not allowed" in banner.group()
-        assert 'href="/roi-config?setup=1"' in banner.group()
+        html = env.get_template("status_fragment.html").render(view=service.reading_view())
+        status = re.search(r'<section [^>]*data-reason="camera_address_refused".*?</section>', html, re.S)
+        assert "The camera address is not allowed" in status.group()
+        assert 'href="/roi-config?setup=1"' in status.group()
 
 
 def test_readme_lists_the_refused_ranges():

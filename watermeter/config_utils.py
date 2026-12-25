@@ -221,6 +221,21 @@ def load_stored(path: Union[str, Path]) -> Any:
         return None
 
 
+MIN_REFRESH_S, MAX_REFRESH_S, DEFAULT_REFRESH_S = 2, 60, 5
+
+
+def is_refresh_interval(value: Any) -> bool:
+    """Whether Home may refresh at this interval: a whole number of seconds within the limits."""
+    return isinstance(value, int) and not isinstance(value, bool) and MIN_REFRESH_S <= value <= MAX_REFRESH_S
+
+
+def refresh_interval(config: Dict[str, Any]) -> int:
+    """Seconds between two refreshes of Home. An unusable value counts as the default, so Home never stands still."""
+    dashboard = config.get("dashboard")
+    value = dashboard.get("auto_refresh_interval") if isinstance(dashboard, dict) else None
+    return int(value) if is_refresh_interval(value) else DEFAULT_REFRESH_S
+
+
 def validate_config(yaml_string: str) -> Dict[str, Any]:
     """
     Validate a YAML config string.
@@ -1283,7 +1298,10 @@ CONFIG_SCHEMA = {
             "properties": {
                 "host": {"type": "string", "description": "Listen address"},
                 "port": {"type": "integer", "description": "Listen port"},
-                "auto_refresh_interval": {"type": "integer", "description": "Auto-refresh interval in seconds"},
+                "auto_refresh_interval": {
+                    "type": "integer",
+                    "description": "Seconds between two refreshes of Home, 2 to 60 (default 5). Other values count as 5",
+                },
             },
         },
         "security": {

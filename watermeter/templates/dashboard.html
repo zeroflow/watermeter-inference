@@ -4,55 +4,64 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Water Meter Dashboard</title>
+    {# A request that hangs must not stop the refresh #}
+    <meta name="htmx-config" content='{"timeout": 10000}'>
+    <title>{{ name }}</title>
     <script src="/static/vendor/htmx-1.9.10.min.js"></script>
     {% include '_theme.html' %}
 </head>
-<body>
+<body class="wm">
     {% include '_nav.html' %}
-    <div class="container">
-        <header>
-            <h1>AI Water Meter Dashboard</h1>
-            <div class="header-actions">
-                {% if models_loaded %}
-                <button
-                    hx-post="/api/trigger"
-                    hx-target="#status-message"
-                    hx-swap="innerHTML"
-                    class="btn btn-primary">
-                    {{ icons.icon('refresh-cw') }} Read Now
-                </button>
-                {% else %}
-                <button class="btn btn-primary" disabled title="No models loaded -- train or import a model first">
-                    {{ icons.icon('refresh-cw') }} Read Now
-                </button>
-                {% endif %}
-                <label class="toggle">
-                    <input type="checkbox" id="auto-refresh" checked onchange="toggleAutoRefresh(this)">
-                    <span>Auto-Refresh</span>
-                </label>
+    <div class="wm-main home">
+        <header class="wm-head">
+            <div>
+                <h1>{{ name }}</h1>
+                <p id="reading-time" class="wm-muted"></p>
             </div>
+            <button type="button" id="read-now" class="wm-btn primary" hx-post="/api/trigger" hx-swap="none"{% if not models_loaded %} disabled title="No recognition models are loaded. Train or import them on the Training page."{% endif %}>
+                {{ icons.icon('refresh-cw') }} Read now
+            </button>
+            <p id="action-message" role="status"></p>
         </header>
 
-        <div id="status-message" class="status-message"></div>
-
-        <main hx-get="/api/status/html" hx-trigger="load, every 5s" hx-swap="innerHTML">
-            <!-- Status will be loaded dynamically here -->
-            <div class="loading">
-                <p>Loading status...</p>
-            </div>
+        <main id="reading" hx-get="/api/status/html" hx-trigger="load, every {{ refresh_seconds }}s, refresh" hx-swap="innerHTML">
+            <p class="wm-muted">Loading the reading</p>
         </main>
 
-        {# --- Pipeline Health Widget (Issue #4) --- #}
-        {# Lives OUTSIDE the swap target so its open/closed state survives HTMX swaps #}
-        {# and so the metrics poller doesn't get re-triggered every 5s. #}
-        <details class="pipeline-health" id="pipeline-health">
-            <summary>Pipeline Health</summary>
-            <div class="health-body" id="pipeline-health-body" data-metrics-url="/api/metrics">
-                <p class="hint">Loading metrics…</p>
+        {# Takes the place of the status when the refresh itself fails; shown by dashboard.js #}
+        <section id="refresh-failed" class="wm-status fault" aria-label="Status">
+            <div>
+                <b>This page is out of date</b>
+                <p>The last refreshes failed. The value shown is the last one that arrived.</p>
+                <p>The page keeps trying. If this stays, check the container log.</p>
             </div>
+        </section>
+
+        {# Outside the part that is refreshed, so that it stays open #}
+        <details id="pipeline-health" class="home-metrics">
+            <summary>Pipeline metrics</summary>
+            <dl id="pipeline-health-body" data-metrics-url="/api/metrics"></dl>
         </details>
+
+        {# Gets the text of the status only when it changes: the status itself is replaced at every refresh #}
+        <p id="status-announcer" class="visually-hidden" role="status"></p>
     </div>
+
+    <dialog id="crop-dialog" class="wm-dialog" aria-labelledby="crop-title">
+        <h2 id="crop-title"></h2>
+        <img id="crop-image" alt="">
+        <dl>
+            <div><dt>Read as</dt><dd id="crop-raw" class="wm-num"></dd></div>
+            <div><dt>Place value</dt><dd id="crop-place" class="wm-num"></dd></div>
+            <div id="crop-confidence-row"><dt>Confidence</dt><dd id="crop-confidence" class="wm-num"></dd></div>
+        </dl>
+        <p id="crop-newer" class="wm-muted" hidden>A newer image has arrived. This is still the one you opened.</p>
+        <p id="crop-message" role="status"></p>
+        <div class="actions">
+            <button type="button" id="crop-send" class="wm-btn primary">{{ icons.icon('tag') }} <span>Send to labelling</span></button>
+            <button type="button" id="crop-close" class="wm-btn">Close</button>
+        </div>
+    </dialog>
 
     <script src="/static/dashboard.js?v={{ build_id() }}"></script>
 </body>

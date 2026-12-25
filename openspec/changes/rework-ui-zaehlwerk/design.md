@@ -34,6 +34,11 @@ Four Latin WOFF2 files (B612 and B612 Mono, 400 and 700) from Fontsource 5.3.1 g
 ### D4: The register adapts to the number of positions
 The delivered grid is fixed to 3 + 4 columns. It becomes a flex row of equal columns; the unit column has a margin for the decimal point. The digit size follows the roller width through container units, so 12 positions still fit on a phone. The number of decimals equals the number of dials, which gives the four decimals of the style guide on a meter with four dials.
 
+- Rollers and evidence are two rows with the same columns. The rollers carry `role="img"`; the crops are buttons, which must not be inside an image.
+- The whole evidence column is the button. It is at least 44 px wide on a phone for up to seven positions. With more it is as narrow as its roller, because all rollers must stay side by side.
+- Where a column is narrower than 64 px, the place value is only in the enlarged view and in the name for screen readers. With more than seven positions on a phone, one line below the register says that there is no image yet.
+- The value with its unit also stands as text next to the time.
+
 ### D5: A pure function builds the Home view
 New module `watermeter/reading_view.py`: `build_view(state, accepted_value, config, health, mqtt_connected, published_value, confirmation)` returns columns, status and texts. The template only prints them. `WatermeterService.reading_view()` collects the inputs. No clock, file or global is used inside.
 
@@ -67,10 +72,14 @@ Alternatives: parse the warning strings. Rejected, because a changed log text wo
 - The register and status stay inside the htmx fragment. `dashboard.js` compares the old and new roller digits after the swap and animates only changed ones.
 - The status has no live role inside the fragment, because each swap would announce it again. A visually hidden `role="status"` element outside it gets the text only when it changes. This differs from the style guide in the markup, not in the result.
 - The enlarged view is a `<dialog>` outside the fragment, so a refresh does not close it. It holds "Send to labelling" with the existing endpoint.
-- `connection.js` sets an attribute on `<html>` while the connection is lost; CSS then hides the status line on Home.
+  - The dialog keeps the image it was opened with and says when a newer one has arrived.
+  - The endpoint stores every call as a new file, so the page sends an image only once. The helper image of the next dial goes along and is not offered for labelling itself.
+- `connection.js` sets an attribute on `<html>` while the connection is lost; CSS then hides the status line and the age on Home. They stay hidden until a refresh has succeeded.
+- If three refreshes in a row fail although `/health` answers, "This page is out of date" replaces the status. Otherwise Home would keep showing "Accepted" from the last good answer.
+- After "Read now" Home asks every second until the reading is finished, whatever the interval is.
 
 ### D8: Refresh interval
-`dashboard.auto_refresh_interval` (integer, schema entry exists) now takes effect. Default 5 when absent. Values from 2 to 60 are used; anything else counts as 5. The schema is not tightened, so existing files can still be saved. The Config page offers 5, 15, 30 and 60 s and saves through a small endpoint like the one for `arrows-mode`.
+`dashboard.auto_refresh_interval` (integer, schema entry exists) now takes effect. Default 5 when absent. Values from 2 to 60 are used; anything else counts as 5. The schema is not tightened, so existing files can still be saved. The Config page offers 5, 15, 30 and 60 s and saves through a small endpoint like the one for `arrows-mode`, `POST /api/config/refresh-interval`. An open page takes a new interval over when it is reloaded.
 
 There is no "off", unlike today's checkbox: a page that silently stops would contradict the core value.
 

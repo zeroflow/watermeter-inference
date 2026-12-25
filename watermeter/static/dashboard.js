@@ -1,191 +1,265 @@
-function toggleAutoRefresh(checkbox) {
-    const main = document.querySelector('main');
-    if (checkbox.checked) {
-        // Enable HTMX polling
-        main.setAttribute('hx-trigger', 'load, every 5s');
-        htmx.process(main); // Re-process HTMX attributes
-        console.log('Auto-refresh enabled');
-    } else {
-        // Disable HTMX polling
-        main.setAttribute('hx-trigger', 'load');
-        htmx.process(main); // Re-process HTMX attributes
-        console.log('Auto-refresh disabled');
-    }
-}
+/* Home: refreshes the reading, announces a changed status, enlarges the crops and loads the metrics. */
+(function () {
+    'use strict';
 
-// Hide the status message after 5 seconds; a newer message gets its own full 5 seconds
-let hideStatusTimer = null;
-function hideStatusMessage() {
-    clearTimeout(hideStatusTimer);
-    hideStatusTimer = setTimeout(() => {
-        const msg = document.getElementById('status-message');
-        if (msg) msg.textContent = '';
-    }, 5000);
-}
+    const FAILURES_BEFORE_NOTICE = 3;
+    const FOLLOW_EVERY_MS = 1000;
+    const FOLLOW_AT_MOST_MS = 60000;
+    const METRICS_EVERY_MS = 30000;
 
-// Display status message
-function showStatusMessage(message) {
-    const msg = document.getElementById('status-message');
-    if (msg) {
-        msg.textContent = message;
-        hideStatusMessage();
-    }
-}
+    const byId = (id) => document.getElementById(id);
+    const home = document.querySelector('.home');
+    const reading = byId('reading');
+    const isReading = (evt) => evt.detail.target === reading;
 
-// Set meter value manually
-function setMeterValue() {
-    const input = document.getElementById('meter-value-input');
-    const value = parseFloat(input.value);
-    if (isNaN(value) || value < 0) {
-        showStatusMessage('Please enter a valid positive number');
-        return;
+    function refresh() {
+        window.htmx.trigger(reading, 'refresh');
     }
-    if (!confirm(`Set meter to ${value.toFixed(4)} m³?`)) return;
-    fetch('/api/set-value', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({value: value})
-    })
-    .then(response => {
-        if (!response.ok) throw new Error(`Status ${response.status}`);
-        return response.json();
-    })
-    .then(data => {
-        showStatusMessage(data.message || `Meter set to ${value.toFixed(4)} m³`);
-        input.value = '';
-    })
-    .catch(error => showStatusMessage('Error: ' + error.message));
-}
 
-// htmx drops error responses: show why Read Now was refused (already running, too soon, no models)
-document.body.addEventListener('htmx:beforeSwap', function(evt) {
-    if (evt.detail.target.id === 'status-message' && [409, 429, 503].includes(evt.detail.xhr.status)) {
-        evt.detail.shouldSwap = true;
-        evt.detail.isError = false;
-    }
-});
+    // ----- Refresh: only changed digits move, only a changed status is announced -----
 
-// HTMX Event Listener
-document.body.addEventListener('htmx:afterSwap', function(evt) {
-    if (evt.detail.target.id === 'status-message') {
-        hideStatusMessage();
-    }
-});
+    let figures = null; // the digits before the swap
+    let statusKey = null;
+    let failures = 0;
 
-// Background tabs are throttled: show the current state at once when the user returns
-document.addEventListener('visibilitychange', function() {
-    const autoRefresh = document.getElementById('auto-refresh');
-    if (!document.hidden && window.htmx && autoRefresh && autoRefresh.checked) {
-        htmx.ajax('GET', '/api/status/html', {target: 'main', swap: 'innerHTML'});
-    }
-});
+    const currentFigures = () => [...reading.querySelectorAll('.drums .figure')];
 
-// Submit image for training
-function submitForTraining(id, imageBase64, model, nextImageBase64 = null) {
-    const payload = {
-        id: id,
-        image_base64: imageBase64,
-        model: model
-    };
-    // Include next dial image for arrows (helps with annotation)
-    if (nextImageBase64) {
-        payload.next_image_base64 = nextImageBase64;
-    }
-    fetch('/api/submit-training', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(payload)
-    })
-    .then(response => response.json())
-    .then(data => {
-        const msg = document.getElementById('status-message');
-        if (data.success) {
-            msg.textContent = data.message;
-        } else {
-            msg.textContent = data.message;
+    function rollChangedDigits() {
+        const now = currentFigures();
+        if (figures && figures.length === now.length) {
+            now.forEach((figure, i) => {
+                if (figure.textContent === figures[i]) return;
+                figure.parentNode.dataset.old = figures[i];
+                figure.parentNode.classList.add('roll');
+            });
         }
-        hideStatusMessage();
-    })
-    .catch(error => {
-        const msg = document.getElementById('status-message');
-        msg.textContent = `Could not submit the image: ${error}`;
-        hideStatusMessage();
-        console.error('Error submitting for training:', error);
+    }
+
+    function announceChangedStatus() {
+        const status = reading.querySelector('.wm-status');
+        if (!status) return;
+        const key = status.dataset.key;
+        if (statusKey !== null && key !== statusKey) {
+            const parts = [...status.querySelectorAll('.title, .text')].map((el) => el.textContent.trim());
+            byId('status-announcer').textContent = parts.join('. ');
+        }
+        statusKey = key;
+    }
+
+    document.body.addEventListener('htmx:beforeSwap', (evt) => {
+        if (isReading(evt) && evt.detail.shouldSwap && reading.querySelector('.drums')) {
+            figures = currentFigures().map((figure) => figure.textContent);
+        }
     });
-}
 
-// --- Pipeline Health metrics poller (Issue #4) ---
-// Polls /api/metrics every 30s, renders into #pipeline-health-body using
-// textContent + createElement only. No innerHTML, no template strings into DOM.
-(function() {
-    const POLL_INTERVAL_MS = 30000;
+    document.body.addEventListener('htmx:afterSwap', (evt) => {
+        if (!isReading(evt)) return;
+        failures = 0;
+        home.classList.remove('unconfirmed', 'outdated');
+        rollChangedDigits();
+        announceChangedStatus();
+        noteNewerImage();
+        followReading();
+    });
 
-    function makeRow(label, value) {
-        const row = document.createElement('div');
-        row.className = 'metric';
-        const labelEl = document.createElement('span');
-        labelEl.textContent = label;
-        const valueEl = document.createElement('strong');
-        valueEl.textContent = value;
-        row.appendChild(labelEl);
-        row.appendChild(valueEl);
-        return row;
+    // ----- Without fresh data the page must not keep calling the reading accepted -----
+
+    function onRefreshFailed(evt) {
+        if (!isReading(evt)) return;
+        failures += 1;
+        if (failures !== FAILURES_BEFORE_NOTICE) return;
+        home.classList.add('unconfirmed', 'outdated');
+        if (!document.documentElement.hasAttribute('data-connection-lost')) {
+            byId('status-announcer').textContent = byId('refresh-failed').querySelector('b').textContent;
+        }
+        statusKey = 'outdated';
     }
 
-    function fmtPct(x) {
-        if (x === null || x === undefined) return '—';
-        return (x * 100).toFixed(1) + '%';
+    ['htmx:responseError', 'htmx:sendError', 'htmx:timeout', 'htmx:swapError'].forEach((name) => {
+        document.body.addEventListener(name, onRefreshFailed);
+    });
+
+    // connection.js shows its banner and hides the status. The old status stays hidden until a new one has arrived
+    document.addEventListener('wm:connection-lost', () => {
+        home.classList.add('unconfirmed');
+        statusKey = 'outdated';
+    });
+    document.addEventListener('wm:connection-back', refresh);
+
+    // Background tabs are throttled: show the current state at once when the user returns
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) return;
+        failures = 0; // requests of a sleeping phone fail without meaning anything
+        refresh();
+    });
+
+    // ----- Read now -----
+
+    let followUntil = 0;
+    let followTimer = null;
+    let messageTimer = null;
+
+    function showMessage(text) {
+        byId('action-message').textContent = text;
+        clearTimeout(messageTimer);
+        messageTimer = setTimeout(() => { byId('action-message').textContent = ''; }, 5000);
     }
-    function fmtFloat(x, digits) {
-        if (x === null || x === undefined) return '—';
-        return Number(x).toFixed(digits);
+
+    /** After Read now the page asks more often until the reading is finished. */
+    function followReading() {
+        clearTimeout(followTimer);
+        if (Date.now() > followUntil) return;
+        if (reading.querySelector('[data-reading]')) followTimer = setTimeout(refresh, FOLLOW_EVERY_MS);
+        else followUntil = 0;
     }
 
-    function renderMetrics(body, data) {
-        // Clear via DOM, not innerHTML
-        while (body.firstChild) body.removeChild(body.firstChild);
+    byId('read-now').addEventListener('htmx:afterRequest', (evt) => {
+        const xhr = evt.detail.xhr;
+        if (evt.detail.successful) {
+            showMessage('');
+            followUntil = Date.now() + FOLLOW_AT_MOST_MS;
+            refresh();
+        } else if ([409, 429, 503].includes(xhr.status)) { // already running, too soon, no models
+            showMessage(new DOMParser().parseFromString(xhr.responseText, 'text/html').body.textContent);
+        } else {
+            showMessage('The reading could not be started. Try again in a moment.');
+        }
+    });
 
-        const okCount = data.readings_total.ok;
-        const failCount = data.readings_total.alignment_failed + data.readings_total.inference_failed;
-        body.appendChild(makeRow('Readings OK / Failed', okCount + ' / ' + failCount));
-        body.appendChild(makeRow('Failure rate (1h)', fmtPct(data.failure_rate_1h)));
-        body.appendChild(makeRow('Failure rate (24h)', fmtPct(data.failure_rate_24h)));
+    // ----- Enlarged crop. It is outside the refreshed part and keeps the image it was opened with -----
 
-        ['M1', 'M2'].forEach(function(m) {
-            const c = data.marker_match_confidence[m] || { count: 0 };
-            if (c.count > 0) {
-                body.appendChild(makeRow(
-                    m + ' confidence (median / min)',
-                    fmtFloat(c.median, 3) + ' / ' + fmtFloat(c.min, 3)
-                ));
+    const dialog = byId('crop-dialog');
+    const sendButton = byId('crop-send');
+    const sent = new Set(); // sending an image twice would store it twice
+    let crop = null;
+
+    function showSendState(message) {
+        const done = sent.has(crop.image);
+        sendButton.disabled = done || crop.sending;
+        sendButton.querySelector('span').textContent = done ? 'Sent to labelling' : 'Send to labelling';
+        const box = byId('crop-message');
+        box.textContent = message || '';
+        if (done) {
+            const link = document.createElement('a');
+            link.href = '/label';
+            link.textContent = 'Label page';
+            box.append('Sent. The image now waits on the ', link, '.');
+        }
+    }
+
+    function openCrop(button) {
+        const data = button.dataset;
+        crop = {
+            opener: button.id,
+            image: button.querySelector('img').src,
+            helper: data.helper,
+            position: data.position,
+            model: data.model,
+            sending: false,
+        };
+        byId('crop-title').textContent = data.label;
+        byId('crop-image').src = crop.image;
+        byId('crop-image').alt = 'Camera image of ' + data.label;
+        byId('crop-image').className = data.model;
+        byId('crop-raw').textContent = data.raw;
+        byId('crop-place').textContent = data.place;
+        byId('crop-confidence').textContent = data.confidence;
+        byId('crop-confidence-row').hidden = !data.confidence;
+        byId('crop-newer').hidden = true;
+        showSendState();
+        dialog.showModal();
+    }
+
+    function noteNewerImage() {
+        if (!dialog.open) return;
+        const button = byId(crop.opener);
+        if (!button || button.querySelector('img').src !== crop.image) byId('crop-newer').hidden = false;
+    }
+
+    async function sendCrop() {
+        const current = crop;
+        const base64 = (url) => url.slice(url.indexOf(',') + 1);
+        const body = { id: current.position, image_base64: base64(current.image), model: current.model };
+        if (current.helper) body.next_image_base64 = current.helper; // the next smaller dial helps while labelling
+        current.sending = true;
+        showSendState('Sending');
+        let problem = '';
+        try {
+            const response = await fetch('/api/submit-training', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            });
+            const answer = await response.json();
+            if (response.ok && answer.success) sent.add(current.image);
+            else problem = answer.message || 'The server refused it (status ' + response.status + ').';
+        } catch (error) {
+            problem = 'The server did not answer.';
+        }
+        current.sending = false;
+        if (crop === current) showSendState(problem && 'The image was not sent. ' + problem);
+    }
+
+    reading.addEventListener('click', (evt) => {
+        const button = evt.target.closest('button.crop');
+        if (button) openCrop(button);
+    });
+    sendButton.addEventListener('click', sendCrop);
+    byId('crop-close').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', (evt) => {
+        if (evt.target === dialog) dialog.close(); // beside the dialog
+    });
+    dialog.addEventListener('close', () => {
+        const button = byId(crop.opener); // a refresh may have replaced the one that was pressed
+        if (button) button.focus();
+    });
+
+    // ----- Pipeline metrics -----
+
+    const percent = (x) => (x === null || x === undefined ? 'no data' : (x * 100).toFixed(1) + ' %');
+    const decimals = (x) => (x === null || x === undefined ? 'no data' : Number(x).toFixed(3));
+
+    function metricRows(data) {
+        const total = data.readings_total;
+        const rows = [
+            ['Readings OK / failed', total.ok + ' / ' + (total.alignment_failed + total.inference_failed)],
+            ['Failure rate, last hour', percent(data.failure_rate_1h)],
+            ['Failure rate, last 24 hours', percent(data.failure_rate_24h)],
+        ];
+        ['M1', 'M2'].forEach((marker) => {
+            const match = data.marker_match_confidence[marker];
+            if (match && match.count > 0) {
+                rows.push([marker + ' confidence, median / minimum', decimals(match.median) + ' / ' + decimals(match.min)]);
             }
-            body.appendChild(makeRow(
-                m + ' failures total',
-                String(data.marker_detection_failures_total[m] || 0)
-            ));
+            rows.push([marker + ' not found', String(data.marker_detection_failures_total[marker] || 0)]);
         });
+        return rows;
     }
 
-    function pollOnce() {
-        const body = document.getElementById('pipeline-health-body');
-        if (!body) return;
-        const url = body.dataset.metricsUrl || '/api/metrics';
-        fetch(url, { credentials: 'same-origin' })
-            .then(function(r) { return r.ok ? r.json() : null; })
-            .then(function(data) {
-                if (data) renderMetrics(body, data);
-            })
-            .catch(function() { /* silent — keep last good render */ });
+    function showMetrics(rows) {
+        byId('pipeline-health-body').replaceChildren(...rows.map(([label, value]) => {
+            const row = document.createElement('div');
+            const term = document.createElement('dt');
+            const detail = document.createElement('dd');
+            term.textContent = label;
+            detail.textContent = value;
+            detail.className = 'wm-num';
+            row.append(term, detail);
+            return row;
+        }));
     }
 
-    // The widget lives OUTSIDE the HTMX swap target (in dashboard.html), so it
-    // is never replaced. startPolling runs exactly once per page load.
-    function startPolling() {
-        pollOnce();
-        setInterval(pollOnce, POLL_INTERVAL_MS);
+    async function loadMetrics() {
+        const body = byId('pipeline-health-body');
+        try {
+            const response = await fetch(body.dataset.metricsUrl);
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            showMetrics(metricRows(await response.json()));
+        } catch (error) {
+            showMetrics([['Metrics', 'not available']]); // old numbers would look current
+        }
     }
 
-    document.addEventListener('DOMContentLoaded', startPolling);
+    loadMetrics();
+    setInterval(loadMetrics, METRICS_EVERY_MS);
 })();
