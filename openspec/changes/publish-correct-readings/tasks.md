@@ -43,7 +43,7 @@ Each group is for one fresh agent and lands with its tests and docs. Groups 1 to
 ## 6. Connection loss in CI (D8)
 
 - [x] 6.1 Add the case "refresh of Home fails while `/health` answers", and an accepted reading before the connection is lost, to `scripts/dashboard_health_check.py`; verify that removing the error handling in `dashboard.js` and emptying `connection.js` each make the script fail
-- [ ] 6.2 Run it in `docker.yml` after the smoke test, with a pinned Playwright and the Chrome of the runner; keep the screenshots of a failed run; verify the workflow syntax locally, and after the push that the step passes and takes less than two minutes
+- [x] 6.2 Run it in `docker.yml` after the smoke test, with a pinned Playwright and the Chrome of the runner; keep the screenshots of a failed run; verify the workflow syntax locally, and after the push that the step passes and takes less than two minutes
 
 ## 7. Final check
 
