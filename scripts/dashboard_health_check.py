@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Browser checks of the fault state on Home, the connection banner and the update handling on a throwaway container.
+"""Browser checks of the fault state on Home, lost connections and the update handling on a throwaway container.
+
+A second container of the same image serves the test image as the camera, so that Home shows an accepted reading.
 
     docker build -t watermeter-dashboard .
-    uv run --no-project --with playwright python scripts/dashboard_health_check.py --out /tmp/health-check
+    uv run --no-project --with playwright==1.66.1 python scripts/dashboard_health_check.py --out /tmp/health-check
 
-Exit code 0 when every check passed. Screenshots are written to --out.
+Exit code 0 when every check passed. Screenshots are written to --out, after a failure also the container log.
+The Docker workflow runs this against the new image before it is pushed.
 """
 
 import argparse
+import re
 import secrets
 import subprocess
 import sys
@@ -15,11 +19,13 @@ import time
 import urllib.request
 from pathlib import Path
 
-from auth_browser_check import check, login, results, start
+from auth_browser_check import SNAPSHOT, check, login, results, start
 from playwright.sync_api import sync_playwright
 
 LOST, UPDATED = "#connection-banner", "#update-banner"
 STATUS = ".home .wm-status:visible"
+ACCEPTED = "#reading .wm-status.accepted"
+CONFIG = SNAPSHOT.with_name("oneshot_config.yaml")  # its regions match the test image
 
 
 def tick(page, times: int = 1) -> None:
@@ -124,8 +130,67 @@ def pictures(browser, base, password, out) -> None:
             page.context.close()
 
 
+def start_camera(image: str, name: str) -> str:
+    """Serve the test image from a container and return its URL. The app refuses loopback addresses."""
+    subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+    command = ["docker", "run", "-d", "--name", name, "-v", f"{SNAPSHOT}:/srv/meter.jpg:ro", "--entrypoint", "python3"]
+    subprocess.run([*command, image, "-m", "http.server", "80", "-d", "/srv"], check=True, capture_output=True)
+    address = subprocess.run(
+        ["docker", "inspect", "-f", "{{.NetworkSettings.Networks.bridge.IPAddress}}", name],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    return f"http://{address}/meter.jpg"
+
+
+def set_up_readings(container: str, base: str, camera_url: str, out: Path) -> None:
+    """Give the container a camera and regions. It takes a reading at every start."""
+    config = re.sub(r'(?m)^  src: .*$', f'  src: "{camera_url}"', CONFIG.read_text())
+    # The test image has two positions the models are less sure of. They must not turn "Accepted" into a check.
+    config = re.sub(r"(?m)^  confidence_threshold: 0\.8$", "  confidence_threshold: 0.3", config)
+    (out / "config.yaml").write_text(config)
+    subprocess.run(["docker", "cp", "-q", str(out / "config.yaml"), f"{container}:/config/config.yaml"], check=True)
+    # Without models the start installs the supplied ones again and enters their paths in the new config
+    subprocess.run(["docker", "exec", container, "sh", "-c", "rm -rf /app/models/*"], check=True)
+    subprocess.run(["docker", "restart", "-t", "5", container], check=True, capture_output=True)
+    wait_healthy(base)
+
+
+def shown_value(page) -> str:
+    return page.locator("#reading .drums:visible").get_attribute("aria-label")
+
+
+def refresh_fails(browser, base, password, out) -> None:
+    """The server answers /health, but Home gets no new reading."""
+    failures = {
+        "no answer": lambda route: route.abort(),
+        "an error": lambda route: route.fulfill(status=500, body="error"),
+    }
+    for name, fail in failures.items():
+        page = open_page(browser, base, password)
+        page.wait_for_selector(ACCEPTED, timeout=60000)
+        value = shown_value(page)
+        page.route("**/api/status/html", fail)
+        for _ in range(4):  # refreshes, which come every 5 seconds
+            page.clock.run_for(5100)
+            page.wait_for_timeout(250)
+        check(page.locator(ACCEPTED).is_hidden(), f"refresh gets {name}: the reading is no longer called accepted")
+        check(
+            page.locator(STATUS).count() == 1 and page.locator("#refresh-failed").is_visible(),
+            f"refresh gets {name}: the one status says that the page is out of date",
+        )
+        check(shown_value(page) == value, f"refresh gets {name}: the old value stays visible")
+        check(page.locator(LOST).count() == 0, f"refresh gets {name}: no lost connection, /health answers")
+        page.screenshot(path=out / f"refresh-{name.replace(' ', '-')}.png")
+        page.unroute("**/api/status/html")
+        page.wait_for_selector(ACCEPTED, timeout=10000)
+        check(page.locator(STATUS).count() == 1, f"refresh gets {name}: the next good one brings the status back")
+        page.context.close()
+
+
 def restart_and_update(browser, base, password, container, out) -> None:
     dashboard = open_page(browser, base, password)
+    dashboard.wait_for_selector(ACCEPTED, timeout=60000)
+    value = shown_value(dashboard)
     editor = open_page(browser, base, password, "/config-editor", viewport={"width": 360, "height": 780})
     editor.fill("#meter-value-input", "12.5")
 
@@ -133,12 +198,17 @@ def restart_and_update(browser, base, password, container, out) -> None:
     for page in (dashboard, editor):
         tick(page, 3)
         check(page.locator(LOST).count() == 1, "server stopped: connection lost")
+    check(dashboard.locator(STATUS).count() == 0, "server stopped: the reading is no longer called accepted")
+    check(shown_value(dashboard) == value, "server stopped: the old value stays visible")
+    dashboard.screenshot(path=out / "lost-accepted.png")
     subprocess.run(["docker", "start", container], check=True, capture_output=True)
     wait_healthy(base)
     for page in (dashboard, editor):
         tick(page)
         ok = page.locator(LOST).count() == 0 and page.locator(UPDATED).count() == 0 and same_document(page)
         check(ok, "server back with the same version: banner gone, page not reloaded")
+    dashboard.wait_for_selector(ACCEPTED, timeout=60000)
+    check(dashboard.locator(STATUS).count() == 1, "server back: the next reading is called accepted again")
 
     css = "/app/watermeter/static/zaehlwerk.css"
     subprocess.run(["docker", "exec", container, "sh", "-c", f"echo '/* new version */' >> {css}"], check=True)
@@ -176,18 +246,34 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     password = secrets.token_hex(12)
     base, container = f"http://{args.host}:{args.port}", f"watermeter-browser-check-{args.port}"
+    camera = f"{container}-camera"
+    passed = False
     try:
         start(args.image, args.port, password, args.host)
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path=args.chrome, headless=True)
-            glitches(browser, base, password)
-            expired_session(browser, base, password)
-            pictures(browser, base, password, args.out)
-            restart_and_update(browser, base, password, container, args.out)
-            browser.close()
+            try:
+                glitches(browser, base, password)
+                expired_session(browser, base, password)
+                pictures(browser, base, password, args.out)
+                set_up_readings(container, base, start_camera(args.image, camera), args.out)
+                refresh_fails(browser, base, password, args.out)
+                restart_and_update(browser, base, password, container, args.out)
+            except Exception:
+                pages = [page for context in browser.contexts for page in context.pages]
+                for number, page in enumerate(pages):
+                    page.screenshot(path=args.out / f"stopped-here-{number}.png")
+                raise
+            finally:
+                browser.close()
+        passed = bool(results) and all(ok for ok, _ in results)
     finally:
-        subprocess.run(["docker", "rm", "-f", container], capture_output=True)
-    return 0 if results and all(ok for ok, _ in results) else 1
+        if not passed:
+            with open(args.out / "container.log", "w") as log:
+                subprocess.run(["docker", "logs", container], stdout=log, stderr=subprocess.STDOUT)
+        subprocess.run(["docker", "rm", "-f", container, camera], capture_output=True)
+    print(f"{sum(ok for ok, _ in results)} of {len(results)} checks passed")
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

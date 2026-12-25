@@ -487,7 +487,7 @@ If you do not have an existing MQTT broker, uncomment the `mosquitto` service bl
 | `debug.sh` | Build the image and launch the debug container on port 8002 (`--detach`, `--purge-models`); passes `WATERMETER_ADMIN_PASSWORD` through |
 | `debug_clean.sh` | Ephemeral first-boot test container on port 8003 with an nginx stub image source; no volumes, cleaned up on exit; prints a throwaway admin password (`--setup` shows the real setup page instead) |
 | `scripts/auth_browser_check.py` | Drives Chrome through login, logout, session loss and password change on throwaway containers (usage in the file header) |
-| `scripts/dashboard_health_check.py` | Drives Chrome through connection loss, updates and the fault state of Home on a throwaway container (usage in the file header) |
+| `scripts/dashboard_health_check.py` | Drives Chrome through connection loss, updates and the fault state of Home on throwaway containers (usage in the file header). The Docker workflow runs it before it pushes the image |
 | `scripts/health_check.py` | Replays camera, broker and service outages against a throwaway broker and Home Assistant |
 | `setup.sh` | Create `.venv` and install `requirements.txt` + `requirements-dev.txt` via `uv` |
 | `scripts/fetch_upstream_data.sh` | Download upstream training data from jomjol/AI-on-the-edge-device (see `DATA_PROVENANCE.md`) |
