@@ -102,9 +102,9 @@ def test_account_offers_theme_and_a_post_logout(templates):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_theme_choice_behaviour(templates):
+def test_theme_choice_behaviour():
     """A theme stored before the update still applies, and the Account page shows and changes it."""
-    theme = re.search(r"<script>(.*?)</script>", templates.get_template("_theme.html").render(), re.S)[1]
+    theme = (TEMPLATES_DIR.parent / "static" / "theme.js").read_text(encoding="utf-8")
     result = subprocess.run(
         ["node", "tests/unit/js/theme_check.js", "watermeter/static/account.js"],
         cwd=TEMPLATES_DIR.parents[1],

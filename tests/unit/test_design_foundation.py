@@ -82,9 +82,7 @@ def test_assets_are_local_and_versioned(template):
     tags = re.findall(r"<(?:script|link)\b[^>]*>", template.read_text())
     for tag in tags:
         found = re.search(r"\b(?:src|href)=([\"'])(.*?)\1", tag)
-        if not found:
-            assert tag == "<script>", tag
-            continue
+        assert found, f"{tag}: the policy refuses inline scripts"
         url = found.group(2)
         assert url.startswith("/static/"), tag
         path, _, query = url.removeprefix("/static/").partition("?")
@@ -92,9 +90,17 @@ def test_assets_are_local_and_versioned(template):
         assert query == "v={{ build_id() }}" or (not query and VERSIONED_NAME.search(path)), tag
 
 
+def test_theme_is_set_before_the_first_paint():
+    """The script blocks the parser and stands before the styles, so that the wrong theme never flashes."""
+    theme = rendered_theme()
+    script = re.search(r'<script src="/static/theme\.js[^>]*>', theme)
+    assert script and not re.search(r"\b(?:defer|async|type)\b", script[0])
+    assert script.start() < theme.index('rel="stylesheet"')
+
+
 def test_shared_assets_are_loaded_by_the_theme_partial_only():
     theme = rendered_theme()
-    for name in ("zaehlwerk.css", "pages.css", "favicon.svg", "time.js", "number.js"):
+    for name in ("zaehlwerk.css", "pages.css", "favicon.svg", "theme.js", "time.js", "number.js"):
         assert f'"/static/{name}?v={build_id()}"' in theme, name
         users = [path.name for path in TEMPLATES.glob("*.html") if f"/static/{name}" in path.read_text()]
         assert users == ["_theme.html"], name
@@ -181,6 +187,11 @@ MARKUP = [path for path in SCANNED if path.suffix in {".html", ".js"} and path.p
 def test_styles_are_only_in_stylesheets(path):
     """Scripts may set a single computed property, such as the width of a bar."""
     assert not re.search(r"<style|\sstyle\s*=\s*[\"']|cssText|setAttribute\(\s*[\"']style", path.read_text())
+
+
+@pytest.mark.parametrize("path", MARKUP, ids=lambda path: path.name)
+def test_no_inline_event_handlers(path):
+    assert not re.search(r"<[^>]*\son[a-z]+\s*=\s*[\"']|hx-on|javascript:|\(\s*[\"']on[a-z]+[\"']\s*,", path.read_text())
 
 
 def test_there_are_two_stylesheets_and_nothing_refers_to_the_old_one():

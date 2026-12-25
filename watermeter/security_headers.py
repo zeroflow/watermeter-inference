@@ -25,8 +25,8 @@ _ORIGIN = re.compile(config_utils.ORIGIN_PATTERN)
 _POLICY = "; ".join(
     (
         "default-src 'self'",
-        # Inline code: _theme.html sets the theme before the first paint, Monaco and htmx insert their own styles.
-        f"script-src 'self' 'unsafe-inline' {EDITOR_CDN}",
+        f"script-src 'self' {EDITOR_CDN}",
+        # Monaco and htmx insert their own styles.
         f"style-src 'self' 'unsafe-inline' {EDITOR_CDN}",
         f"font-src 'self' {EDITOR_CDN}",
         "img-src 'self' data:",
