@@ -211,10 +211,15 @@ def test_interrupted_write_is_undone_first(config_file):
     assert config_file.read_text() == CONFIG.format(f'"{NEW_PATH}"')
 
 
-def test_entrypoint_never_edits_the_config_itself_and_goes_on_after_a_failure():
-    text = (ROOT / "docker-entrypoint.sh").read_text()
-    assert "sed -i" not in text
-    assert len(re.findall(r"^    elif gosu watermeter python3 /docker-set-model\.py ", text, re.M)) == 2
+def test_first_start_setup_goes_on_after_a_failure_and_never_runs_as_root():
+    init = (ROOT / "docker-init.sh").read_text()
+    assert "sed -i" not in init
+    assert len(re.findall(r"^    elif python3 /docker-set-model\.py ", init, re.M)) == 2
+
+    entrypoint = (ROOT / "docker-entrypoint.sh").read_text()
+    assert re.search(r"^gosu watermeter /docker-init\.sh$", entrypoint, re.M)
+    # What the service user can change is neither run nor written by root
+    assert not re.search(r"^\s*(python3|cp|mkdir|ln|cat|sed) ", entrypoint, re.M)
 
 
 def test_debug_container_mounts_the_model_cache_where_the_app_looks(tmp_path):
