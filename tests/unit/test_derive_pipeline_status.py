@@ -82,25 +82,14 @@ def test_derive_status_stale_at_threshold():
     assert svc.current_state["is_live"] is False
 
 
-def test_age_seconds_computed_from_iso_timestamp():
-    """The HIGH-priority spec gap fix: the helper must read last_published_iso (full ISO)."""
-    five_min_ago = (datetime.now() - timedelta(minutes=5)).isoformat()
-    svc = _make_service(current_state={"last_published_iso": five_min_ago, "status": "ok"})
+def test_age_seconds_of_the_last_accepted_value():
+    svc = _make_service(last_update_time=datetime.now() - timedelta(minutes=5), current_state={"status": "ok"})
     svc._derive_pipeline_status()
-    age = svc.current_state["last_valid_reading_age_seconds"]
-    assert age is not None
-    assert 295 <= age <= 305  # ~300s, allow a few seconds slack
+    assert 295 <= svc.current_state["last_valid_reading_age_seconds"] <= 305  # ~300s, allow a few seconds slack
 
 
-def test_age_seconds_none_when_no_published_iso():
+def test_age_seconds_none_without_an_accepted_value():
     svc = _make_service()
-    svc._derive_pipeline_status()
-    assert svc.current_state["last_valid_reading_age_seconds"] is None
-
-
-def test_age_seconds_handles_corrupt_iso_gracefully():
-    """If last_published_iso is somehow malformed, fall back to None instead of raising."""
-    svc = _make_service(current_state={"last_published_iso": "not-an-iso-timestamp"})
     svc._derive_pipeline_status()
     assert svc.current_state["last_valid_reading_age_seconds"] is None
 

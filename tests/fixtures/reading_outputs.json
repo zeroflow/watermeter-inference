@@ -701,7 +701,7 @@
    "Reading rejected by user"
   ],
   "published": 1,
-  "sha256": "c70f24a3e4e2fe613fe9bca7965895696a032867c93574465fb2619ed2217e35"
+  "sha256": "06a65fd0af908d4184d5c89a407fe37652caa0576cbe454729c9951d936482dc"
  },
  "confirmation: waiting for the third time": {
   "status": "pending_confirmation",
@@ -757,7 +757,7 @@
    "Confirmation timed out -- reading discarded"
   ],
   "published": 1,
-  "sha256": "4357924b03ddf3484d2d07dc003306dd6aba76b2f768a6a7ce08350f5ed75267"
+  "sha256": "059de4b1af81705000ce2654f90fb6b93c3a5c00a78db7434de0565ccc25d70f"
  },
  "failures: accepted, waits 1": {
   "status": "waiting",

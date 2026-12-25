@@ -5,7 +5,7 @@ lock and does no I/O: the health timer must get an answer while a reading hangs.
 """
 
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 MIN_READING_AGE_S = 30 * 60  # cyclic: at least this long, however short the interval is
 TRIGGERED_READING_AGE_S = 12 * 60 * 60  # only the sender knows when the next trigger is due
@@ -75,9 +75,10 @@ class HealthSnapshot:
     """The part of the service state that decides about the health."""
 
     pipeline_status: str
-    last_good_reading: datetime | None
-    started_at: datetime
-    reset_at: datetime | None = None
+    last_good_reading: datetime | None  # local time, only to be shown; None if there is none
+    reading_age_s: float | None  # None: no reading was accepted, or its time is unknown (elapsed.py)
+    uptime_s: float
+    reset_age_s: float | None = None
     setup_missing: str | None = None
     camera_refused: str | None = None  # why the configured camera address must not be contacted
     failure_stage: str | None = None
@@ -85,7 +86,8 @@ class HealthSnapshot:
     consecutive_failures: int = 0
     consecutive_rejections: int = 0
     rejection_reason: str | None = None
-    waiting_since: datetime | None = None  # a doubtful step waits for more readings (plausibility.py)
+    waiting_age_s: float | None = None  # a doubtful step waits for more readings (plausibility.py)
+    image_unchanged_s: float = 0  # how long the readings have got the same image (image_watch.py)
     value_lost: bool = False  # the stored value could not be read and none was accepted since (persistence.py)
 
 
@@ -141,15 +143,13 @@ def _with_detail(text: str, detail: str | None, separator: str = ": ") -> str:
 
 
 def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> HealthResult:
-    """Health at ``now``. Naive times are local time, as the service stores them."""
-    # astimezone() first: subtracting naive local times is off by an hour when daylight saving time changes.
-    now = now.astimezone()
-    started_at = snapshot.started_at.astimezone()
-    last_good = snapshot.last_good_reading.astimezone() if snapshot.last_good_reading else None
-    if last_good is not None and last_good > now:
-        last_good = None  # accepted while the clock was wrong: its age is unknown, not zero
-
-    age = (now - last_good).total_seconds() if last_good else None
+    """Health of the snapshot. ``now`` only checks the time that is shown, all ages are in the snapshot."""
+    age = snapshot.reading_age_s
+    last_good = None
+    if snapshot.last_good_reading and age is not None:
+        last_good = snapshot.last_good_reading.astimezone()
+        if last_good > now.astimezone():  # accepted before the clock was set back
+            last_good = now.astimezone() - timedelta(seconds=age)
 
     def result(reason: str, message: str, hint: str) -> HealthResult:
         return HealthResult(
@@ -196,6 +196,14 @@ def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> H
             "Otherwise a reading counts again when all digits are clear and three readings in a row agree.",
         )
 
+    if snapshot.image_unchanged_s > limits.max_reading_age_s:  # before the rejections, because it can be their cause
+        return result(
+            "image_repeated",
+            f"The camera has sent the same image for {format_age(snapshot.image_unchanged_s)}.",
+            "Check that the camera still takes pictures, and restart it if it does not. If it takes them less often on "
+            "purpose, set health.max_reading_age_minutes in the configuration to a longer time.",
+        )
+
     if snapshot.consecutive_rejections >= limits.max_rejections:
         return result(
             "rejected_repeatedly",
@@ -206,15 +214,15 @@ def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> H
         )
 
     # Without an accepted reading the age counts from the reset, or from the start.
-    reference = last_good or max(t.astimezone() for t in (snapshot.reset_at, started_at) if t is not None)
-    waited = (now - reference).total_seconds()
-    in_grace = (now - started_at).total_seconds() < STARTUP_GRACE_S
+    waited = age
+    if waited is None:
+        waited = min(t for t in (snapshot.reset_age_s, snapshot.uptime_s) if t is not None)
+    in_grace = snapshot.uptime_s < STARTUP_GRACE_S
     unsettled = waited
-    waiting_since = snapshot.waiting_since.astimezone() if snapshot.waiting_since else None
-    if waiting_since is not None and waiting_since <= now:
+    if snapshot.waiting_age_s is not None:
         # A step that waits is accepted about three intervals after the last value: that alone is no problem.
         # The time does not start again with every new step, so a wait without an end is reported.
-        unsettled = min(waited, (now - waiting_since).total_seconds())
+        unsettled = min(waited, snapshot.waiting_age_s)
     if unsettled > limits.max_reading_age_s and not in_grace:
         return result(
             "reading_too_old",

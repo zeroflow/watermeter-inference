@@ -133,7 +133,8 @@ The app decides once a minute, and after every reading, whether the displayed va
 | `camera_address_refused` | The camera address is [not allowed](#addresses-the-server-contacts), so no reading can run until it is changed | `images.src` |
 | `pipeline_failed`, `pipeline_stale` | The camera, the alignment or the recognition failed; `stale` after many alignment failures in a row. A [missing or damaged reference image](#reference-image-and-alignment) counts as an alignment failure | `alignment.max_consecutive_failures` |
 | `value_lost` | The stored meter value could not be read at the start, see [Lost value](#the-first-value). Reported at once | |
-| `rejected_repeatedly` | 10 readings in a row were rejected | `health.max_consecutive_rejections` |
+| `image_repeated` | The camera has sent exactly the same image for longer than the limit of `reading_too_old`, so it probably takes no pictures any more. Ends with the first new image, see [Repeated images](#repeated-images) | `health.max_reading_age_minutes` |
+| `rejected_repeatedly` | 10 readings in a row were rejected. A repeated image counts once | `health.max_consecutive_rejections` |
 | `reading_too_old` | No reading was accepted for 3 reading intervals (at least 30 minutes), or for 12 hours if `trigger.mode` is `mqtt`. While a [doubtful step](#doubtful-steps) waits, the time counts from its first reading | `health.max_reading_age_minutes` |
 
 A single failed reading already turns the problem sensor on, so let automations wait. Two examples (adjust the entity ids to your device name):
@@ -165,6 +166,14 @@ A single failed reading already turns the problem sensor on, so let automations 
 ```
 
 For automations on raw MQTT, `<publish_topic>/event` carries one `pipeline_stale` event when the alignment keeps failing and one `pipeline_recovered` event when readings work again.
+
+### Repeated Images
+
+Two pictures of a live camera are never exactly the same, even if the meter stands still. So the app can tell an old image from a new one.
+
+- **Normal.** AI-on-the-edge takes a picture every 5 minutes by default. With one reading per minute, five readings get the same one. They are accepted, and no problem is reported.
+- **Too long.** If the image stays the same for longer than the limit (3 reading intervals but at least 30 minutes, or 12 hours if `trigger.mode` is `mqtt`), the problem `image_repeated` is on. Check the camera and restart it if needed. If it takes pictures less often on purpose, set `health.max_reading_age_minutes` to more than the time between two pictures. After a restart of the app the time starts again.
+- **No confirmation.** Where several readings have to agree (first value, doubtful step, a lower or much higher value), every image counts only once. With a picture every 5 minutes, three readings that agree take 10 to 15 minutes, however often the app reads.
 
 ### The First Value
 
@@ -229,6 +238,8 @@ With `alignment.method: features`, the setting of new installs, every camera ima
 **Upgrading.** Existing entities keep their ids and history. The JSON on `<publish_topic>` no longer contains `mqtt_connected`, because a retained message cannot know whether the service is alive; if you read it yourself, use `<publish_topic>/availability` (`online` or `offline`) instead. After a downgrade, the entities Problem and Last Good Reading stay behind until you delete them in Home Assistant.
 
 If `alignment.method` is `features`, there are no two markers and the reference image is missing or unusable, earlier versions went on without alignment. Readings now stop and the problem sensor turns on until you [take a new reference image or switch the alignment off](#reference-image-and-alignment). Installs set up on the ROI page have a reference image and need no change.
+
+Earlier versions did not notice a camera that keeps sending an old image. The problem sensor now turns on after `health.max_reading_age_minutes`. If your camera takes pictures less often than every 30 minutes and is read more often, [set a longer time](#repeated-images).
 
 ## Authentication
 

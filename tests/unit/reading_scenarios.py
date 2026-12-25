@@ -18,10 +18,11 @@ import yaml
 
 from watermeter import (
     confirmation,
-    correction,
+    elapsed,
+    image_watch,
+    meter_state,
     mqtt_publisher,
     persistence,
-    plausibility,
     published_value,
     rate_tracker,
     watermeter_service,
@@ -31,20 +32,21 @@ from watermeter.image_pipeline import AlignmentResult
 ROOT = Path(__file__).resolve().parents[2]
 CLOCK_MODULES = (
     confirmation,
-    correction,
+    elapsed,
     mqtt_publisher,
     persistence,
-    plausibility,
     published_value,
     rate_tracker,
     watermeter_service,
 )
+MONOTONIC_MODULES = (elapsed, image_watch, meter_state, watermeter_service)
 
 
 class Clock(datetime_module.datetime):
-    """``datetime`` whose now() moves only when a test says so."""
+    """``datetime`` whose now() moves only when a test says so, and the monotonic clock next to it."""
 
     current = datetime_module.datetime(2026, 1, 5, 12, 0, 0)
+    monotonic = 1000.0
 
     @classmethod
     def now(cls, tz=None):
@@ -52,6 +54,13 @@ class Clock(datetime_module.datetime):
 
     @classmethod
     def advance(cls, seconds):
+        """Time passes."""
+        Clock.current += datetime_module.timedelta(seconds=seconds)
+        Clock.monotonic += seconds
+
+    @classmethod
+    def set_wrong(cls, seconds):
+        """The clock of the host is moved, and no time passes."""
         Clock.current += datetime_module.timedelta(seconds=seconds)
 
 
@@ -112,6 +121,7 @@ class Bench:
     def __init__(self, config_path, client):
         self.config_path = config_path
         self.client = client
+        self.picture = 0
         self.service = started_service(config_path, client)
 
     def restart(self):
@@ -133,23 +143,34 @@ class Bench:
         await self.service.set_manual_value(value)
         await self.settle()
 
-    async def read(self, digits=("0", "1", "2"), dials=("3.0", "0.0", "0.0", "0.0"), after=300, **kwargs):
+    async def read(self, digits=("0", "1", "2"), dials=("3.0", "0.0", "0.0", "0.0"), after=300, same=False, **kwargs):
+        """One reading. ``same``: the camera sends its last picture again."""
         Clock.advance(after)
-        self.camera_works()
-        self.service.run_inference = AsyncMock(return_value=predictions(digits, dials, **kwargs))
+        self.camera_works(same)
+        result = predictions(digits, dials, **kwargs)
+        images = self.service.config["images"]
+        if images["process_separate"]:  # the positions have the names of the images
+            names = {f"digit_{i + 1}": name for i, name in enumerate(images["digits"])}
+            names |= {f"analog_{i + 1}": name for i, name in enumerate(images["arrows"])}
+            result = {names.get(p, p): {**r, "id": names.get(p, p)} for p, r in result.items()}
+        self.service.run_inference = AsyncMock(return_value=result)
         await self.service.process_reading()
         await self.settle()
 
-    def camera_works(self):
+    def camera_works(self, same=False):
+        """A live camera never sends the same bytes twice."""
+        self.picture += not same
         aligned = AlignmentResult(success=True, image=MagicMock(), marker_confidences=[0.9, 0.9])
-        self.service.fetch_whole_image = AsyncMock(return_value=b"jpeg")
-        self.service.fetch_images = AsyncMock(return_value={"digit_1": (b"d", "digits")})
+        self.service.fetch_whole_image = AsyncMock(return_value=b"jpeg %d" % self.picture)
+        images = self.service.config["images"]
+        parts = {name: (f"{name} {self.picture}".encode(), "digits") for name in images["digits"] + images["arrows"]}
+        self.service.fetch_images = AsyncMock(return_value=parts)
         self.service.process_whole_image = MagicMock(return_value=({"digit_1": (b"d", "digits")}, aligned))
 
     async def fail(self, kind, after=300):
         """A reading that ends in the stage ``kind``: camera, alignment, recognition or internal."""
         Clock.advance(after)
-        self.camera_works()
+        self.camera_works(same=kind == "camera")
         if kind == "camera":
             self.service.fetch_whole_image = AsyncMock(return_value=None)
         elif kind == "alignment":
@@ -181,7 +202,8 @@ def bench(tmp_path, monkeypatch, **sections):
     Clock.current = datetime_module.datetime(2026, 1, 5, 12, 0, 0)
     for module in CLOCK_MODULES:
         monkeypatch.setattr(module, "datetime", Clock)
-    monkeypatch.setattr(watermeter_service, "time", SimpleNamespace(monotonic=lambda: 0.0))
+    for module in MONOTONIC_MODULES:
+        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: Clock.monotonic))
     monkeypatch.setattr(watermeter_service, "CalibrationSession", MagicMock())
     root = logging.getLogger()
     level, handlers = root.level, list(root.handlers)

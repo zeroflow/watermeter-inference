@@ -5,7 +5,6 @@ import asyncio
 import logging
 import re
 import socket
-from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -19,6 +18,7 @@ import watermeter.routes.mqtt as mqtt_module
 from tests.unit.test_consecutive_failures import make_failing_service, make_succeeding
 from tests.unit.test_oneshot import _make_minimal_config, _make_mock_inference_service, _write_config_yaml
 from watermeter import url_guard
+from watermeter.elapsed import AcceptedAt
 from watermeter.health import format_age
 from watermeter.image_pipeline import ImagePipeline
 from watermeter.oneshot import run_one_shot
@@ -351,8 +351,8 @@ class TestServiceState:
         svc = make_failing_service()
         svc.config["images"]["src"] = "http://u:hidden@127.0.0.1/img.jpg"
         svc.config["trigger"] = {"mode": "cyclic", "cyclic_interval": 60}
-        svc._started_at = datetime.now() - timedelta(hours=1)
-        svc.last_update_time = datetime.now()
+        svc._state.started_at -= 3600
+        svc._state.accepted_at = AcceptedAt.now()
         svc.previous_value = 1.0
         pipeline = ImagePipeline(svc.config)
 
