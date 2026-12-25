@@ -37,8 +37,17 @@ The developer docs say a fall of a `total_increasing` sensor adds nothing. The r
 
 ## Decisions
 
-### D1: Publish the accepted value, as `total` with `last_reset`
-The clamp in `publish_to_mqtt` and `allow_decrease` go. `water_usage` becomes `total`, with `last_reset_value_template: "{{ value_json.last_reset or '' }}"`. `water_usage_raw` is `total` already and gets the same template.
+### D1: Publish the accepted value and hold a small excess, as `total` with `last_reset`
+Decision of the owner (2026-12-25): the value does not fall, except when it was far too high.
+
+- An accepted value below the last published one by at most `max_rate_per_reading` (default 0.15 m³) does not lower it. The published value stays until the accepted one reaches it.
+- A larger difference is a correction: the accepted value is published.
+- A value entered by hand is always published, also a slightly lower one.
+- A new cycle (below) takes precedence over the hold.
+
+The limit separates the known errors: a dial misread is 0.1 m³, a wrong digit at least 1 m³. The difference is measured from the published value, so several small steps back add up and are followed in the end. The hold is not a second state: it follows from `published_value` and the accepted value, also after a restart. While it lasts, `water_usage_raw` carries the accepted value.
+
+The unlimited clamp in `publish_to_mqtt` is replaced by this rule. `allow_decrease` stays only for values entered by hand. `water_usage` becomes `total`, with `last_reset_value_template: "{{ value_json.last_reset or '' }}"`. `water_usage_raw` is `total` already and gets the same template.
 
 A new cycle is detected at the moment of publishing, from the last published value:
 
@@ -49,12 +58,13 @@ Then `last_reset` becomes the current time with its offset. It is stored and sen
 
 | Alternative | Why not |
 |---|---|
-| Keep the high-water mark and flag the difference | Simple and never negative, but the value stays wrong for days or, after a rollover, for good |
+| Keep the high-water mark without a limit and flag the difference | Simple and never negative, but the value stays wrong for days or, after a rollover, for good |
+| Follow every fall | Always exact, but the owner does not want small falls in Home Assistant |
 | `total_increasing` and allow a fall down to 90 % | No change in Home Assistant for most, but wrong for new meters and large errors, and logs warnings |
 | `total` without `last_reset` | A rollover or a new meter subtracts the whole meter value |
 | Hold back every value until it is certain | The value would always lag |
 
-As the published value equals the accepted one, no flag for a difference is needed. The finding "Home Assistant shows another value" is removed. The question that waits for a confirmation keeps its own text.
+The finding "Home Assistant shows another value" stays for the time of a hold and names both values. The question that waits for a confirmation keeps its own text.
 
 ### D2: A doubtful step waits for two more readings
 In `PlausibilityChecker.evaluate`, for steps within `max_rate_per_reading`. A step is doubtful if
@@ -65,7 +75,7 @@ In `PlausibilityChecker.evaluate`, for steps within `max_rate_per_reading`. A st
 It is accepted when three readings in a row agree: none falls by more than the tolerance, and none rises by more than `max_rate_per_reading`. Any other reading ends the wait. The existing check of the average flow stays. The new finding is `step_waits`.
 
 - **Alternatives:** the flow limit alone misses the error at a 5-minute interval (0.1 m³ is 1.2 m³/h); two readings instead of three let one of 20 errors of the archive through; holding every step delays normal use.
-- **Not covered:** an error of 0.1 m³ while water flows. It is corrected by the re-anchor, today never.
+- **Not covered:** an error of 0.1 m³ while water flows. The re-anchor corrects the accepted value; the published one is held until the meter has caught up (D1).
 
 ### D3: What counts as a read digit
 The digits classifier returns, besides class and confidence, the digit it has read or none. It takes the most likely class except NAN. This digit counts if its share of all digits, without NAN, is at least 0.8 and its own probability at least 0.1. Class, confidence, saved crops and warnings stay as they are.
@@ -178,6 +188,8 @@ Both changes touch `health.py`, `persistence.py` and `watermeter_service.py`. He
 
 ## Measured effect
 
+Measured with a published value that follows every fall. With the hold of D1, errors of 0.1 m³ stay visible in the published value until the meter has caught up; task 7.2 measures accepted and published value separately.
+
 Archive of 875 frames, 15 hours, 0.06 m³ of use, one frame per minute:
 
 | Dials | Refused or waiting | Longest wait | Frames with a wrong published value (over 0.015 m³) |
@@ -205,7 +217,8 @@ After a gap the longest refusal was 21 hours at 5 minutes, at most 18 hours befo
 
 - [A correction shows as a negative bar in the energy dashboard] → Intended; the sum is right. README explains it.
 - [A `utility_meter` keeps a corrected error] → Rare because of D2. README names the option "net consumption".
-- [Automations expect a value that never falls] → Upgrade note.
+- [A held value is up to 0.15 m³ too high for some hours] → Decision of the owner. The status names it, and the raw sensor has the accepted value.
+- [Automations expect a value that never falls] → Upgrade note: it falls only for large corrections, values entered by hand and new cycles.
 - [After an install or a reset the first value comes three readings later, or only by hand] → The status says so. With rare triggers, entering the value is quicker.
 - [After a gap the value can be refused for a day or longer if little water is used] → The problem sensor is on, the reason names the digit, and entering the value ends it.
 - [A wheel that turns before 0.9 or after 0.1 gives an error of 1 m³ after a gap] → Accepted. It is corrected once the wheel is clear, and now also in Home Assistant.
@@ -215,6 +228,6 @@ After a gap the longest refusal was 21 hours at 5 minutes, at most 18 hours befo
 
 ## Migration Plan
 
-The update needs no action. The first accepted reading publishes the accepted value; an install with a held value sees one correction. Home Assistant updates the state class through discovery and keeps ids and history.
+The update needs no action. The first accepted reading follows D1; an install with a value held too high by more than the limit sees one correction. Home Assistant updates the state class through discovery and keeps ids and history.
 
 After a rollback, the old version reads the state file, ignores `last_reset` and announces `total_increasing` again. If it writes the file, `last_reset` is lost; in the next update it stays absent until the next cycle, which was checked to be harmless.
