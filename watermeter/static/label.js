@@ -1,289 +1,370 @@
-let currentImage = null;
-let initialCounts = { digits: 0, arrows: 0, total: 0 };
+/* Label page: shows one image after the other and saves what is entered on the keypad or the keyboard. */
+(function () {
+    'use strict';
 
-async function loadNextImage() {
-    try {
-        const response = await fetch('/api/label/next-image');
-        const data = await response.json();
+    const GUARD_MS = 250; // an entry that began earlier cannot be meant for the new image
+    const TIMEOUT_MS = 20000;
+    const SLOW_MS = 400;
+    const MAX_SKIPPED = 50; // the server looks at the last 50
+    const UNDO_KEY = 'wm-label-undo';
+    const NO_ANSWER = 'The server did not answer. ';
+    const WAITING = 'Waiting for the server.';
 
-        if (!data.has_images) {
-            document.getElementById('labeling-interface').style.display = 'none';
-            document.getElementById('no-images').style.display = 'block';
-            // Show 100% completion
-            updateProgress(0, 0, 0);
+    const byId = (id) => document.getElementById(id);
+
+    let current = null; // the image on show; every entry goes to this object
+    let shownAt = 0;
+    let broken = false;
+    let whole = ''; // first digit of a dial value
+    let busy = false;
+    let steps = 0; // changes with every step, so that counts from before it are recognised
+    let next = null; // promise of the image after the current one
+    let skipped = [];
+    let undoStep = null;
+    let unanswered = null; // a label or deletion whose outcome is unknown
+    let counts = { digits: 0, arrows: 0 };
+
+    // ----- Server -----
+
+    /** Status and answer. Throws if there is none. After a 401 auth.js leads to the login page: the page stays busy. */
+    async function request(url, body) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+        const options = { cache: 'no-store', signal: controller.signal };
+        if (body) {
+            options.method = 'POST';
+            options.headers = { 'Content-Type': 'application/json' };
+            options.body = JSON.stringify(body);
+        }
+        try {
+            const response = await fetch(url, options);
+            if (response.status === 401) return await new Promise(() => {});
+            const data = await response.json().catch((error) => {
+                if (response.ok) throw error; // cut off: the outcome is unknown
+                return {};
+            });
+            return { ok: response.ok, status: response.status, data };
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    /** An image that waits for a label, or null if there is none. */
+    async function fetchImage(params) {
+        const before = steps;
+        const answer = await request('/api/label/next-image?' + new URLSearchParams(params));
+        if (!answer.ok) throw new Error(answer.data.message || 'status ' + answer.status);
+        const remaining = answer.data.has_images ? answer.data.remaining : { digits: 0, arrows: 0 };
+        if (before === steps) showCounts(remaining);
+        return answer.data.has_images ? answer.data : null;
+    }
+
+    const excluding = (names) => names.slice(-MAX_SKIPPED).map((name) => ['exclude', name]);
+
+    function preload() {
+        next = fetchImage(excluding([...skipped, current.filename])).catch(() => null);
+    }
+
+    // ----- Display -----
+
+    function showCounts(remaining) {
+        counts = { digits: remaining.digits, arrows: remaining.arrows };
+        byId('remaining-digits').textContent = counts.digits;
+        byId('remaining-arrows').textContent = counts.arrows;
+    }
+
+    function count(type, change) {
+        showCounts({ ...counts, [type]: Math.max(0, counts[type] + change) });
+    }
+
+    const showProblem = (text) => { byId('message').textContent = text; };
+    const showStep = (text) => { byId('last-step').textContent = text; };
+
+    /** Disabling or hiding a focused button would lose the place of a keyboard user. */
+    function keepFocus() {
+        const element = document.activeElement;
+        if (element && element.closest('.label-page') && (element.disabled || element.closest('[hidden]'))) {
+            byId('label-view').focus();
+        }
+    }
+
+    function showEntry(text) {
+        byId('entry').textContent = text;
+        if (!current) return;
+        const dial = current.model_type === 'arrows';
+        let hint = 'Press the digit, or N if it cannot be read.';
+        if (dial) hint = whole ? 'Now press the tenth.' : 'Press the whole number, then the tenth.';
+        byId('instructions').textContent = hint;
+    }
+
+    /** view: label-images, no-images, load-failed */
+    function showView(view) {
+        for (const id of ['label-images', 'no-images', 'load-failed', 'loading']) byId(id).hidden = id !== view;
+        byId('label-entry').hidden = !current;
+        byId('skip').disabled = byId('delete').disabled = !current;
+        keepFocus();
+    }
+
+    function setUndo(step) {
+        undoStep = step;
+        byId('undo').disabled = !step;
+        keepFocus();
+        try {
+            if (step) sessionStorage.setItem(UNDO_KEY, JSON.stringify(step));
+            else sessionStorage.removeItem(UNDO_KEY);
+        } catch (error) { /* storage switched off: undo works until the page is left */ }
+    }
+
+    /** The suggested value as it would be entered, or '' if it is none. */
+    function suggestion(image) {
+        const hint = String(image.label_hint || '');
+        if (image.model_type === 'digits') return /^(\d|NAN)$/.test(hint) ? hint : '';
+        if (!/^\d(\.\d)?$/.test(hint)) return '';
+        return hint.length === 1 ? hint + '.0' : hint;
+    }
+
+    async function setImage(element, base64) {
+        element.src = 'data:image/jpeg;base64,' + base64;
+        try {
+            await element.decode();
+            return true;
+        } catch (error) {
+            return false;
+        }
+    }
+
+    async function show(image) {
+        whole = '';
+        if (!image) {
+            current = null;
+            next = null;
+            showView('no-images');
             return;
         }
-
-        currentImage = data;
-
-        // Track initial counts on first load
-        if (initialCounts.total === 0) {
-            initialCounts = {
-                digits: data.remaining.digits,
-                arrows: data.remaining.arrows,
-                total: data.remaining.total
-            };
-        }
-
-        // Update stats and progress bars
-        updateProgress(data.remaining.digits, data.remaining.arrows, data.remaining.total);
-
-        // Display image
-        document.getElementById('current-image').src = 'data:image/jpeg;base64,' + data.image_base64;
-
-        // Display next dial reference image if available
-        const nextImageContainer = document.getElementById('next-image-container');
-        const nextImage = document.getElementById('next-image');
-        if (data.next_image_base64) {
-            nextImage.src = 'data:image/jpeg;base64,' + data.next_image_base64;
-            nextImageContainer.style.display = 'flex';
-        } else {
-            nextImageContainer.style.display = 'none';
-        }
-
-        // Update model type badge
-        const badge = document.getElementById('model-type-badge');
-        const instructions = document.getElementById('instructions');
-        const input = document.getElementById('label-input');
-
-        if (data.model_type === 'digits') {
-            badge.textContent = 'DIGIT';
-            badge.className = 'model-type-badge model-type-digits';
-            instructions.innerHTML = '<strong>Digits:</strong> Enter 0-9 for the digit, or N for NAN (not a number)';
-            input.placeholder = '0-9 or N';
-            input.inputMode = 'numeric';
-        } else {
-            badge.textContent = 'ARROW';
-            badge.className = 'model-type-badge model-type-arrows';
-            instructions.innerHTML = '<strong>Arrows:</strong> Enter value 0,0 to 9,9 (e.g., 1,2 or 6,9 or 3,3 or just 3 for 3,0). Next dial shows the smaller position for reference.';
-            input.placeholder = 'e.g. 3,3 or 6,9';
-            input.inputMode = 'decimal';
-        }
-
-        // Show/hide NAN button (only for digits)
-        const nanBtn = document.getElementById('btn-nan');
-        if (nanBtn) {
-            nanBtn.style.display = data.model_type === 'digits' ? '' : 'none';
-        }
-
-        // Show interface
-        document.getElementById('labeling-interface').style.display = 'block';
-        document.getElementById('no-images').style.display = 'none';
-
-        // Show label hint if present
-        const hintEl = document.getElementById('label-hint');
-        const hintValueEl = document.getElementById('label-hint-value');
-        if (data.label_hint) {
-            hintValueEl.textContent = data.label_hint;
-            hintEl.style.display = 'flex';
-            // Pre-fill the input
-            document.getElementById('label-input').value = data.label_hint;
-        } else {
-            hintEl.style.display = 'none';
-            hintValueEl.textContent = '';
-            input.value = '';
-        }
-
-        input.focus();
-        if (data.label_hint) {
-            input.select();
-        }
-
-        // Hide message
-        const message = document.getElementById('message');
-        message.textContent = '';
-
-    } catch (error) {
-        console.error('Error loading next image:', error);
-        showMessage('Error loading image: ' + error.message, 'error');
+        const dial = image.model_type === 'arrows';
+        const [readable, helper] = await Promise.all([
+            setImage(byId('current-image'), image.image_base64),
+            image.next_image_base64 ? setImage(byId('next-image'), image.next_image_base64) : false,
+        ]);
+        current = image;
+        broken = !readable;
+        byId('current-image').hidden = broken;
+        byId('current-image').alt = dial ? 'Dial to label' : 'Digit to label';
+        byId('image-broken').hidden = !broken;
+        byId('next-image-container').hidden = !helper;
+        byId('image-type').textContent = dial ? 'Dial' : 'Digit';
+        byId('key-nan').hidden = dial;
+        byId('key-clear').hidden = !dial;
+        byId('label-hint-value').textContent = suggestion(image);
+        byId('label-hint').hidden = broken || !suggestion(image);
+        showEntry('');
+        showView('label-images');
+        shownAt = performance.now();
+        if (!next) preload();
     }
-}
 
-function updateProgress(digitsRemaining, arrowsRemaining, totalRemaining) {
-    // Update counts
-    document.getElementById('remaining-digits').textContent = digitsRemaining;
-    document.getElementById('remaining-arrows').textContent = arrowsRemaining;
-    document.getElementById('remaining-total').textContent = totalRemaining;
+    // ----- Steps. One at a time; input during a step is dropped, not kept for later -----
 
-    // Calculate and update progress bars (showing completion, not remaining)
-    const digitsProgress = initialCounts.digits > 0
-        ? ((initialCounts.digits - digitsRemaining) / initialCounts.digits * 100)
-        : 100;
-    const arrowsProgress = initialCounts.arrows > 0
-        ? ((initialCounts.arrows - arrowsRemaining) / initialCounts.arrows * 100)
-        : 100;
-    const totalProgress = initialCounts.total > 0
-        ? ((initialCounts.total - totalRemaining) / initialCounts.total * 100)
-        : 100;
-
-    document.getElementById('progress-digits').style.width = digitsProgress + '%';
-    document.getElementById('progress-arrows').style.width = arrowsProgress + '%';
-    document.getElementById('progress-total').style.width = totalProgress + '%';
-}
-
-async function submitLabel(label) {
-    if (!currentImage) return;
-
-    try {
-        const response = await fetch('/api/label/submit', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                filename: currentImage.filename,
-                model_type: currentImage.model_type,
-                label: label
-            })
-        });
-
-        const data = await response.json();
-
-        if (data.success) {
-            showMessage(`Labeled as ${data.label}`, 'success');
-            // Load next image after a short delay
-            setTimeout(() => {
-                loadNextImage();
-            }, 500);
-        } else {
-            showMessage('Error: ' + data.message, 'error');
-            document.getElementById('label-input').focus();
-        }
-
-    } catch (error) {
-        console.error('Error submitting label:', error);
-        showMessage('Error: ' + error.message, 'error');
-    }
-}
-
-function showMessage(text, type) {
-    const message = document.getElementById('message');
-    message.textContent = text;
-    message.className = 'wm-status wm-toast' + (type === 'error' ? ' fault' : '');
-
-    if (type === 'success') {
-        setTimeout(() => {
-            message.textContent = '';
-        }, 2000);
-    }
-}
-
-async function deleteImage() {
-    if (!currentImage) return;
-
-    try {
-        const response = await fetch('/api/label/delete', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                filename: currentImage.filename,
-                model_type: currentImage.model_type
-            })
-        });
-
-        const data = await response.json();
-
-        if (data.success) {
-            showMessage('Deleted', 'success');
-            setTimeout(() => {
-                loadNextImage();
-            }, 300);
-        } else {
-            showMessage('Error: ' + data.message, 'error');
-        }
-
-    } catch (error) {
-        console.error('Error deleting image:', error);
-        showMessage('Error: ' + error.message, 'error');
-    }
-}
-
-function validateAndSubmit(value) {
-    if (!value) return;
-
-    if (currentImage.model_type === 'digits') {
-        // Normalize input for digits
-        value = value.toUpperCase().trim();
-
-        // Accept 0-9 or N
-        if (value === 'N' || (value.length === 1 && value >= '0' && value <= '9')) {
-            submitLabel(value === 'N' ? 'NAN' : value);
-        } else {
-            showMessage('Invalid input. Enter 0-9 or N for NAN', 'error');
-        }
-    } else {
-        // Accept decimal format with comma or dot: 0,0 to 9,9 (or 0.0 to 9.9)
-        // Also accept integers: 0-9 (interpreted as X.0)
-        value = value.trim();
-
-        // Replace comma with dot for parsing
-        const normalizedValue = value.replace(',', '.');
-
-        // Parse as float
-        const num = parseFloat(normalizedValue);
-
-        // Validate: must be a number between 0.0 and 9.9
-        if (!isNaN(num) && num >= 0.0 && num <= 9.9) {
-            // Format to one decimal place with dot (e.g., "3.3")
-            const formattedValue = num.toFixed(1);
-            submitLabel(formattedValue);
-        } else {
-            showMessage('Invalid input. Enter 0,0 to 9,9 (e.g., 1,2 or 6,9 or 3)', 'error');
+    async function run(work) {
+        if (busy) return;
+        busy = true;
+        steps += 1;
+        const slow = setTimeout(() => {
+            byId('label-main').setAttribute('aria-busy', 'true');
+            showStep(WAITING);
+        }, SLOW_MS);
+        try {
+            await work();
+        } finally {
+            clearTimeout(slow);
+            byId('label-main').removeAttribute('aria-busy');
+            if (byId('last-step').textContent === WAITING) showStep('');
+            busy = false;
         }
     }
-}
 
-function acceptLabelHint() {
-    const hint = document.getElementById('label-hint-value').textContent;
-    const input = document.getElementById('label-input');
-    input.value = hint;
-    input.focus();
-}
-
-// Event listener for Enter key and Tab (hint accept)
-document.getElementById('label-input').addEventListener('keydown', function(e) {
-    // Only the first Tab accepts the suggestion: the next one moves on, and Shift+Tab always goes back
-    const hint = document.getElementById('label-hint');
-    if (e.key === 'Tab' && !e.shiftKey && hint.style.display !== 'none' &&
-        this.value !== document.getElementById('label-hint-value').textContent) {
-        e.preventDefault();
-        acceptLabelHint();
-    }
-});
-
-document.getElementById('label-input').addEventListener('keypress', function(e) {
-    if (e.key === 'Enter') {
-        validateAndSubmit(this.value);
-    }
-});
-
-// Global keyboard shortcut for Delete (D key when input is empty)
-document.addEventListener('keydown', function(e) {
-    const input = document.getElementById('label-input');
-    if (e.key.toLowerCase() === 'd' && input.value === '' && document.activeElement === input) {
-        e.preventDefault();
-        deleteImage();
-    }
-});
-
-// Detect mobile keyboard open/close via visualViewport
-if (window.visualViewport) {
-    let baseHeight = window.visualViewport.height;
-    window.visualViewport.addEventListener('resize', function() {
-        const isOpen = window.visualViewport.height < baseHeight * 0.75;
-        document.body.classList.toggle('keyboard-open', isOpen);
-        // Lock body to visible height so no whitespace appears behind keyboard
-        if (isOpen) {
-            document.body.style.height = window.visualViewport.height + 'px';
-        } else {
-            document.body.style.height = '';
+    /** Show the image after the one that was just dealt with. */
+    async function advance() {
+        const last = current;
+        const ready = next;
+        steps += 1; // from here on the server counts without the image
+        next = null;
+        try {
+            let image = ready && (await ready);
+            // A skipped image comes only after those that arrived since; the last one may not come again
+            if (!image || skipped.includes(image.filename) || (last && image.filename === last.filename)) {
+                image = await fetchImage(excluding(skipped));
+            }
+            await show(image);
+            return image;
+        } catch (error) {
+            current = null;
+            showView('load-failed');
+            return null;
         }
+    }
+
+    /** Label (label given) or delete the image on show. */
+    async function finish(label) {
+        const image = current;
+        const target = { filename: image.filename, model_type: image.model_type };
+        const done = label === null ? 'Deleted' : 'Saved as ' + label;
+        let answer;
+        try {
+            answer = await request('/api/label/' + (label === null ? 'delete' : 'submit'),
+                label === null ? target : { ...target, label });
+        } catch (error) {
+            unanswered = unanswered && unanswered.image === image ? unanswered : { image, done };
+            retry(NO_ANSWER + 'The image is still here: try again.');
+            return;
+        }
+        if (answer.ok && answer.data.success) {
+            showProblem('');
+            showStep(done + '.');
+            setUndo(answer.data.undo);
+        } else if (answer.status === 404) {
+            const saved = unanswered && unanswered.image === image;
+            showProblem(saved
+                ? 'The first attempt had worked after all: ' + unanswered.done + '. It cannot be undone here.'
+                : 'That image was already labelled or deleted elsewhere. Nothing was changed.');
+            showStep('');
+            setUndo(null);
+        } else {
+            retry('Nothing was saved. ' + (answer.data.message || 'The server refused it (status ' + answer.status + ').'));
+            return;
+        }
+        unanswered = null;
+        skipped = skipped.filter((name) => name !== image.filename);
+        count(image.model_type, -1);
+        await advance();
+    }
+
+    function retry(problem) {
+        whole = '';
+        showEntry('');
+        showProblem(problem);
+    }
+
+    async function skip() {
+        const image = current;
+        skipped = [...skipped.filter((name) => name !== image.filename), image.filename].slice(-MAX_SKIPPED);
+        showProblem('');
+        const following = await advance();
+        const same = following && following.filename === image.filename;
+        showStep(same ? 'No other image is waiting.' : 'Skipped.');
+    }
+
+    async function undo() {
+        const step = undoStep;
+        const previous = current;
+        let answer;
+        try {
+            answer = await request('/api/label/undo', step);
+        } catch (error) {
+            retry(NO_ANSWER + 'Try Undo again.');
+            return;
+        }
+        if (!answer.ok) {
+            if ([400, 409, 422].includes(answer.status)) setUndo(null); // it will never work
+            retry(answer.data.message || 'Undo failed (status ' + answer.status + ').');
+            return;
+        }
+        setUndo(null);
+        showProblem('');
+        showStep(step.label === null ? 'Deletion undone.' : 'Label ' + step.label + ' undone.');
+        count(step.type, 1);
+        steps += 1;
+        try {
+            const image = await fetchImage({ filename: step.name, model_type: step.type });
+            next = previous && Promise.resolve(previous); // go on where the user was
+            await show(image);
+        } catch (error) {
+            retry('The image is unlabelled again, but it could not be loaded. It will come up later.');
+        }
+    }
+
+    // ----- Input: the same for keys and buttons -----
+
+    /** time: when the key, the mouse button or the finger went down */
+    function press(key, time) {
+        if (busy) return;
+        if (key === 'u') {
+            if (undoStep) run(undo);
+            return;
+        }
+        if (!current || time < shownAt + GUARD_MS) return;
+        if (key === 's') run(skip);
+        else if (key === 'd') run(() => finish(null));
+        else if (broken) return;
+        else if (key === 'enter') {
+            if (suggestion(current)) save(suggestion(current));
+        } else if (current.model_type === 'digits') {
+            if (key === 'n') save('NAN');
+            else if (/^\d$/.test(key)) save(key);
+        } else if (key === 'backspace') {
+            whole = '';
+            showEntry('');
+        } else if (/^\d$/.test(key)) {
+            if (whole) save(whole + '.' + key);
+            else {
+                whole = key;
+                showEntry(key + '.');
+            }
+        }
+    }
+
+    function save(label) {
+        showEntry(label);
+        run(() => finish(label));
+    }
+
+    let began = 0; // when a button was pressed down; the click comes with the release
+
+    document.addEventListener('keydown', (evt) => {
+        if (evt.defaultPrevented || evt.isComposing || evt.ctrlKey || evt.altKey || evt.metaKey) return;
+        if (evt.target.closest('input, textarea, select, [contenteditable], dialog')) return;
+        if (document.querySelector('dialog[open]')) return;
+        const key = evt.key.toLowerCase();
+        if ((key === 'enter' || key === ' ') && evt.target.closest('a, button')) {
+            if (evt.repeat) evt.preventDefault(); // the browser would press the button again and again
+            else began = evt.timeStamp;
+            return;
+        }
+        if (!/^([0-9nusd]|backspace|enter)$/.test(key)) return;
+        evt.preventDefault();
+        if (!evt.repeat) press(key, evt.timeStamp);
     });
-}
 
-// Load first image on page load
-window.addEventListener('load', function() {
-    loadNextImage();
-});
+    const panel = document.querySelector('.label-panel');
+    document.addEventListener('pointerdown', (evt) => { began = evt.timeStamp; });
+    // A click does not take the focus: Enter would then press this button instead of using a suggestion
+    panel.addEventListener('mousedown', (evt) => evt.preventDefault());
+    panel.addEventListener('click', (evt) => {
+        const button = evt.target.closest('button');
+        if (!button) return;
+        press(button.id === 'label-hint' ? 'enter' : button.dataset.key, began || evt.timeStamp);
+        began = 0; // screen readers click without pressing down
+    });
+
+    // ----- Start, and images that arrive while none is on show -----
+
+    function load() {
+        if (!current) run(advance);
+    }
+
+    byId('check-again').addEventListener('click', load);
+    byId('try-again').addEventListener('click', load);
+    document.addEventListener('wm:connection-back', load);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden || busy) return;
+        if (current) preload(); // the counts and the next image may be old
+        else load();
+    });
+
+    let stored = null;
+    try {
+        stored = JSON.parse(sessionStorage.getItem(UNDO_KEY));
+    } catch (error) { /* storage switched off */ }
+    setUndo(stored);
+    load();
+})();

@@ -3,355 +3,71 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Label Images - AI Water Meter</title>
+    <title>Label - Watermeter</title>
     {% include '_theme.html' %}
-    <style>
-        .progress-stats {
-            display: flex;
-            gap: 20px;
-            align-items: center;
-            flex-wrap: wrap;
-        }
-
-        .progress-item {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            min-width: 200px;
-        }
-
-        .progress-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-size: 14px;
-        }
-
-        .progress-label {
-            font-weight: 600;
-        }
-
-        .progress-count {
-            font-weight: 700;
-            font-size: 16px;
-        }
-
-        .progress-bar-container {
-            height: 8px;
-            background: var(--bg-inset);
-            border-radius: 4px;
-            overflow: hidden;
-        }
-
-        .progress-bar-fill {
-            height: 100%;
-            background: var(--success);
-            border-radius: 4px;
-            transition: width 0.3s ease;
-        }
-
-        .back-button {
-            color: var(--primary);
-            font-size: 14px;
-        }
-
-        .label-content {
-            padding: 40px 32px;
-            text-align: center;
-            min-height: 600px;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-        }
-
-        .image-display {
-            margin: 2rem 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 20px;
-        }
-
-        .image-row {
-            display: flex;
-            align-items: flex-end;
-            gap: 24px;
-        }
-
-        .main-image-container {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-        }
-
-        .next-image-container {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-        }
-
-        .next-image-container .image-label {
-            font-size: 12px;
-            color: var(--text-light);
-            margin-bottom: 8px;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-
-        .image-display img {
-            border: 3px solid var(--border);
-            border-radius: 8px;
-            image-rendering: pixelated;
-        }
-
-        .image-display img.main-image {
-            height: 500px;
-            width: auto;
-        }
-
-        .image-display img.next-image {
-            height: 200px;
-            width: auto;
-        }
-
-        .model-type-badge {
-            display: inline-block;
-            padding: 8px 20px;
-            border-radius: 6px;
-            font-weight: 700;
-            font-size: 14px;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-        }
-
-        .model-type-digits {
-            background: var(--success);
-            color: var(--text-on-success);
-        }
-
-        .model-type-arrows {
-            background: var(--primary);
-            color: var(--text-on-primary);
-        }
-
-        .label-input-container {
-            margin: 2rem 0;
-        }
-
-        .label-input {
-            font-size: 3rem;
-            line-height: 1.2;
-            padding: 1.5rem;
-            width: 250px;
-            text-align: center;
-            font-weight: 700;
-        }
-
-        .instructions {
-            margin: 1.5rem 0;
-            padding: 16px 24px;
-            background: var(--warning-bg);
-            border-left: 4px solid var(--warning);
-            border-radius: 6px;
-            font-size: 15px;
-            color: var(--warning-text);
-            max-width: 600px;
-        }
-
-        .no-images {
-            padding: 4rem 2rem;
-            text-align: center;
-        }
-
-        .no-images h2 {
-            font-size: 32px;
-            color: var(--text-dark);
-            margin-bottom: 16px;
-        }
-
-        .no-images p {
-            font-size: 18px;
-            color: var(--text-light);
-            margin-bottom: 32px;
-        }
-
-        .keyboard-shortcuts {
-            margin-top: 2rem;
-            padding: 12px 20px;
-            background: var(--bg-light);
-            border-radius: 6px;
-            font-size: 14px;
-            color: var(--text-light);
-        }
-
-        .keyboard-shortcuts strong {
-            color: var(--text-dark);
-        }
-
-        .delete-button {
-            margin-top: 1.5rem;
-        }
-
-        /* Label action buttons (mobile replacement for standalone delete) */
-        .label-actions {
-            display: none;
-            gap: 12px;
-            margin-top: 1rem;
-            width: 100%;
-            max-width: 300px;
-        }
-
-        .label-actions .wm-btn { flex: 1; }
-        .label-actions .primary { flex: 2; }
-
-        /* Mobile label layout */
-        @media (max-width: 768px) {
-            .label-content {
-                padding: 16px 12px;
-                min-height: auto;
-                justify-content: flex-start;
-            }
-
-            .image-display { margin: 0.5rem 0; gap: 8px; }
-            .image-display img.main-image { height: 150px; }
-            .next-image-container { display: none !important; }
-            .image-row { gap: 0; }
-
-            .model-type-badge { padding: 4px 12px; font-size: 12px; }
-            .instructions { display: none; }
-            .keyboard-shortcuts { display: none; }
-
-            .label-input-container { margin: 0.75rem 0; }
-            .label-input { font-size: 2rem; padding: 0.75rem; width: 180px; }
-
-            .delete-button { display: none; }
-            .label-actions { display: flex !important; }
-
-            .progress-digits-item,
-            .progress-arrows-item { display: none; }
-            .progress-item { min-width: 0; flex: 1; }
-            .progress-stats { gap: 8px; }
-
-        }
-
-        /* Keyboard open — ultra compact */
-        body.keyboard-open .wm-rail { display: none; }
-        body.keyboard-open {
-            padding-bottom: 0 !important;
-            min-height: auto !important;
-            overflow: hidden;
-        }
-
-        .label-hint {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin-top: 4px;
-            padding: 6px 12px;
-            background: var(--info-bg);
-            border: 1px solid var(--primary);
-            border-radius: 6px;
-            font-size: 0.9rem;
-            color: var(--text-dark);
-        }
-
-    </style>
 </head>
-<body>
+<body class="wm">
     {% include '_nav.html' %}
-    <div class="container">
-        <header>
-            <h1>Label Images</h1>
-            <div class="header-actions">
-                <div class="progress-stats">
-                    <div class="progress-item progress-digits-item">
-                        <div class="progress-header">
-                            <span class="progress-label">Digits</span>
-                            <span class="progress-count" id="remaining-digits">-</span>
-                        </div>
-                        <div class="progress-bar-container">
-                            <div class="progress-bar-fill" id="progress-digits" style="width: 0%"></div>
-                        </div>
-                    </div>
-                    <div class="progress-item progress-arrows-item">
-                        <div class="progress-header">
-                            <span class="progress-label">Arrows</span>
-                            <span class="progress-count" id="remaining-arrows">-</span>
-                        </div>
-                        <div class="progress-bar-container">
-                            <div class="progress-bar-fill" id="progress-arrows" style="width: 0%"></div>
-                        </div>
-                    </div>
-                    <div class="progress-item progress-total-item">
-                        <div class="progress-header">
-                            <span class="progress-label">Total</span>
-                            <span class="progress-count" id="remaining-total">-</span>
-                        </div>
-                        <div class="progress-bar-container">
-                            <div class="progress-bar-fill" id="progress-total" style="width: 0%"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
+    <div class="wm-main label-page">
+        <header class="wm-head">
+            <h1>Label</h1>
+            <dl class="label-counts">
+                <div><dt>Digits left</dt><dd id="remaining-digits" class="wm-num">-</dd></div>
+                <div><dt>Dials left</dt><dd id="remaining-arrows" class="wm-num">-</dd></div>
+            </dl>
         </header>
 
-        <div id="message" class="wm-status wm-toast" role="status"></div>
+        {# Problems only. What was saved stands beside Undo #}
+        <div id="message" class="wm-status wm-toast fault" role="status"></div>
 
-        <main class="label-content">
-            <div id="labeling-interface" style="display: none;">
-                <span id="model-type-badge" class="model-type-badge"></span>
-
-                <div class="image-display">
-                    <div class="image-row">
-                        <div class="main-image-container">
-                            <img id="current-image" class="main-image" src="" alt="Image to label">
-                        </div>
-                        <div class="next-image-container" id="next-image-container" style="display: none;">
-                            <span class="image-label">Next Dial</span>
-                            <img id="next-image" class="next-image" src="" alt="Next dial reference">
-                        </div>
-                    </div>
+        <main id="label-main">
+            {# Takes the focus when a focused button is disabled or hidden #}
+            <div id="label-view" class="label-view" tabindex="-1">
+                <div id="label-images" class="label-images" hidden>
+                    <figure>
+                        <figcaption id="image-type"></figcaption>
+                        <img id="current-image" alt="">
+                        <p id="image-broken" class="broken" hidden>This image cannot be displayed. Delete or skip it.</p>
+                    </figure>
+                    <figure id="next-image-container" class="next" hidden>
+                        <figcaption>Next smaller dial</figcaption>
+                        <img id="next-image" alt="Next smaller dial, for comparison">
+                    </figure>
                 </div>
-
-                <div class="instructions" id="instructions">
-                    <!-- Will be filled dynamically -->
+                <div id="no-images" class="label-empty" hidden>
+                    <h2>No images left</h2>
+                    <p>Every image has a label. New ones come from uncertain readings, from Home and from the Explore page.</p>
+                    <button type="button" id="check-again" class="wm-btn">Check again</button>
                 </div>
-
-                <div class="label-input-container">
-                    <input
-                        type="text"
-                        inputmode="numeric"
-                        id="label-input"
-                        class="wm-input label-input"
-                        aria-labelledby="instructions"
-                        placeholder=""
-                        autocomplete="off"
-                        autofocus>
+                <div id="load-failed" class="label-empty" hidden>
+                    <h2>The next image could not be loaded</h2>
+                    <button type="button" id="try-again" class="wm-btn">Try again</button>
                 </div>
-
-                <div id="label-hint" class="label-hint" style="display: none;">
-                    Suggested: <span id="label-hint-value"></span>
-                    <button type="button" class="wm-btn small" onclick="acceptLabelHint()" title="Accept suggestion (Tab)">Use</button>
-                </div>
-
-                <button class="wm-btn delete-button" onclick="deleteImage()">Delete (Garbage)</button>
-
-                <div class="label-actions">
-                    <button class="wm-btn primary" onclick="validateAndSubmit(document.getElementById('label-input').value)">Submit</button>
-                    <button class="wm-btn" id="btn-nan" onclick="submitLabel('NAN')" style="display: none;">NAN</button>
-                    <button class="wm-btn" onclick="deleteImage()">Delete</button>
-                </div>
-
-                <div class="keyboard-shortcuts">
-                    <strong>Keyboard:</strong> Enter = Confirm | D = Delete (when empty)
-                </div>
+                <p id="loading">Loading the image</p>
             </div>
 
-            <div id="no-images" class="no-images" style="display: none;">
-                <h2>All images labeled!</h2>
-                <p>No unlabeled images remaining.</p>
-                <a href="/" class="wm-btn primary">Back to Dashboard</a>
+            <div class="label-panel">
+                <div id="label-entry" class="label-entry" hidden>
+                    <p id="instructions"></p>
+                    <div class="label-value">
+                        <output id="entry" class="wm-num" aria-label="Entry"></output>
+                        <button type="button" id="label-hint" class="wm-btn primary" aria-keyshortcuts="Enter" hidden>Use suggestion <span id="label-hint-value" class="wm-num"></span></button>
+                    </div>
+                    <div class="wm-keys" role="group" aria-label="Value">
+                        {%- for key in '1234567890' %}
+                        <button type="button" class="key" data-key="{{ key }}">{{ key }}</button>
+                        {%- endfor %}
+                        <button type="button" class="key wide" id="key-nan" data-key="n" aria-keyshortcuts="N">Not readable (NAN)</button>
+                        <button type="button" class="key wide" id="key-clear" data-key="backspace" aria-keyshortcuts="Backspace" hidden>Clear</button>
+                    </div>
+                </div>
+                <div class="label-actions">
+                    <button type="button" class="wm-btn" id="undo" data-key="u" aria-keyshortcuts="U" disabled>Undo</button>
+                    <button type="button" class="wm-btn" id="skip" data-key="s" aria-keyshortcuts="S" disabled>Skip</button>
+                    <button type="button" class="wm-btn" id="delete" data-key="d" aria-keyshortcuts="D" disabled>Delete</button>
+                </div>
+                <p id="last-step" role="status"></p>
+                <p class="wm-muted label-help">Keyboard: 0 to 9 and N as on the keypad, Backspace clears, Enter uses a suggestion, U undoes, S skips, D deletes the image.</p>
             </div>
         </main>
     </div>

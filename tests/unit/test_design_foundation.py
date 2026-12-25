@@ -192,7 +192,7 @@ def classes(tag: str) -> set[str]:
 @pytest.mark.parametrize("path", MARKUP, ids=lambda path: path.name)
 def test_controls_use_the_shared_classes(path):
     for tag in tags(path, "button"):
-        assert classes(tag) & {"wm-btn", "tab", "crop"}, tag  # crop: the images below the rollers
+        assert classes(tag) & {"wm-btn", "tab", "crop", "key"}, tag  # crop: below the rollers, key: the keypad
     for tag in tags(path, "input|select|textarea"):
         kind = re.search(r'\btype="(\w+)"', tag)
         expected = {"hidden": None, "radio": None, "checkbox": None, "range": None, "file": "wm-file"}
