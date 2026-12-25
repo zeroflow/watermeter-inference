@@ -22,7 +22,7 @@ The health result SHALL be a problem when readings have received exactly the sam
 - **THEN** the health result is not a problem
 
 ### Requirement: A value that is not stored is a problem
-If the accepted value cannot be stored, the health result SHALL be a problem that names the cause and says that a restart brings back an older value. It SHALL end when the value has been stored. The reading itself SHALL still be published.
+If the accepted value, a value set by hand or a reset cannot be stored, the health result SHALL be a problem that names the cause and says that a restart brings back an older value. It SHALL end when the value has been stored. The reading itself SHALL still be published. A data directory that cannot be created SHALL be the same problem and SHALL NOT end the start.
 
 #### Scenario: Disk full
 - **WHEN** a reading is accepted while the data directory is full
@@ -35,6 +35,14 @@ If the accepted value cannot be stored, the health result SHALL be a problem tha
 #### Scenario: Space again
 - **WHEN** space is freed and the next reading ends, accepted or not
 - **THEN** the last accepted value is stored and the problem ends
+
+#### Scenario: Restart on a full disk
+- **WHEN** the service restarts while the disk is still full, and no reading is accepted
+- **THEN** the older value is shown with the problem on
+
+#### Scenario: Lost value and full disk
+- **WHEN** the stored value was lost, the owner enters the value and it cannot be stored
+- **THEN** the problem names the full disk, and after a restart it is the lost value again
 
 ### Requirement: Clock changes do not hide an old reading
 While the service runs, the age of a reading, of a camera image and of the service itself SHALL NOT depend on the clock of the host. The clock SHALL only be used for a reading from before the start.
