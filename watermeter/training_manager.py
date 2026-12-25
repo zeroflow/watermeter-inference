@@ -3,6 +3,7 @@ Training Manager - Orchestrates model training and benchmarking
 """
 
 import logging
+import re
 import threading
 import time
 import traceback
@@ -15,6 +16,11 @@ from typing import Any, Callable, Dict, List, Optional
 from .model_manager import get_model_manager
 
 logger = logging.getLogger(__name__)
+
+
+def _path_part(text: str) -> str:
+    """The text as one part of a path: a separator or ".." becomes "_"."""
+    return re.sub(r"[^A-Za-z0-9_.-]|\.{2,}", "_", text)
 
 
 class JobStatus(Enum):
@@ -569,20 +575,20 @@ class TrainingManager:
 
         if model_type == "digits":
             dataset_dir = Path("/training/digits/ground_truth")
-            model_filename = f"{architecture}_{short_id}"
+            model_filename = f"{_path_part(architecture)}_{short_id}"
 
         elif model_type == "arrows":
             ground_truth_dir = Path("/training/arrows/ground_truth")
 
             if training_mode == "continuous":
                 dataset_dir = ground_truth_dir
-                model_filename = f"{architecture}_{short_id}"
+                model_filename = f"{_path_part(architecture)}_{short_id}"
                 job.add_log("Continuous (regression) mode — using all ground truth classes")
             else:
                 dataset_dir = Path("/training/arrows/dataset_temp")
                 step = step_size or 1.0
                 num_classes = int(10 / step)
-                model_filename = f"{architecture}_{short_id}"
+                model_filename = f"{_path_part(architecture)}_{short_id}"
                 job.add_log(f"Discrete (classification) mode — step={step} ({num_classes} classes)")
                 self._create_arrow_dataset(ground_truth_dir, dataset_dir, step, job)
 
@@ -1112,9 +1118,9 @@ class TrainingManager:
         model_type = config.get("model_type")
         architecture = config.get("architecture", "unknown")
         timestamp = (job.started_at or datetime.now()).strftime("%Y%m%d_%H%M%S")
-        if not model_type:
+        if model_type not in ("digits", "arrows"):
             return None
-        return Path(f"/app/models/{model_type}/_failed_{architecture}_{timestamp}")
+        return Path(f"/app/models/{model_type}/_failed_{_path_part(architecture)}_{timestamp}")
 
     def _create_arrow_dataset(self, ground_truth_dir: Path, dataset_dir: Path, step: float, job: TrainingJob):
         """Create subsampled arrow dataset from ground_truth."""
