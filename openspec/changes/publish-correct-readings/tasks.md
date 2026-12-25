@@ -78,10 +78,17 @@ Notes for the next groups:
 
 ## 7. Final check
 
-- [ ] 7.1 Add `scripts/replay_archive.py`: recognise archived frames once, save the result, replay it through the current rules and print counts and differences, never readings; remove `replay_plausibility.py` and `replay_cascade.py`; verify it on a copy of three frames
-- [ ] 7.2 Replay the whole archive with the code before this change and after it, in all three dial modes, every frame and every fifth, accepted and published value separately; verify that the new result is not worse than "Measured effect" in design.md, and record the comparison there
-- [ ] 7.3 Run the attack scenarios of the review for R1 to R8, starting from a value entered by hand where the first reading is not the subject; verify that all pass, except those where the reading is refused by decision (first value, wheel between digits), which must end as a reported problem
-- [ ] 7.4 Run unit, regression and export tests and `ruff`; verify all pass
-- [ ] 7.5 Start a throwaway instance with a throwaway broker, upgrade its `/data` from the last release, and let it read the test image; verify the discovery and state messages. A real Home Assistant (throwaway container) shows the usage entity with its old id and history, a correction and a rollover with the right statistics
-- [ ] 7.6 Add R11 to R15 and "meters read once an hour or less often" to `backlog.md`; verify that each names its finding and effect
+- [x] 7.1 Add `scripts/replay_archive.py`: recognise archived frames once, save the result, replay it through the current rules and print counts and differences, never readings; remove `replay_plausibility.py` and `replay_cascade.py`; verify it on a copy of three frames
+- [x] 7.2 Replay the whole archive with the code before this change and after it, in all three dial modes, every frame and every fifth, accepted and published value separately; verify that the new result is not worse than "Measured effect" in design.md, and record the comparison there
+- [x] 7.3 Run the attack scenarios of the review for R1 to R8, starting from a value entered by hand where the first reading is not the subject; verify that all pass, except those where the reading is refused by decision (first value, wheel between digits), which must end as a reported problem
+- [x] 7.4 Run unit, regression and export tests and `ruff`; verify all pass
+- [x] 7.5 Start a throwaway instance with a throwaway broker, upgrade its `/data` from the last release, and let it read the test image; verify the discovery and state messages. A real Home Assistant (throwaway container) shows the usage entity with its old id and history, a correction and a rollover with the right statistics
+- [x] 7.6 Add R11 to R15 and "meters read once an hour or less often" to `backlog.md`; verify that each names its finding and effect
 - [ ] 7.7 Maintainer: after the update of the debug instance, check the usage entity, its history and the energy dashboard in the real Home Assistant
+
+Notes:
+
+- 7.2: numbers in design.md, "Final check". The published value keeps an error of 0.1 m³ if the first dial is misread while water flows (limits of D1 and D2).
+- 7.3: of the 20 scenarios, 12 pass with the start value entered by hand. Three got the decided result as their expectation and pass: the first value while the wheel turns, a wheel between two digits after a downtime (both refused, reported, and right again once the wheel is clear), and a small reverse flow (held, and the status names both values). Two concerned the old confidence of regression dials and pass with the one of D6. Three fail and go to the backlog, none about R1 to R8: a restart ends the alarm (R11, BL-109), a declined value in `/api/status` (R12, BL-110), and a declined first value in the rate history (R13, BL-98).
+- 7.3, 14 more cases: rollover with a misread back, a day at rest at 999.9999 / 0.0000, a restart during a hold, a restart during rejections, and gaps of 10 minutes to 5 days. All pass within the limits named in design.md (exactly 1 m³ used in a gap, and more than a tenth of the peak flow over the whole gap).
+- 7.5: Home Assistant 2026.12.3, invented meter at rest as in 4.6, "last release" built from the code before group 1. Before the update that version held 333.9000 while 333.5233 was accepted. After it: same entity id, registry entry and history, state class `total`, no `last_reset`, 333.5233. Statistics sum: the update took back the 0.3767 that was too much, a correction by the readings went +0.4767 and −0.4767, a small excess was held, and a rollover by a reading from 999.9500 to 0.0233 added 0.0233 with one `last_reset`. A restart announced no second cycle.
