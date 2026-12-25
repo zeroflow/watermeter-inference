@@ -132,16 +132,30 @@ Both checks are needed. Unusable images fail the first one: on black, white, gre
 ### D6: Confidence of regression dial models
 `Regressor` runs the image and four copies shifted by 3 % of its size (left, right, up, down). Confidence is 1 minus the largest circular distance to the first result, at least 0, from unrounded values. The result itself stays the one of the original image.
 
-Measured on 700 dial images of the archive, against the calibrated reading:
+Measured with the model that the debug instance has configured (RepVGG-B0), on all 3500 dial images of the archive, against the calibrated reading:
 
-| | today | shifted copies |
+| | before | shifted copies |
 |---|---|---|
-| Dials below the threshold of 0.8 | 68 % | 12 % |
-| Readings with such a dial | 100 % | 42 % |
-| Readings with two or more | 99.8 % | 7 % |
-| Errors above 0.5 units that are flagged | position only | 26 of 27 |
+| Dials below the threshold of 0.8 | 70 % | 19 % |
+| Readings with such a dial | 100 % | 60 % |
+| Readings with two or more | 99.8 % | 13 % |
+| Errors above 0.5 units that are flagged | position only | 85 of 90 |
 
-- **Cost:** four more runs per dial, 16 per reading, in the reading thread.
+The first version of this table (12 %, 42 %, 7 %, 26 of 27 on 700 images) came from a prototype that compared values rounded to one decimal. On the same 700 images unrounded values give 18 %, 59 % and 13 %, and also 26 of 27. Rounding only moves the limit from 0.2 to about 0.25 units.
+
+The other two regression models found there: RepVGG-A0 75 % → 9 % of the dials, two or more in 3 % of the readings, 60 of 62 errors flagged. ResNet18 reads this meter badly (730 errors) and says so: 75 % → 65 % of the dials, 91 % of the readings, 686 of 730. No reading of any of the three models changed (10500 compared).
+
+- **Shift:** on the scaled model input, so files, bytes and all four predict methods share one step. Shifting the image before scaling gave the same result (18.0 % against 18.1 %).
+- **Cost:** four more runs per dial, 16 per reading, in the reading thread. Median for the four dials of one reading, i5-12600H, OpenVINO on the CPU:
+
+| Model | 4 cores | 2 cores with 4 threads |
+|---|---|---|
+| ResNet18, 128 px (fastest) | 28 → 122 ms | 44 → 203 ms |
+| RepVGG-A0, 224 px | 64 → 294 ms | 93 → 445 ms |
+| RepVGG-B0, 224 px (slowest) | 140 → 634 ms | 192 → 933 ms |
+
+- **One batch instead of single runs:** 3 % faster at most (135 against 139 ms per dial), and the ResNet18 model has a fixed batch size of 1. Not used.
+- **Other users of the confidence:** the mislabel scan reads each image once and runs the copies only for the images it reports. The benchmark of a regression model reports no confidence any more: it was the position of the needle, no page shows it, and the right one would take five times as long.
 - **Alternatives:** agreement with the finer dial (finds errors clearly worse, and the last dial has none); a constant 1 (no signal at all); training on uncertainty (needs retraining).
 - **Confirmation:** `min_warnings` no longer counts `low_confidence` findings. `min_low_confidence_positions` exists for them, and is never reached today because one warning is enough.
 
@@ -214,7 +228,7 @@ After a gap the longest refusal was 21 hours at 5 minutes, at most 18 hours befo
 - [`water_usage_raw` also carries refused readings, so its own statistics can be wrong when the meter rolls over or is replaced] → As today; `water_usage` is the entity for the energy dashboard.
 - [A new meter without a reset subtracts the old meter value] → README and the text next to Reset say when to use it.
 - [The share of 0.8 was measured with one model] → Task 2.1 repeats it with the pretrained model on the test images; the constants stand in one place.
-- [Regression models take longer per reading] → Task 5.1 measures it.
+- [Regression models take longer per reading] → Up to 0.75 s with the models measured (D6). A much larger model or a slower CPU takes longer in proportion: about four times the time its dials took before.
 
 ## Migration Plan
 

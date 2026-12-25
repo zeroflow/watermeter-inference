@@ -14,7 +14,7 @@ import threading
 from datetime import datetime
 from typing import Dict, List, Optional
 
-from .findings import note, set_warnings
+from .findings import note, set_warnings, to_finding
 from .published_value import follow_accepted
 
 logger = logging.getLogger(__name__)
@@ -85,9 +85,10 @@ class ConfirmationManager:
         if self._pending_confirmation is not None:
             return None
 
-        # Condition 1: reading has enough warnings
-        if len(warnings) >= conf["min_warnings"]:
-            return f"{len(warnings)} warning(s) on this reading"
+        # Condition 1: reading has enough warnings. Uncertain positions have their own limit in condition 2
+        count = sum(to_finding(w)["kind"] != "low_confidence" for w in warnings)
+        if count >= conf["min_warnings"]:
+            return f"{count} warning(s) on this reading"
 
         # Condition 2: enough positions below confidence threshold
         threshold = self.config["inference"]["confidence_threshold"]

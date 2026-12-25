@@ -75,3 +75,29 @@ def test_benchmark_uses_the_classes_of_the_model(tmp_path, monkeypatch):
     subject._collect_benchmark_images = lambda path, model_type: {"2": [image]}
     result = subject._execute_benchmark(BenchmarkJob("job", "digits", "model"), image)
     assert result["accuracy"] == 100
+
+
+def test_benchmark_of_a_regression_model_reports_no_confidence(tmp_path, monkeypatch):
+    """It would take four more runs per image; the output of the model alone says nothing about it."""
+    from watermeter import training_manager
+
+    image = tmp_path / "5.0.jpg"
+    Image.new("RGB", (16, 16)).save(image)
+    monkeypatch.setattr(training_manager, "Path", lambda path: tmp_path if "ground_truth" in str(path) else path)
+
+    class Compiled:
+        def output(self, index):
+            return "out"
+
+        def __call__(self, images):
+            return {"out": [np.array([0.0])]}
+
+    core = SimpleNamespace(read_model=lambda path: None, compile_model=lambda model, device: Compiled())
+    monkeypatch.setattr("openvino.Core", lambda: core)
+    subject = manager()
+    metadata = {"training_mode": "continuous", "resolution": 16}
+    subject.model_manager = SimpleNamespace(get_model_metadata=lambda *args: metadata)
+    subject._collect_benchmark_images = lambda path, model_type: {"5.0": [image]}
+    result = subject._execute_benchmark(BenchmarkJob("job", "arrows", "model"), image)
+    assert (result["mae"], result["accuracy"]) == (0.0, 100.0)
+    assert not [key for key in result if "confidence" in key]

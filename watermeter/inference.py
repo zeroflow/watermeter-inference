@@ -10,6 +10,7 @@ import numpy as np
 import openvino as ov
 
 from watermeter.calibrated_arrows import CalibratedArrowDetector
+from watermeter.dial_confidence import shift_confidence, shifted_copies
 from watermeter.opencv_arrows import OpenCVArrowDetector
 
 logger = logging.getLogger(__name__)
@@ -155,42 +156,36 @@ class Regressor:
         img = (img - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]
         return img.transpose(2, 0, 1)[np.newaxis, ...]
 
+    def _position(self, tensor) -> float:
+        """Unrounded dial position, 0 to 10. One run of the model."""
+        raw_output = self.compiled([tensor])[self.compiled.output(0)][0]
+        return 10.0 / (1.0 + np.exp(-float(raw_output[0])))
+
+    def _predict(self, tensor) -> dict:
+        position = self._position(tensor)
+        confidence = shift_confidence(position, [self._position(copy) for copy in shifted_copies(tensor)])
+        return {"class": self._class_name(position), "confidence": confidence}
+
+    @staticmethod
+    def _class_name(position: float) -> str:
+        """Same format as the ground truth folders, e.g. "3.7"."""
+        return f"{max(0.0, min(9.9, position)):.1f}"
+
     def predict(self, image_path):
         """
         Run regression inference.
 
         Returns:
-            dict with 'class' (string like "3.7") and 'confidence' (float 0.0-1.0)
+            dict with 'class' (string like "3.7") and 'confidence' (float 0.0-1.0, see dial_confidence.py)
         """
-        img = self.preprocess(image_path)
-        raw_output = self.compiled([img])[self.compiled.output(0)][0]
+        return self._predict(self.preprocess(image_path))
 
-        # Apply sigmoid to get [0, 1], then scale to [0, 10)
-        sigmoid_val = 1.0 / (1.0 + np.exp(-float(raw_output[0])))
-        dial_position = sigmoid_val * 10.0
-
-        # Clamp to valid range
-        dial_position = max(0.0, min(9.9, dial_position))
-
-        # Format as class string (same format as ground truth folder names)
-        class_str = f"{dial_position:.1f}"
-
-        # Confidence heuristic: how certain the model is.
-        # Use distance from 0.5 sigmoid midpoint as confidence proxy.
-        # Values near sigmoid midpoint (0.5) are uncertain; values near 0 or 1 are confident.
-        # Map: |sigmoid - 0.5| * 2 gives 0.0 (uncertain) to 1.0 (confident).
-        confidence = abs(sigmoid_val - 0.5) * 2.0
-
-        return {"class": class_str, "confidence": float(confidence)}
+    def predict_class(self, image_path) -> str:
+        """The 'class' of ``predict`` without its confidence, which takes four more runs of the model."""
+        return self._class_name(self._position(self.preprocess(image_path)))
 
     def predict_from_bytes(self, image_bytes):
-        img = self.preprocess_bytes(image_bytes)
-        raw_output = self.compiled([img])[self.compiled.output(0)][0]
-        sigmoid_val = 1.0 / (1.0 + np.exp(-float(raw_output[0])))
-        dial_position = max(0.0, min(9.9, sigmoid_val * 10.0))
-        class_str = f"{dial_position:.1f}"
-        confidence = abs(sigmoid_val - 0.5) * 2.0
-        return {"class": class_str, "confidence": float(confidence)}
+        return self._predict(self.preprocess_bytes(image_bytes))
 
     def predict_detailed(self, image_path, top_k=3):
         """
@@ -198,8 +193,7 @@ class Regressor:
 
         Returns list with one entry for API compatibility with Classifier.predict_detailed().
         """
-        result = self.predict(image_path)
-        return [result]
+        return [self.predict(image_path)]
 
     def predict_detailed_from_bytes(self, image_bytes, top_k=3):
         """For regression, return single prediction from bytes (no top-K concept)."""

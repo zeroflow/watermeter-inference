@@ -42,9 +42,9 @@ Notes for the next groups:
 
 ## 5. Dial confidence (D6)
 
-- [ ] 5.1 Confidence from shifted copies in `Regressor`, for all its predict methods; verify tests for stable, unstable and across zero, that the reading itself is unchanged on the archived images, and the added time per reading on the CPU (record it in design.md)
-- [ ] 5.2 Leave `low_confidence` findings out of `min_warnings`; verify that one unsure position asks nothing, two ask, and another warning still asks
-- [ ] 5.3 Close BL-33; README: what the confidence of a dial means; verify the text against the behaviour
+- [x] 5.1 Confidence from shifted copies in `Regressor`, for all its predict methods; verify tests for stable, unstable and across zero, that the reading itself is unchanged on the archived images, and the added time per reading on the CPU (record it in design.md)
+- [x] 5.2 Leave `low_confidence` findings out of `min_warnings`; verify that one unsure position asks nothing, two ask, and another warning still asks
+- [x] 5.3 Close BL-33; README: what the confidence of a dial means; verify the text against the behaviour
 
 ## 6. Connection loss in CI (D8)
 
