@@ -1280,7 +1280,7 @@ CONFIG_SCHEMA = {
                 "min_warnings": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "Trigger confirmation if reading has >= N warnings",
+                    "description": "Trigger confirmation if reading has >= N warnings, not counting low confidence",
                 },
                 "min_low_confidence_positions": {
                     "type": "integer",
