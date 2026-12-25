@@ -179,7 +179,9 @@ class TestAlignmentNotConfigured:
 
     @pytest.mark.parametrize("kind", BROKEN_REFERENCES)
     @pytest.mark.parametrize("markers", [[], [MARKER]], ids=["no marker", "one marker"])
-    @pytest.mark.parametrize("alignment_cfg", [None, {}, {"method": "template"}], ids=["absent", "no method", "template"])
+    @pytest.mark.parametrize(
+        "alignment_cfg", [None, {}, {"method": "template"}], ids=["absent", "no method", "template"]
+    )
     def test_reading_goes_on_without_alignment(self, pipeline_factory, reference_img, alignment_cfg, markers, kind):
         config = make_config(markers=markers)
         del config["alignment"]

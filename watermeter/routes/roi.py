@@ -100,7 +100,8 @@ async def _replace_reference(data: bytes, broken_status: int) -> JSONResponse | 
     except BrokenImage as e:
         reason, status = str(e), broken_status
     except OSError as e:
-        reason = f"The image could not be stored: {e.strerror or type(e).__name__}. An existing reference image was kept."
+        cause = e.strerror or type(e).__name__
+        reason = f"The image could not be stored: {cause}. An existing reference image was kept."
         status = 500
     logger.error(reason)
     return JSONResponse({"success": False, "message": reason}, status_code=status)
