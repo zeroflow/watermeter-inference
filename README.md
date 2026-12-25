@@ -149,6 +149,24 @@ A single failed reading already turns the problem sensor on, so let automations 
 
 For automations on raw MQTT, `<publish_topic>/event` carries one `pipeline_stale` event when the alignment keeps failing and one `pipeline_recovered` event when readings work again.
 
+### The Value in Home Assistant
+
+`Water Usage` is the last accepted reading. It falls only in these cases:
+
+| What happened | Value in Home Assistant | Long-term statistics |
+|---|---|---|
+| The accepted reading was too high by at most `plausibility.max_rate_per_reading` (0.15 m³) | Stays until the meter has reached it. Home says so and names both values; `Water Usage Raw` shows the lower reading | Right as soon as the meter has caught up |
+| It was too high by more | Falls to the right value | Fall by the difference |
+| You entered a reading on the Config page, or corrected one in Home Assistant | Your value, at once | Change by the difference |
+| The meter rolled over, for example from 999 to 0 | The new value | A new cycle begins (`last_reset`); the use before stays |
+| You selected *Reset reading*, and the first new value is below 90 % of the last one | The new value | A new cycle begins; the use before stays |
+
+- **Negative bar.** A correction appears in the energy dashboard as negative use in that hour. That is intended: it takes back what was counted too much, and the sum is right.
+- **Utility meters.** A `utility_meter` helper ignores negative steps, so it keeps a corrected error until its next cycle. With its option *Net consumption* it follows corrections.
+- **When to use Reset.** Only after the meter was replaced, before the first reading of the new one. Without a reset, the value of the old meter can be subtracted from the statistics. If only the reading is wrong, enter the right one under *Correct the reading* instead: after a reset, a clearly lower value would count as the use of a new meter.
+
+**Upgrading (breaking for some automations).** Earlier versions never sent a lower value, and a reading that was once too high stayed until the meter had caught up. Now `Water Usage` can fall, and its state class changes from `total_increasing` to `total`. The entity keeps its id and history, and no setting changes. If the old version held a value that was more than 0.15 m³ too high, the first accepted reading corrects it. Check automations that rely on a value that never falls, and your `utility_meter` helpers.
+
 ### Reference Image and Alignment
 
 With `alignment.method: features`, the setting of new installs, every camera image is aligned with the reference image, the picture on which the regions were drawn. It is stored as `reference_raw.jpg` in the data directory. If it is missing, damaged or shows too little detail, no value is accepted, because the digits could be cut out at the wrong place. The last accepted value stays. If two markers with their images exist, they are used instead.
@@ -316,7 +334,7 @@ POST /api/calibration/run                 Calibrate from the collected frames
 POST /api/config/arrows-mode              Switch the arrow reading mode {mode}
 POST /api/config/refresh-interval         Set how often Home refreshes {seconds}, 2 to 60
 POST /api/set-value                       Manually override the meter value (applied after a running reading)
-POST /api/reset                           Forget the previous value (applied after a running reading)
+POST /api/reset                           Forget the previous value after a meter replacement (applied after a running reading)
 POST /api/training/start                  Enqueue a training job
 POST /api/models/{type}/{id}/activate     Set a model as active
 GET  /api/training/status                 Current training and benchmark status

@@ -408,7 +408,9 @@ def test_accepted_reading_and_reset_reach_the_file(service):
     asyncio.run(service.process_reading())
     assert service._state_store.load_rate_history(1.234, 5) == service._rate_tracker.history != []
     asyncio.run(service.reset_previous_value())
-    assert not service._state_store.file_path.exists()
+    assert service._state_store.load() == (None, None)
+    assert service._state_store.load_rate_history(1.234, 5) == []
+    assert service._state_store.load_published_value() == 1.234  # Home Assistant still has it
 
 
 @pytest.mark.parametrize("answer, values", [("reject", [1.5]), ("correct:1.55", [1.5, 1.55]), ("timeout", [1.5])])

@@ -288,7 +288,7 @@ async def replay(config: dict, frames: list[Path], aligned: dict, start_value: f
         record = {
             "status": status,
             "accepted": service.previous_value if status == "accepted" else None,
-            "published": service._state.published_high_water,
+            "published": service._state.published_value,
             "crops": {
                 crop_id: {
                     **crop_record(p, p["image_bytes"], positions),

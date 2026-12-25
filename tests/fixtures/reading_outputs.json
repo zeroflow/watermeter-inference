@@ -138,7 +138,7 @@
    "NAN digit inconsistent with previous value"
   ],
   "published": 1,
-  "sha256": "6180cbc019b5e0f2582b38e6940fb5f9a2a084bb70bc1870d2969d2c0af7216b"
+  "sha256": "b6fbaa378d8d20d77985c50e93c99d749489e661af87aa42eeefcd4d570df13f"
  },
  "rejected: digit failed": {
   "status": "rejected",
@@ -147,7 +147,7 @@
    "digit_2: inference error"
   ],
   "published": 1,
-  "sha256": "8c627cc4ead6a622ae288657c843f010dd30709bd000ff89140e4640a65aadbd"
+  "sha256": "e4ec64b08b987cb3f57fb3c3fe4cbaee3f9bb4008552719c2553e7b919937d77"
  },
  "rejected: digit unreadable": {
   "status": "rejected",
@@ -156,7 +156,7 @@
    "digit_2: no reading (?)"
   ],
   "published": 1,
-  "sha256": "683f5698ae030095c50518b05f4ffd4b681e8680e2161ef13fa250896b43fde7"
+  "sha256": "aa80aed00593d9b6726689f4d21a4a0fa307689a52db1d5acb7e57c7ce893abc"
  },
  "rejected: digit missing": {
   "status": "rejected",
@@ -166,7 +166,7 @@
    "STUCK: 5 consecutive rejections. Previous value: 12.2000, Current: unresolved. Consider using /reset if previous value is incorrect."
   ],
   "published": 1,
-  "sha256": "7afbaae666d8f1c0b77b187637c01c986a1f18eadf6480f046680cca1129ac5b"
+  "sha256": "bf37b4adf13bf03d89e4ace3666d4258bf78a9ff2dbfa5f689d3edb27ba61025"
  },
  "rejected: dial failed": {
   "status": "rejected",
@@ -176,7 +176,7 @@
    "STUCK: 6 consecutive rejections. Previous value: 12.2000, Current: unresolved. Consider using /reset if previous value is incorrect."
   ],
   "published": 1,
-  "sha256": "ff352b092907e3f71904f3e740374ccf9e92143361816ad1bb10e3bd45812de7"
+  "sha256": "a76a4e33a6e6d9753fd36ca5e355949b667cff8028f69b26cc870b25c0b34b8f"
  },
  "rejected: dial unreadable": {
   "status": "rejected",
@@ -186,7 +186,7 @@
    "STUCK: 7 consecutive rejections. Previous value: 12.2000, Current: unresolved. Consider using /reset if previous value is incorrect."
   ],
   "published": 1,
-  "sha256": "ceab1253ef9403ffdeded3beb829f50931fbebab8773ba7f89238fa07cae2283"
+  "sha256": "3c347340d59c044a8100e88a3fd1664bef11049f7a81513761978305ca85a978"
  },
  "rejected: dial missing": {
   "status": "rejected",
@@ -196,7 +196,7 @@
    "STUCK: 8 consecutive rejections. Previous value: 12.2000, Current: unresolved. Consider using /reset if previous value is incorrect."
   ],
   "published": 1,
-  "sha256": "bc45969fdc7ac31476012075c1d6826b1593800a8befa21eb73115d17c81c93c"
+  "sha256": "dc73c815e3de6e9dc702bdd951fd6336f6b8bc6301060cb817fad36cccefa02d"
  },
  "rejected: accepted again": {
   "status": "ok",
@@ -550,7 +550,7 @@
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "9d92ac72b2f833ed3a19ea5b722a937410a27c7b737f6021758212bcd3e72d70"
+  "sha256": "e4b3daaafbc7be6878f68eda0f27e01ea28715c99175cef96ebf089dd4cf8a2e"
  },
  "after a manual value: manual value": {
   "status": "ok",

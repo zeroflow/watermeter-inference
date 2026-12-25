@@ -32,6 +32,8 @@ RECONNECT_MAX_S = 120
 # Retained messages use QoS 0. Paho repeats unacknowledged messages with a higher QoS after a reconnect, where an old
 # one would overwrite the current state. Nothing is lost: all of them are sent again after every connect.
 RETAINED_QOS = 0
+# Empty until the first new meter cycle. Without the filter, Home Assistant logs a warning for each message.
+LAST_RESET_TEMPLATE = "{{ value_json.last_reset | default('', true) }}"
 
 
 # ---------------------------------------------------------------------------
@@ -47,6 +49,7 @@ RETAINED_QOS = 0
 #   icon               – MDI icon string
 #   device_class       – (optional) HA device class
 #   state_class        – (optional) HA state class
+#   last_reset_value_template – (optional) start of the meter cycle, only with state class "total"
 #   unit_of_measurement – (optional)
 #   entity_category    – (optional) "diagnostic" (HA rejects "config" on read-only sensors)
 #   state_topic_key    – "main" (default), "training_stats", "health" or "availability"
@@ -62,7 +65,8 @@ _HA_ENTITIES = [
         "component": "sensor",
         "icon": "mdi:water",
         "device_class": "water",
-        "state_class": "total_increasing",
+        "state_class": "total",
+        "last_reset_value_template": LAST_RESET_TEMPLATE,
         "unit_of_measurement": "m\u00b3",
     },
     {
@@ -72,6 +76,7 @@ _HA_ENTITIES = [
         "icon": "mdi:water-outline",
         "device_class": "water",
         "state_class": "total",
+        "last_reset_value_template": LAST_RESET_TEMPLATE,
         "unit_of_measurement": "m\u00b3",
     },
     {
@@ -308,8 +313,8 @@ class MqttPublisher:
         get_inference_duration_fn: Optional callable() -> Optional[int].
         get_processing_duration_fn: Optional callable() -> Optional[float].
         publish_fn: Optional coroutine function used for confirmation replies, normally the
-            service's ``publish_to_mqtt`` (clamped to the published high-water mark). Falls back
-            to this publisher's unclamped ``publish_to_mqtt``.
+            service's ``publish_to_mqtt``, which sends the published value. Falls back
+            to this publisher's ``publish_to_mqtt``, which sends the value as it is.
         get_health_fn: Optional callable() -> HealthResult, used on connect.
     """
 
@@ -415,6 +420,9 @@ class MqttPublisher:
             "consecutive_alignment_failures": self._meter_state.current_state.get("consecutive_alignment_failures", 0),
             "last_alignment_error": self._meter_state.current_state.get("last_alignment_error"),
         }
+
+        if self._meter_state.last_reset:
+            self._last_state["last_reset"] = self._meter_state.last_reset
 
         if not self._meter_state.ha_publish_enabled:
             logger.info("HA publishing disabled - skipping MQTT publish")
@@ -566,6 +574,7 @@ class MqttPublisher:
             for key in (
                 "device_class",
                 "state_class",
+                "last_reset_value_template",
                 "unit_of_measurement",
                 "icon",
                 "entity_category",
@@ -673,7 +682,7 @@ class MqttPublisher:
                 logger.error("Event loop not available - cannot reset")
 
         elif topic == self._confirmation_manager.get_config()["response_topic"]:
-            # Replies publish through the service wrapper so HA never sees water_usage decrease.
+            # Replies publish through the service wrapper so a held value stays held.
             publish_fn = self._publish_fn or self.publish_to_mqtt
             # Route through event loop to keep state mutations on the main thread
             if self.loop:

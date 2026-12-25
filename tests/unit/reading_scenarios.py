@@ -5,7 +5,9 @@ All meter values are invented.
 
 import asyncio
 import datetime as datetime_module
+import json
 import logging
+import math
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -20,13 +22,23 @@ from watermeter import (
     mqtt_publisher,
     persistence,
     plausibility,
+    published_value,
     rate_tracker,
     watermeter_service,
 )
 from watermeter.image_pipeline import AlignmentResult
 
 ROOT = Path(__file__).resolve().parents[2]
-CLOCK_MODULES = (confirmation, correction, mqtt_publisher, persistence, plausibility, rate_tracker, watermeter_service)
+CLOCK_MODULES = (
+    confirmation,
+    correction,
+    mqtt_publisher,
+    persistence,
+    plausibility,
+    published_value,
+    rate_tracker,
+    watermeter_service,
+)
 
 
 class Clock(datetime_module.datetime):
@@ -75,12 +87,41 @@ def predictions(digits, dials, confidence=None, top_k=None):
     return result
 
 
+def dials(value, count=4):
+    """Exact needle positions for a meter value, the 0.1 dial first."""
+    return tuple(f"{math.floor(round(value * 10 ** (i + 1), 6) % 10 * 100 + 1e-6) / 100:.2f}" for i in range(count))
+
+
+def digits(value, count=3):
+    return tuple(str(math.floor(value + 1e-9) % 10**count).zfill(count))
+
+
+def started_service(config_path, client):
+    service = watermeter_service.WatermeterService(str(config_path))
+    service._get_active_model_name = lambda model_type: f"{model_type}-model"
+    service._mqtt._get_active_model_fn = service._get_active_model_name
+    service.mqtt_client = client
+    service.loop = asyncio.get_running_loop()
+    return service
+
+
 class Bench:
     """Runs readings and collects everything that is sent to the broker."""
 
-    def __init__(self, service, client):
-        self.service = service
+    def __init__(self, config_path, client):
+        self.config_path = config_path
         self.client = client
+        self.service = started_service(config_path, client)
+
+    def restart(self):
+        """Go on with a new service that knows only what is on disk."""
+        self.service._cancel_confirmation_timer()
+        self.service = started_service(self.config_path, self.client)
+
+    def sent(self):
+        """All state messages, the oldest first."""
+        topic = self.service.config["homeassistant"]["publish_topic"]
+        return [json.loads(call.args[1]) for call in self.client.publish.call_args_list if call.args[0] == topic]
 
     async def settle(self):
         for _ in range(10):
@@ -139,18 +180,14 @@ def bench(tmp_path, monkeypatch, **sections):
     level, handlers = root.level, list(root.handlers)
     path = tmp_path / "config.yaml"
     path.write_text(config_text(tmp_path, **sections))
-    service = watermeter_service.WatermeterService(str(path))
-    service._get_active_model_name = lambda model_type: f"{model_type}-model"
-    service._mqtt._get_active_model_fn = service._get_active_model_name
     client = MagicMock()
     client.is_connected.return_value = True
-    service.mqtt_client = client
-    service.loop = asyncio.get_running_loop()
-    monkeypatch.setattr(watermeter_service, "get_service", lambda: service)
+    b = Bench(path, client)
+    monkeypatch.setattr(watermeter_service, "get_service", lambda: b.service)
     try:
-        yield Bench(service, client)
+        yield b
     finally:
-        service._cancel_confirmation_timer()
+        b.service._cancel_confirmation_timer()
         root.setLevel(level)
         root.handlers[:] = handlers
         monkeypatch.undo()
