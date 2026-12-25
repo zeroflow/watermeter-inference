@@ -146,28 +146,25 @@ class TestRegressionPredict:
         self.regression_predict = regression_predict
 
     def test_sigmoid_midpoint(self):
-        """Raw output 0.0 -> sigmoid 0.5 -> dial position ~5.0, low confidence."""
-        pos, conf = self.regression_predict(np.array([0.0]))
+        """Raw output 0.0 -> sigmoid 0.5 -> dial position ~5.0."""
+        pos = self.regression_predict(np.array([0.0]))
         assert abs(pos - 5.0) < 0.1
-        assert conf < 0.1  # Low confidence at sigmoid midpoint
 
     def test_high_positive(self):
-        """Large positive output -> near 9.9, high confidence."""
-        pos, conf = self.regression_predict(np.array([10.0]))
+        """Large positive output -> near 9.9."""
+        pos = self.regression_predict(np.array([10.0]))
         assert pos > 9.5
-        assert conf > 0.9
 
     def test_high_negative(self):
-        """Large negative output -> near 0.0, high confidence."""
-        pos, conf = self.regression_predict(np.array([-10.0]))
+        """Large negative output -> near 0.0."""
+        pos = self.regression_predict(np.array([-10.0]))
         assert pos < 0.5
-        assert conf > 0.9
 
     def test_clamped_to_valid_range(self):
         """Output is clamped to [0.0, 9.9]."""
-        pos, _ = self.regression_predict(np.array([100.0]))
+        pos = self.regression_predict(np.array([100.0]))
         assert pos <= 9.9
-        pos, _ = self.regression_predict(np.array([-100.0]))
+        pos = self.regression_predict(np.array([-100.0]))
         assert pos >= 0.0
 
 

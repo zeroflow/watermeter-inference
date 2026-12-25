@@ -1200,7 +1200,6 @@ class TrainingManager:
                             "within_half_pct": result["within_half_pct"],
                             "within_one_pct": result["within_one_pct"],
                             "accuracy": result["within_half_pct"],  # Alias for UI compatibility
-                            "mean_confidence": result["mean_confidence"],
                             "inference_time_ms": result["inference_time_ms"],
                             "total_images": result["total_images"],
                             "date": datetime.now().isoformat(),
@@ -1344,11 +1343,10 @@ class TrainingManager:
                 inference_time = time.perf_counter() - start_time
 
                 if training_mode == "continuous":
-                    pred_value, confidence = regression_predict(result)
+                    pred_value = regression_predict(result)
                     expected_value = float(ground_truth)
 
                     all_predictions.append((pred_value, expected_value))
-                    all_confidences.append(confidence)
                     all_times.append(inference_time)
 
                     # "Correct" if within half a dial position
@@ -1384,7 +1382,6 @@ class TrainingManager:
             within_half = sum(1 for e in errors if e < 0.5) / len(errors) * 100 if errors else 0
             within_one = sum(1 for e in errors if e < 1.0) / len(errors) * 100 if errors else 0
 
-            mean_confidence = np.mean(all_confidences) if all_confidences else 0
             mean_inference_time = np.mean(all_times) * 1000 if all_times else 0
 
             # Per-class MAE (using ground truth folder as key)
@@ -1409,12 +1406,6 @@ class TrainingManager:
                 "within_half_pct": round(within_half, 2),
                 "within_one_pct": round(within_one, 2),
                 "accuracy": round(within_half, 2),  # Alias for UI compatibility
-                "mean_confidence": round(float(mean_confidence) * 100, 2),
-                "low_confidence_pct": (
-                    round(sum(1 for c in all_confidences if c < 0.8) / len(all_confidences) * 100, 2)
-                    if all_confidences
-                    else 0
-                ),
                 "inference_time_ms": round(float(mean_inference_time), 2),
                 "total_images": processed,
                 "correct_predictions": correct,
@@ -1423,8 +1414,7 @@ class TrainingManager:
 
             job.add_log(
                 f"Benchmark complete: MAE={mae:.4f}, RMSE={rmse:.4f}, "
-                f"Within-half={within_half:.1f}%, Within-one={within_one:.1f}%, "
-                f"Mean confidence={mean_confidence*100:.1f}%"
+                f"Within-half={within_half:.1f}%, Within-one={within_one:.1f}%"
             )
         else:
             # Classification metrics

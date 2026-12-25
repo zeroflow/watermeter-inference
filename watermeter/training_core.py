@@ -310,7 +310,7 @@ def stratified_split_regression(dataset, train_ratio: float = 0.8):
     return train_idx, val_idx
 
 
-def regression_predict(raw_output: np.ndarray) -> Tuple[float, float]:
+def regression_predict(raw_output: np.ndarray) -> float:
     """
     Apply sigmoid and scale for regression model output.
 
@@ -318,12 +318,10 @@ def regression_predict(raw_output: np.ndarray) -> Tuple[float, float]:
         raw_output: Raw model output (1D array with single element).
 
     Returns:
-        (dial_position, confidence) where dial_position is 0.0-9.9
+        Dial position, 0.0-9.9.
     """
     sigmoid_val = 1.0 / (1.0 + np.exp(-float(raw_output[0])))
-    dial_position = max(0.0, min(9.9, sigmoid_val * 10.0))
-    confidence = abs(sigmoid_val - 0.5) * 2.0
-    return dial_position, confidence
+    return max(0.0, min(9.9, sigmoid_val * 10.0))
 
 
 def circular_error(pred: float, true: float, period: float = 10.0) -> float:

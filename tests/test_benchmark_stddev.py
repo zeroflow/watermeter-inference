@@ -78,7 +78,6 @@ class TestCircularErrorStdDev:
             "error_std": 0.0567,
             "within_half_pct": 95.0,
             "within_one_pct": 99.0,
-            "mean_confidence": 88.5,
             "inference_time_ms": 12.3,
             "total_images": 100,
         }
@@ -91,7 +90,6 @@ class TestCircularErrorStdDev:
             "within_half_pct": result["within_half_pct"],
             "within_one_pct": result["within_one_pct"],
             "accuracy": result["within_half_pct"],
-            "mean_confidence": result["mean_confidence"],
             "inference_time_ms": result["inference_time_ms"],
             "total_images": result["total_images"],
         }
