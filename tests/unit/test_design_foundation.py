@@ -94,7 +94,7 @@ def test_assets_are_local_and_versioned(template):
 
 def test_shared_assets_are_loaded_by_the_theme_partial_only():
     theme = rendered_theme()
-    for name in ("style.css", "zaehlwerk.css", "pages.css", "favicon.svg", "time.js", "number.js"):
+    for name in ("zaehlwerk.css", "pages.css", "favicon.svg", "time.js", "number.js"):
         assert f'"/static/{name}?v={build_id()}"' in theme, name
         users = [path.name for path in TEMPLATES.glob("*.html") if f"/static/{name}" in path.read_text()]
         assert users == ["_theme.html"], name
@@ -174,9 +174,34 @@ def test_no_emoji(path):
     assert [(number, line.strip()) for number, line in enumerate(lines, 1) if EMOJI.search(decoded(line))] == []
 
 
-@pytest.mark.parametrize("path", sorted(TEMPLATES.glob("*.html")), ids=lambda path: path.name)
+MARKUP = [path for path in SCANNED if path.suffix in {".html", ".js"} and path.parent.name != "vendor"]
+
+
+@pytest.mark.parametrize("path", MARKUP, ids=lambda path: path.name)
 def test_styles_are_only_in_stylesheets(path):
-    assert "<style" not in path.read_text()
+    """Scripts may set a single computed property, such as the width of a bar."""
+    assert not re.search(r"<style|\sstyle\s*=\s*[\"']|cssText|setAttribute\(\s*[\"']style", path.read_text())
+
+
+def test_there_are_two_stylesheets_and_nothing_refers_to_the_old_one():
+    assert [path.name for path in STYLESHEETS] == ["pages.css", "zaehlwerk.css"]
+    sources = [path for name in ("watermeter", "scripts") for path in (ROOT / name).rglob("*")]
+    sources += [ROOT / "README.md", ROOT / "DOCKER.md", ROOT / "Dockerfile"]
+    text = {".css", ".html", ".js", ".md", ".py", ".sh", ""}
+    users = [path.name for path in sources if path.is_file() and path.suffix in text and "style.css" in path.read_text()]
+    assert users == []
+
+
+@pytest.mark.parametrize("path", STYLESHEETS, ids=lambda path: path.name)
+def test_every_rule_and_variable_has_a_user(path):
+    """Classes and ids of the rules appear in a template or script, and every variable in use is defined."""
+    css = without_comments(path.read_text())
+    markup = "\n".join(source.read_text() for source in MARKUP + [ROOT / "watermeter" / "reading_view.py"])
+    names = set(re.findall(r"[.#]([A-Za-z][\w-]*)", " ".join(re.findall(r"([^{};]+)\{", css))))
+    assert names
+    assert [n for n in sorted(names) if not re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", markup)] == []
+    defined = set(re.findall(r"(--[\w-]+)\s*:", without_comments((STATIC / "zaehlwerk.css").read_text())))
+    assert set(re.findall(r"var\((--[\w-]+)", css + markup)) <= defined
 
 
 @pytest.mark.parametrize("path", STYLESHEETS, ids=lambda path: path.name)
@@ -192,9 +217,6 @@ def test_every_css_block_is_closed(path):
 
 
 # --- Shared controls ---
-
-MARKUP = [path for path in SCANNED if path.suffix in {".html", ".js"}]
-
 
 def tags(path: Path, names: str) -> list[str]:
     """Opening tags in a template or in the HTML that a script builds; attributes may hold > in ${...} or a call."""
@@ -262,10 +284,7 @@ DARK = custom_properties(re.search(r'^:root\[data-theme="dark"\] \{([^}]*)\}', Z
 SYSTEM_DARK = re.search(
     r'@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\) \{([^}]*)\}', ZAEHLWERK
 )[1]
-BRIDGE = custom_properties(
-    re.search(r"^:root \{([^}]*)\}", without_comments((STATIC / "style.css").read_text()), re.M)[1]
-)
-THEMES = {"light": {**BRIDGE, **LIGHT}, "dark": {**BRIDGE, **LIGHT, **DARK}}
+THEMES = {"light": LIGHT, "dark": {**LIGHT, **DARK}}
 
 
 def resolve(value: str, theme: str) -> str | None:

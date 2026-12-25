@@ -435,7 +435,8 @@ watermeter/
 │   ├── config_editor.html
 │   └── ...
 └── static/                   # CSS, JavaScript
-    ├── style.css
+    ├── zaehlwerk.css        # Design tokens, shared components
+    ├── pages.css            # Styles of single pages
     ├── training.js
     ├── roi-config.js
     └── ...
