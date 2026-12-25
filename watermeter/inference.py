@@ -15,6 +15,21 @@ from watermeter.opencv_arrows import OpenCVArrowDetector
 logger = logging.getLogger(__name__)
 
 
+# A digit counts as read if it has this share of all digits, without NAN, and at least this probability of its own.
+# A turning wheel takes probability away from its digit, but gives it to NAN and not to other digits.
+MIN_DIGIT_SHARE = 0.8
+MIN_DIGIT_PROBABILITY = 0.1
+
+
+def clear_digit(classes, probs) -> str | None:
+    """The digit that the model clearly prefers to every other digit, or None."""
+    digits = [i for i, cls in enumerate(classes) if cls != "NAN"]
+    best = max(digits, key=lambda i: probs[i])
+    share = probs[best] / max(sum(probs[i] for i in digits), 1e-12)
+    clear = share >= MIN_DIGIT_SHARE and probs[best] >= MIN_DIGIT_PROBABILITY
+    return classes[best] if clear else None
+
+
 def arrow_bin_width(classes) -> float | None:
     """Spacing of discrete arrow classes (1.0 for c10, 0.1 for c100); None if not numeric.
 
@@ -49,6 +64,8 @@ class Classifier:
         result = {"class": self.classes[idx], "confidence": float(probs[idx])}
         if self.bin_width is not None:
             result["bin_width"] = self.bin_width
+        if self.label_config_tag == "digit" and idx == probs.argmax():
+            result["digit"] = clear_digit(self.classes, probs)
         return result
 
     def preprocess(self, image_path):
