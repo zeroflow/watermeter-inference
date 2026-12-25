@@ -75,6 +75,12 @@ def test_torch_range_is_the_same_everywhere():
         assert re.findall(r"\btorch[><=][^\s\"]*", (ROOT / name).read_text()) == ["torch>=2.1.0,<2.16.0"], name
 
 
+def test_pillow_is_new_enough_everywhere():
+    """Versions before 13.0.0 have known vulnerabilities, some in the decoders that open images of a dataset."""
+    for name in ("requirements.txt", "requirements-docker.txt"):
+        assert re.findall(r"^Pillow([><=][^\s#]*)", (ROOT / name).read_text(), re.M) == [">=13.0.0,<14.0.0"], name
+
+
 @pytest.mark.skipif(shutil.which("prlimit") is None, reason="needs prlimit from util-linux")
 @pytest.mark.parametrize(
     "before,after",
