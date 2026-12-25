@@ -28,6 +28,10 @@ If the accepted value cannot be stored, the health result SHALL be a problem tha
 - **WHEN** a reading is accepted while the data directory is full
 - **THEN** the value is published, and the health result is a problem that names the full disk
 
+#### Scenario: Rollover on a full disk
+- **WHEN** the meter rolls over while the value cannot be stored, space is freed and the service restarts after the next reading
+- **THEN** Home Assistant gets no second new meter cycle
+
 #### Scenario: Space again
 - **WHEN** space is freed and the next reading ends, accepted or not
 - **THEN** the last accepted value is stored and the problem ends
@@ -38,6 +42,14 @@ While the service runs, the age of a reading, of a camera image and of the servi
 #### Scenario: Clock was ahead at the start
 - **WHEN** the service starts with a clock two days ahead, a reading is accepted, the clock is corrected and no trigger arrives any more
 - **THEN** the age problem is reported after the usual limit
+
+#### Scenario: Clock was ahead when the value was stored
+- **WHEN** the service starts with a stored reading whose time lies in the future
+- **THEN** its age counts as unknown: the age problem counts from the start, and a new value is judged like one after a gap of one day
+
+#### Scenario: Clock is set back during operation
+- **WHEN** the clock is set back two hours between two readings
+- **THEN** the time between them is still known, and catching up after a jump of the value is not blocked
 
 #### Scenario: Clock jumps forward
 - **WHEN** the clock jumps three days forward a minute after an accepted reading

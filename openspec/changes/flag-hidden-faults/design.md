@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for motivation. All outputs take their result from `health.evaluate()`, a pure function that runs once a minute and after every reading. A new problem therefore needs one field in the snapshot and one reason, and then appears on Home, in the API and in Home Assistant.
+See proposal.md for motivation. The plan builds on the result of `publish-correct-readings` (called "the value change" below), not on today's code. All outputs take their result from `health.evaluate()`, a pure function that runs once a minute and after every reading. A new problem therefore needs one field in the snapshot and one reason, and then appears on Home, in the API and in Home Assistant.
 
 ## Goals / Non-Goals
 
@@ -25,6 +25,8 @@ In `ImagePipeline._align` the last fallback "nothing to align against" stays onl
 
 `health.py` gets a text and a hint for each alignment reason instead of the bare code. For a missing reference: "Take a new reference image on the ROI page, then check that all regions still fit." The second half matters: the regions were drawn on the lost image, and the app cannot know whether the camera has moved since. An owner who wants no alignment sets `alignment.method: template` without markers; the hint says so.
 
+The value change depends on this: crops from the wrong place can show clear but wrong digits three times in a row.
+
 - **Fresh install:** the shipped config says `features`, but without digit regions no reading starts, and Home leads to the setup, which stores the reference first.
 - **One marker** with `template`: no alignment, as today. The ROI page always saves two.
 - **One-shot mode:** same rule. It ends with exit code 1 and the message if its config says `features` and there is no reference. The shipped test config has no method.
@@ -40,7 +42,7 @@ In `ImagePipeline._align` the last fallback "nothing to align against" stays onl
 **Who is affected by the update:** installs with `features`, no usable reference and no markers. That needs a hand-written setup or a lost `/data`. "Too little detail" is rare: the test image still had 126 keypoints after heavy blurring, 30 are needed.
 
 ### D2: Same image for longer than the age limit (F3)
-The service keeps a hash of the last image data and the time at which these bytes arrived first. If the latest fetch still brings the same bytes, and the time between first and latest is above `max_reading_age_s`, the reason is `image_repeated`. It ranks below a failed pipeline and above rejections, because it is their cause.
+A new module `image_watch.py` knows whether an image is a repeat. The service gives it the fetched bytes; it returns an image id (a hash) and keeps the time at which these bytes arrived first. If the latest fetch still brings the same bytes, and the time between first and latest is above `max_reading_age_s`, the reason is `image_repeated`. It ranks below a failed pipeline and above rejections, because it is their cause.
 
 - The limit is the existing one: three reading intervals but at least 30 minutes, 12 hours with `mqtt`, or `health.max_reading_age_minutes`.
 - The time counts between fetches, not until now. If the readings stop, the age check reports that.
@@ -61,17 +63,39 @@ The service keeps a hash of the last image data and the time at which these byte
 | Compare the content instead of bytes | A meter at rest looks the same all night |
 | Do not accept a repeated image | Rejections every minute with a normal AI-on-the-edge camera |
 
-`debug_clean.sh` serves one fixed image and gets a long `max_reading_age_minutes`. The one-shot test, the integration tests and the scripts end before the limit or have no camera.
+**What a repeat does to the acceptance.** The value change accepts a doubtful step, a first value or a moved baseline after several agreeing readings. One picture read three times would fake that. The service passes the image id to `PlausibilityChecker.evaluate`. Each run remembers the id of its last reading and ignores a further one with the same id: it neither extends nor ends the run. Everything else is judged as usual, so a changed setting takes effect on the same picture. For a repeat, two more things stay as they are:
+
+- **The rejection counter.** Otherwise a camera with a picture every 5 minutes, read every minute, would report "rejected repeatedly" while the first value still waits for its third picture.
+- **The time from which the flow is calculated, and the rate history.** Otherwise the water of 5 minutes would count for one minute, and normal use would become a doubtful step.
+
+Ids instead of a flag "is new": after a reset or a manual value the runs are empty, so the same picture counts once. After a restart too. Without an id every reading counts, for callers that have no image.
+
+A camera that is dead from the start is reported by `image_repeated` or the age limit, not by the number of rejections.
+
+**Test setups with one fixed image** get their first value because the stub behaves like a live camera: nginx appends its request id behind the end of the JPEG (`add_after_body`, part of `nginx:alpine`). Tested: three requests, three different hashes, identical pixels. No exception in the app, and no long age limit.
+
+| Setup | Effect |
+|---|---|
+| `debug_clean.sh`, `scripts/health_check.py` | the new stub config |
+| `reading_scenarios.py` and other fake cameras in unit tests | add a counter to the bytes, unless the repeat is the subject |
+| One-shot mode (`oneshot_test.sh`, `test_oneshot.py`) | nothing: it has no previous value and does not use the acceptance |
+| CI smoke test, other integration tests, `dashboard_health_check.py` | nothing: no regions or no camera |
+
+Alternatives: accept a repeated image if it is the only one ever seen (a frozen camera would set the first value); a setting for tests (would end up in real configs); set the value by hand in every script (hides the normal start).
 
 ### D3: Age from the monotonic clock (F8)
 The service notes `time.monotonic()` at its start, at a reset, with every accepted value and with every image. Snapshot fields become ages in seconds instead of times. The wall clock is used only if the last value is from before the start, or was put back by a declined confirmation. A stored time in the future still counts as unknown, and the age then counts from the start.
 
 "Last Good Reading" stays the stored time. If it lies in the future after a correction of the clock, it is shown as now minus the known age. While a host sleeps the monotonic clock stands still; the app does not read then either.
 
-Alternative: notice clock jumps and correct all times. More code, and it has to tell a jump from a long pause. The plausibility check also uses the wall clock (F18); that is part of how a value is accepted and goes to the backlog.
+**One answer for all.** The question "how long ago was the last accepted value" has one function, with the answer unknown for a missing or future time. The users of today's `now - last_update_time` take it from there: health, whole number and flow in the plausibility check, confirmation, correction. What unknown means stays with the user: health counts from the start, the value change counts it as one day, everywhere it judges a value. This also solves F18: after the clock was set back, catching up was blocked.
+
+For the flow, the time counts from the first arrival of the accepted image (D2). The times in the rate history stay wall clock times, because they are stored.
+
+Alternative: notice clock jumps and correct all times. More code, and it has to tell a jump from a long pause.
 
 ### D4: A value that is not stored (F4)
-`StateStore` keeps the content it wants on disk and the last error. `save` and `clear` first update that content, then write. After an error the store counts as not stored, and later calls build on the content in memory, not on the old file. Every reading that ends, accepted or not, tries again. A value that waits for a confirmation is not part of it, because it was never given to the store.
+`StateStore` keeps the content it wants on disk and the last error. `save` and `clear` first update that content, then write. After an error the store counts as not stored, and later calls build on the content in memory, not on the old file. Every reading that ends, accepted or not, tries again. A value that waits for a confirmation is not part of it, because it was never given to the store. `published_value` and `last_reset` of the value change are part of the content, so a cycle announced on a full disk is stored with the next successful try. If the service restarts before that, the cycle is announced again; the problem is on all that time.
 
 Health reason `value_not_stored`, below all others: "The reading is current, but it cannot be stored: No space left on device. After a restart an older value comes back." A failing directory at the start is handled the same way instead of ending the start.
 
@@ -84,23 +108,23 @@ Setting the value: it is applied and published, but the answer is 500 with `succ
 | Problem only after several failures | The fault is certain at once, and only a restart shows the damage |
 
 ### D5: Damaged statistics (F6)
-One helper reads a JSON file and checks its structure. On damage it renames the file to `<name>.damaged`, replacing an older copy, logs a warning and returns nothing. `metrics.json`, `failure_history.json` and `collection_counts.json` use it. A file that cannot be read because of permissions is not damaged: it stays, and the statistics start empty. If only one section has a wrong type, the file counts as damaged as a whole.
+The value change puts a damaged `state.json` aside. Its renaming becomes one helper that reads a JSON file and checks its structure. On damage it renames the file to `<name>.damaged`, replacing an older copy, logs a warning and returns nothing. `metrics.json`, `failure_history.json` and `collection_counts.json` use it. A file that cannot be read because of permissions is not damaged: it stays, and the statistics start empty. If only one section has a wrong type, the file counts as damaged as a whole.
 
-The parallel change does the same for `state.json` and should use this helper. Alternative: repair section by section; more code for numbers that nobody needs for the reading.
+For `state.json` nothing changes: there the copy is also the marker for `value_lost`. Alternative: repair section by section; more code for numbers that nobody needs for the reading.
 
 ### D6: Which settings are usable (F5)
 A new module `config_check.py` has one function: it takes the loaded config and returns a usable one and the list of unusable settings. `load_runtime_config` uses it for start and reload, the editor for its answer. Rules:
 
 1. **Missing or empty is the default.** That covers whole sections. Where the code has a default today, that one stays; where it has none, the value of the shipped `config.yaml` counts.
-2. **Usable is what the code can work with,** judged by the type in `CONFIG_SCHEMA`: numbers, lists and sections. A number written as text counts as a number, and the log level may be in any case. Limits, unknown keys, choices, switches and numbers in text fields are not judged, because such values work today, for example `cyclic_interval: 5` or `device: GPU.0`. A few numbers need a lower limit because the code fails below it; the test of task 4.1 finds them.
+2. **Usable is what the code can work with,** judged by the type in `CONFIG_SCHEMA`: numbers, lists and sections. A number written as text counts as a number, and the log level may be in any case. Limits, unknown keys, choices, switches and numbers in text fields are not judged, because such values work today, for example `cyclic_interval: 5` or `device: GPU.0`. A few numbers need a lower limit because the code fails below it; the test of task 2.1 finds them.
 3. **Unusable:** the editor refuses it with name and expected type. At the start and at a reload it counts as missing and is named in the log and on the Config page. Values are never quoted, because of secrets.
 4. **Only the editor refuses.** Other pages change single, checked settings and must work with an old bad value elsewhere in the file.
 
 The two places that work on the file itself, the editor and the comments, keep seeing the original. The check never writes.
 
-**Evidence:** a prototype set every known setting to six bad values. 14 settings stopped the start, 7 more the health result, 4 more Home. That run becomes the test. None of the 45 configs checked has an unusable value; the full schema would have refused four of them for unknown keys.
+**Evidence:** a prototype set every known setting to six bad values. 14 settings stopped the start, 7 more the health result, 4 more Home. That run becomes the test (task 2.1). None of the 45 configs checked has an unusable value; the full schema would have refused four of them for unknown keys.
 
-- **Log file:** if it cannot be opened, the service logs to the container log and says so.
+- **Log file:** if it cannot be opened, the service logs to the container log and says so. This is in `watermeter_service.py` and therefore done in group 4.
 - **Not valid YAML:** the service cannot start; the editor never writes such a file. It ends with one message: file, line, column, "correct the file on the host and restart". No traceback.
 
 | Alternative | Why not |
@@ -111,7 +135,7 @@ The two places that work on the file itself, the editor and the comments, keep s
 | Start the web UI without readings | A second operating mode for a rare case that needs access to the host anyway |
 
 ### D7: Training images (F7)
-Low-confidence images and the data collection are saved after the value has been accepted or rejected and published, in a worker thread. An error is caught there. It is logged once, and once more when saving works again. The images are written to a temporary name first. The collection directory that cannot be created at the start only switches the collection off.
+Low-confidence images and the data collection are saved after the value has been accepted or rejected and published, in a worker thread. An error is caught there. It is logged once, and once more when saving works again. Images are written to a temporary name first. The collection directory that cannot be created at the start only switches the collection off.
 
 The failure is no health problem and no warning of the reading: warnings can trigger a confirmation, and the value is right. The Label page shows one line, "Images are not saved: No space left on device". Alternative: check the free space before; does not cover read-only or permissions.
 
@@ -143,27 +167,28 @@ While it stays up, readings fail at once without a new thread. Whatever else nee
 | Let `/health` fail | Docker does not restart an unhealthy container |
 | Always end | Restart loop, see step 3 |
 
-### D9: Work beside `publish-correct-readings`
-The two changes must not be implemented at the same time. **This one should go first:** the rule "three readings agree" of the other one needs D1 and D2.
+### D9: Order with `publish-correct-readings`
+The value change is implemented first. Groups 3 to 5 of the tasks start after it is on `main`, because they change `plausibility.py`, `persistence.py` or `watermeter_service.py`. Groups 1 and 2 touch none of them and can be done earlier, also at the same time. The one shared file is then `health.py`: group 1 only adds texts for alignment reasons.
 
-| Place | Here | There |
+| Place | Result of the value change | Added here |
 |---|---|---|
-| `health.py` | reasons `image_repeated`, `value_not_stored`; ages instead of times | reason `value_lost` |
-| `StateStore` | content in memory, error, retry (D4) | `last_reset`, damaged file, what `clear` keeps |
-| `_read_once` | order of saving training images, worker thread | accept and publish steps |
-| `_set_manual_value`, reset | answer on a storage error | what is published |
-| `inference.py` | time of the current position, limited wait for the lock | read digit, confidence from shifted copies: 16 more runs per reading, no effect on the limit |
+| `evaluate` | runs of agreeing readings | image id; a repeat does not count |
+| time since the last value | from the clock, unknown is one day | one function, monotonic |
+| `StateStore` | `last_reset`, damaged file, what a reset keeps | content in memory, error, retry |
+| Manual value, reset | what is published | answer on a storage error |
+| `_read_once` | accept and publish steps | image id, order of saving images, worker thread |
+| `inference.py` | read digit, shifted copies: 16 more runs per reading | time of the current position, limited wait for the lock |
 
-- **Repeated images there:** D2 offers "this image is new" for each reading. The other change then does not count a repeated image as an agreeing reading.
-- **Consequence for tests:** with that rule a camera stub with one fixed file never gives a first value. The stubs then need changing bytes, for example a counter behind the end of the JPEG, or a value set by hand.
+Until group 3 is done, a repeated image counts as agreement. No release should be tagged between the two changes.
 
-Order of the reasons with both changes: setup, camera address, failed pipeline, `value_lost`, `image_repeated`, rejections, age, `value_not_stored`.
+Order of the reasons: setup, camera address, failed pipeline, `value_lost`, `image_repeated`, rejections, age, `value_not_stored`.
 
 ## Risks / Trade-offs
 
 - [Readings stop after the update where the reference is missing] → Intended; problem with the repair, upgrade note.
 - [False alarm with cameras that take rare pictures] → The message names the setting; upgrade note.
 - [A new reference image after a loss does not fit the old regions] → The hint asks to check them. The app cannot detect it.
+- [With a slow camera the first value or a correction takes as many pictures as configured, not readings] → Intended: 3 pictures at 5 minutes are 10 to 15 minutes. The status says that the value waits.
 - [A default replaces an unusable limit without the owner noticing] → Named in the log and on the Config page; until now the service did not work at all with such a value.
 - [Ending the process during a false alarm] → 120 s per position against 10 ms; only once per start.
 - [Code that relied on recognition blocking everything] → The processing lock still allows one reading at a time; model reloads hold the recognition lock.

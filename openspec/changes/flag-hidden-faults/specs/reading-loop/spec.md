@@ -25,6 +25,21 @@ If alignment is configured and cannot run, the reading SHALL fail before the rec
 - **WHEN** the config has no alignment method and no markers
 - **THEN** readings are accepted without alignment, as before
 
+### Requirement: A repeated image confirms nothing
+A reading of exactly the same image data as before SHALL NOT count as a further agreeing reading for a doubtful step, a first value or a moved baseline. It SHALL NOT count as a further rejection, and SHALL NOT change the time from which the flow is calculated. The first reading of an image after a reset or a manual value SHALL count.
+
+#### Scenario: First value from one picture
+- **WHEN** no value was accepted yet and the camera sends the same clear picture ten times
+- **THEN** nothing is accepted
+
+#### Scenario: Slow camera
+- **WHEN** no value was accepted yet, readings run every minute and the camera takes a new, agreeing picture every 5 minutes
+- **THEN** the third picture is accepted, and no repeated rejection is reported before
+
+#### Scenario: Flow with a slow camera
+- **WHEN** the same camera shows 0.0300 more in the next picture
+- **THEN** the flow is calculated over 5 minutes, and the value is accepted at once
+
 ### Requirement: Only a complete image becomes the reference
 A new reference image SHALL replace the old one only if the camera sent a complete image and it could be stored.
 

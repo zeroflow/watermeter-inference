@@ -8,6 +8,7 @@ The reliability review found eight faults (F2 to F9) that Home Assistant does no
 
 - Alignment that is configured but cannot run stops the readings and says how to repair it. Installs that never needed a reference image stay as they are.
 - A camera that sends the same image for longer than the age limit is reported as a problem.
+- A repeated image confirms nothing: it does not count when a value waits for further agreeing readings, nor as a further rejection.
 - The age of a reading no longer depends on the clock of the host while the service runs.
 - A value that cannot be stored is reported as a problem. Setting or resetting the value then answers with the error instead of "success".
 - The config editor refuses settings that the service cannot use. If an existing file has one, the service starts with the default and names the setting.
@@ -25,12 +26,13 @@ None.
 
 ### Modified Capabilities
 - `reading-health`: problems for a repeated image and for a value that is not stored; age independent of the clock.
-- `reading-loop`: alignment never switches itself off; manual value and reset report a storage error; statistics and training images cannot stop readings; time limit for the recognition.
+- `reading-loop`: a repeated image confirms nothing; alignment never switches itself off; manual value and reset report a storage error; statistics and training images cannot stop readings; time limit for the recognition.
 - `configuration-storage`: unusable settings are refused on saving and replaced by the default at the start.
 - `container-runtime`: restart after a hanging recognition; clear message for an unreadable configuration.
 
 ## Assumptions
 
+- **`publish-correct-readings` is implemented before this change.** Decided. This plan builds on its result; where it matters is listed in design.md, D9. Alignment and configuration do not depend on it.
 - **A reference image exists after the normal setup.** Verified: `POST /api/roi/image-source` and `/api/roi/fetch-image` store it, and Home redirects to the setup without it (`routes/pages.py`).
 - **The shipped `config.yaml` sets `alignment.method: features`, without markers and regions.** Verified. Without the key the method is `template`. A fresh install stops earlier, because no digit regions exist.
 - **Two pictures of a live camera are never identical.** Verified on 875 archived frames of one camera, taken once a minute over about 15 hours: all different. Other cameras: unverified.
@@ -42,14 +44,14 @@ None.
 ## Out of Scope
 
 - F1 and everything about how a value is formed, accepted and published, including a damaged `state.json`: change `publish-correct-readings`.
-- F10 to F20, which go to the backlog.
+- F10 to F17, F19 and F20, which go to the backlog. F18 is solved on the way (design.md, D3).
 - Restarting for other hangs than the recognition.
 - A web UI for a `config.yaml` that is not valid YAML.
 
 ## Impact
 
-- Code: `image_pipeline.py`, `health.py`, `watermeter_service.py`, `persistence.py`, `metrics.py`, `data_collector.py`, `low_confidence_capture.py`, `config_utils.py`, `inference.py`, `app.py`, `routes/{roi,service,config}.py`, `config-editor.js`; a new module for the check of the settings.
+- Code: `image_pipeline.py`, `health.py`, `watermeter_service.py`, `persistence.py`, `metrics.py`, `data_collector.py`, `low_confidence_capture.py`, `config_utils.py`, `inference.py`, `plausibility.py`, `confirmation.py`, `correction.py`, `app.py`, `routes/{roi,service,config}.py`, `config-editor.js`; new modules for the check of the settings and for repeated images.
 - MQTT: two new values of `reason` in the health message, `image_repeated` and `value_not_stored`. No new entities or topics.
 - API: `/api/set-value` and `/api/reset` can answer 500.
 - Docs: README (health table, upgrade note), `DOCKER.md` (health check, troubleshooting), `backlog.md`.
-- `debug_clean.sh` serves one fixed image and gets a long age limit.
+- Test setups: the camera stubs of `debug_clean.sh` and `scripts/health_check.py` send different bytes for each request, like a live camera.
