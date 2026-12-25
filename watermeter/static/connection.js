@@ -72,9 +72,19 @@
         banner('update-banner', 'check', 'The app was updated. Save your changes, then reload.', button);
     }
 
+    /** Home hides its status while the connection is lost: what it says may no longer be true. */
+    function setLost(lost) {
+        var root = document.documentElement;
+        if (root.hasAttribute('data-connection-lost') === lost) return;
+        if (lost) root.setAttribute('data-connection-lost', '');
+        else root.removeAttribute('data-connection-lost');
+        document.dispatchEvent(new Event(lost ? 'wm:connection-lost' : 'wm:connection-back'));
+    }
+
     function onAnswer(data) {
         failures = 0;
         removeBanner('connection-banner');
+        setLost(false);
         if (data && data.build && pageBuild && data.build !== pageBuild) onUpdate(data.build);
     }
 
@@ -82,6 +92,7 @@
         failures += 1;
         if (failures >= FAILURES_BEFORE_BANNER) {
             banner('connection-banner', 'fault', 'Connection lost. The page shows old data until the server answers again.');
+            setLost(true);
         }
     }
 

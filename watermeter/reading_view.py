@@ -1,0 +1,717 @@
+"""Builds everything Home shows about the reading: the register, its evidence and the one status.
+
+Pure: no clock, no file, no global state. The template prints the result without deciding anything, so the rule for
+the one status can be tested without a browser. A value is only called accepted when nothing speaks against it.
+"""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from .health import HealthResult
+from .position_utils import get_position_ids
+
+FAULT, CHECK, READING, ACCEPTED = "fault", "check", "reading", "accepted"
+
+PUBLISHED_DECIMALS = 4  # as in the MQTT payload
+_GOOD_STATUS = ("ok", "warning")
+_COMPARE = "Compare the image with the meter. If the value is wrong, correct it on the Config page."
+_COMPARE_VALUE = "Compare the value with the meter. If it is wrong, correct it on the Config page."
+_CORRECT = "If the value is wrong, correct it on the Config page."
+
+
+@dataclass(frozen=True)
+class Column:
+    """One roller with its evidence. ``id`` is None for a roller that no camera position belongs to."""
+
+    id: str | None
+    label: str
+    model: str
+    place: str  # place value: "100", "1", "0.01"
+    digit: str | None  # None without a value
+    decimal: bool
+    leading: bool  # a leading zero
+    unit: bool  # the ones: the decimal point follows
+    image: str | None = None  # base64
+    helper_image: str | None = None  # the next smaller dial, for labelling
+    raw: str | None = None  # as recognized, before any correction
+    low_confidence: str | None = None  # "41.0 %", only below the threshold
+    marked: bool = False
+
+
+@dataclass(frozen=True)
+class Item:
+    """One finding in words."""
+
+    title: str
+    text: str = ""
+    action: str = ""
+    position: str | None = None
+    doubt: bool = False  # doubts the value, although it was accepted
+
+
+@dataclass(frozen=True)
+class Status:
+    """The one status. ``more`` holds the findings below the leading one."""
+
+    state: str  # fault, check, reading or accepted
+    key: str  # changes only when the status does: announce it then
+    title: str
+    text: str
+    action: str
+    position: str | None
+    reason: str | None  # reason code of the health result, for a fault
+    more: tuple[Item, ...] = ()
+
+
+@dataclass(frozen=True)
+class ReadingView:
+    """Everything the template needs."""
+
+    name: str
+    columns: tuple[Column, ...]
+    value_text: str | None  # "12.3000", without the unit
+    unit: str
+    label: str  # the register as one text for screen readers
+    accepted_at: str | None  # ISO time with zone
+    age_seconds: int | None
+    pending: bool  # the value shown still waits for a confirmation
+    reading: bool  # a reading runs right now
+    evidence_note: str
+    status: Status
+
+
+@dataclass(frozen=True)
+class _Context:
+    """What the sentences need to know."""
+
+    labels: dict[str, str]
+    decimals: int
+    unit: str
+    value: str | None
+
+    def label(self, position: str) -> str:
+        return self.labels.get(position) or plain(position, self.labels)
+
+    def number(self, value: float) -> str:
+        return f"{value:.{self.decimals}f}"
+
+    def amount(self, value: float) -> str:
+        return f"{self.number(value)} {self.unit}"
+
+
+def plain(text: str, labels: dict[str, str] | None = None) -> str:
+    """Replace internal position ids in a text: ``analog_1`` becomes A1, ``digit_3`` becomes D3."""
+    for position, label in sorted((labels or {}).items(), key=lambda item: -len(item[0])):
+        text = re.sub(rf"(?<!\w){re.escape(position)}(?!\w)", label, text)
+    return re.sub(r"(?<!\w)(digit|analog)_(\d+)(?!\w)", lambda m: ("D" if m[1] == "digit" else "A") + m[2], text)
+
+
+# ----- Sentences: one per kind of finding, called with the finding and the context -----
+
+
+def _dials_mismatch(f: dict, c: _Context) -> Item:
+    position, neighbour = c.label(f["position"]), c.label(f["neighbour"])
+    expected = f"{round(f['expected'], 2) % 10:.2f}"
+    return Item(
+        f"{position} needs a look",
+        f"{position} reads {f['value']}. {neighbour} is at {f['neighbour_value']}, "
+        f"which puts {position} near {expected}.",
+        _COMPARE,
+        f["position"],
+    )
+
+
+def _half_mismatch(f: dict, c: _Context) -> Item:
+    position, neighbour = c.label(f["position"]), c.label(f["neighbour"])
+    return Item(
+        f"{position} needs a look",
+        f"{position} reads {f['value']} and {neighbour} reads {f['neighbour_value']}. These do not fit together.",
+        _COMPARE,
+        f["position"],
+    )
+
+
+def _digits_from_dials(f: dict, c: _Context) -> Item:
+    position = c.label(f["position"])
+    if f["value"] == "NAN":
+        text = f"{position} is between two digits. The last value and the dials put it at {f['expected']}."
+    else:
+        text = f"{position} reads {f['value']}, but the last value and the dials put it at {f['expected']}."
+    return Item(
+        f"{position} needs a look",
+        f"{text} The digits were read as {f['shown']} and counted as {f['used']}.",
+        _COMPARE,
+        f["position"],
+    )
+
+
+def _digit_unresolved(f: dict, c: _Context) -> Item:
+    position = c.label(f["position"])
+    return Item(
+        f"{position} is between two digits",
+        f"{position} shows no clear digit, and there is no earlier value or dial to tell which one counts.",
+        "Read again when the digit has moved on, or set the value on the Config page.",
+        f["position"],
+    )
+
+
+def _digit_contradicts(f: dict, c: _Context) -> Item:
+    position = c.label(f["position"])
+    return Item(
+        f"{position} is between two digits",
+        f"{position} shows no clear digit, and the other digits do not fit the last value.",
+        "Compare the images with the meter. If the value is wrong, correct it on the Config page.",
+        f["position"],
+    )
+
+
+def _not_read(f: dict, c: _Context) -> Item:
+    position, value = c.label(f["position"]), f.get("value")
+    if value is None:
+        text = f"There is no result for {position}."
+    elif value == "ERROR":
+        text = f"The recognition of {position} failed."
+    else:
+        text = f"{position} shows nothing that can be read ({value})."
+    return Item(f"{position} was not read", text, "Check the image and the region on the ROI page.", f["position"])
+
+
+def _low_confidence(f: dict, c: _Context) -> Item:
+    position = c.label(f["position"])
+    return Item(
+        f"{position} is uncertain",
+        f"{position} was read as {f['value']} with a confidence of only {f['confidence'] * 100:.1f} %.",
+        _COMPARE,
+        f["position"],
+    )
+
+
+def _corrected(f: dict, c: _Context) -> Item:
+    position = c.label(f["position"])
+    return Item(
+        f"{position} was corrected",
+        f"{position} was read as {f['value']}, which does not fit the other positions. {f['expected']} was used.",
+        _COMPARE,
+        f["position"],
+    )
+
+
+def _small_step_back(f: dict, c: _Context) -> Item:
+    return Item(
+        "A small step back was ignored",
+        f"The camera read {c.number(f['value'])}, slightly less than {c.number(f['previous'])}. "
+        "The higher value stays, because small steps back come from reading the dials.",
+    )
+
+
+def _baseline_moved(f: dict, c: _Context) -> Item:
+    return Item(
+        "The value was moved",
+        f"{f['readings']} readings in a row agreed with each other but not with {c.number(f['previous'])}. "
+        f"{c.amount(f['value'])} counts now.",
+        f"Compare it with the meter. {_CORRECT}",
+    )
+
+
+def _below_previous(f: dict, c: _Context) -> Item:
+    return Item("The reading is too low", f"It is below the last value, {c.number(f['previous'])}.")
+
+
+def _jump_too_high(f: dict, c: _Context) -> Item:
+    return Item(
+        "The reading is too high",
+        f"It is {c.amount(f['change'])} above the last value. One step may be {f['limit']:g} {c.unit}.",
+    )
+
+
+def _flow_too_high(f: dict, c: _Context) -> Item:
+    return Item(
+        "The reading is too high",
+        f"It means {f['rate']:.2f} {c.unit} per hour. The limit is {f['limit']:g}.",
+    )
+
+
+def _flow_high(f: dict, c: _Context) -> Item:
+    return Item(
+        "High consumption",
+        f"The step to {c.amount(f['value'])} means {f['rate']:.2f} {c.unit} per hour. "
+        f"The limit is {f['limit']:g}. The value counts.",
+        f"Compare it with the meter. {_CORRECT}",
+    )
+
+
+def _possible_leak(f: dict, c: _Context) -> Item:
+    return Item(
+        "Water keeps running",
+        f"{f['readings']} intervals in a row show consumption: {f['rate']:.3f} {c.unit} per hour "
+        f"over {f['minutes']} min. This can be a leak. The value counts.",
+        "If nobody uses water, check taps, toilets and pipes.",
+    )
+
+
+def _rejected_in_a_row(f: dict, c: _Context) -> Item:
+    return Item(
+        f"{f['count']} readings in a row were rejected",
+        "Later readings are compared with the same value and can be rejected too.",
+        _COMPARE_VALUE,
+    )
+
+
+def _no_models(f: dict, c: _Context) -> Item:
+    return Item(
+        "No recognition models were loaded",
+        "The last reading could not start without them."
+        + (f" {c.value} {c.unit} is the last accepted value." if c.value else ""),
+        "Train or import models on the Training page, then select Read now.",
+    )
+
+
+def _discarded(f: dict, c: _Context, reason: str) -> Item:
+    named = f"{c.number(f['value'])} was" if f.get("value") is not None else "The reading was"
+    kept = f"{c.value} {c.unit} still counts." if c.value else "There is no earlier value."
+    return Item(
+        "Reading rejected",
+        f"{named} discarded, because {reason}. {kept}",
+        "If the value is wrong, correct it on the Config page.",
+    )
+
+
+def _declined(f: dict, c: _Context) -> Item:
+    return _discarded(f, c, "it was declined in Home Assistant")
+
+
+def _confirmation_timed_out(f: dict, c: _Context) -> Item:
+    return _discarded(f, c, "nobody confirmed it in time")
+
+
+def _manual_value(f: dict, c: _Context) -> Item:
+    return Item("Set by hand", "This value was entered, not read. The next reading is compared with it.")
+
+
+def _corrected_by_user(f: dict, c: _Context) -> Item:
+    return Item(
+        "Corrected by hand",
+        f"{c.number(f['previous'])} was changed to {c.amount(f['value'])} in Home Assistant. "
+        "The next reading is compared with it.",
+    )
+
+
+def _value_reset(f: dict, c: _Context) -> Item:
+    return Item(
+        "No value after the reset",
+        "The stored value was deleted. The next reading is accepted without a comparison.",
+        "Select Read now, then compare the value with the meter.",
+    )
+
+
+SENTENCES: dict[str, Callable[[dict, _Context], Item]] = {
+    "dials_mismatch": _dials_mismatch,
+    "half_mismatch": _half_mismatch,
+    "digits_from_dials": _digits_from_dials,
+    "digit_unresolved": _digit_unresolved,
+    "digit_contradicts": _digit_contradicts,
+    "not_read": _not_read,
+    "low_confidence": _low_confidence,
+    "corrected": _corrected,
+    "small_step_back": _small_step_back,
+    "baseline_moved": _baseline_moved,
+    "below_previous": _below_previous,
+    "jump_too_high": _jump_too_high,
+    "flow_too_high": _flow_too_high,
+    "flow_high": _flow_high,
+    "possible_leak": _possible_leak,
+    "rejected_in_a_row": _rejected_in_a_row,
+    "no_models": _no_models,
+    "declined": _declined,
+    "confirmation_timed_out": _confirmation_timed_out,
+    "manual_value": _manual_value,
+    "corrected_by_user": _corrected_by_user,
+    "value_reset": _value_reset,
+}
+
+# Order of the findings within "check"; every kind that is missing here comes last
+_FIRST = ("declined", "confirmation_timed_out", "no_models")
+_LEAK = ("possible_leak",)
+_POSITIONS = ("dials_mismatch", "half_mismatch", "digits_from_dials", "corrected", "digit_unresolved")
+_POSITIONS += ("digit_contradicts", "not_read")
+_LOW_CONFIDENCE = ("low_confidence",)
+_PREVENTS = ("digit_unresolved", "digit_contradicts", "not_read", "below_previous", "jump_too_high", "flow_too_high")
+# The user decided about the value: this does not need a look
+_BY_HAND = ("manual_value", "corrected_by_user")
+# Worth knowing, but nothing to do: a note does not need a look either
+_NOTES = ("small_step_back",)
+
+
+def _sentence(finding: dict, context: _Context) -> Item:
+    """Words for a finding. An unknown kind shows the text of its warning, so nothing is lost."""
+    text = plain(str(finding.get("text") or finding.get("kind") or "Unknown finding"), context.labels)
+    sentence = SENTENCES.get(finding.get("kind", ""))
+    if sentence is not None:
+        try:
+            return sentence(finding, context)
+        except (KeyError, TypeError, ValueError):  # facts are missing
+            pass
+    return Item("Something needs a look", text, _COMPARE_VALUE, doubt=True)
+
+
+def _findings(state: dict, health: HealthResult) -> list[dict]:
+    """Stored findings plus every warning that none of them covers, except what the health message already says."""
+    findings = list(state.get("findings") or [])
+    if any(f.get("kind") == "value_reset" for f in findings):
+        return findings  # the warnings belong to the value that is gone
+    covered = {f.get("text") for f in findings}
+    findings += [{"kind": "other", "text": str(w)} for w in state.get("warnings") or [] if str(w) not in covered]
+    if not health.problem:
+        return findings
+    models_named = "no recognition models are loaded" in health.message
+    return [
+        f
+        for f in findings
+        if not (f.get("kind") == "other" and f.get("text") and f["text"].strip().rstrip(".") in health.message)
+        and not (f.get("kind") == "no_models" and models_named)
+    ]
+
+
+def _of_kind(findings: list[dict], kinds: tuple[str, ...], context: _Context) -> list[Item]:
+    return [_sentence(f, context) for kind in kinds for f in findings if f.get("kind") == kind]
+
+
+def _rejected(state: dict, findings: list[dict], context: _Context) -> tuple[Item, list[dict]]:
+    """The rejected reading in words, and the findings that are not part of it."""
+    reasons = [str(reason) for reason in state.get("last_rejected_reasons") or []]
+    causes = [f for f in findings if f.get("text") in reasons]
+    causes += [{"kind": "other", "text": r} for r in reasons if r not in {f.get("text") for f in causes}]
+    # An unresolved reading lists all its notes as reasons: name what prevented it, the rest stays a finding
+    causes = [f for f in causes if f.get("kind") in _PREVENTS] or causes
+    items = [_sentence(f, context) for f in causes]
+    value = state.get("last_rejected_value")
+    read = "The images gave no complete reading." if value is None else f"The camera read {context.amount(value)}."
+    kept = f"{context.value} {context.unit} still counts." if context.value else "There is no earlier value."
+    action = "Compare the images with the meter. "
+    if value is not None:
+        action += f"If {context.number(value)} is right, set it on the Config page."
+    elif context.value:
+        action += "If the value is wrong, correct it on the Config page."
+    else:
+        action += "If this stays, set the value on the Config page."
+    item = Item(
+        "Reading rejected",
+        " ".join([read, *(i.text for i in items), kept]),
+        action,
+        next((i.position for i in items if i.position), None),
+    )
+    return item, [f for f in findings if f not in causes]
+
+
+def _pending(state: dict, confirmation: dict, published_value: float | None, context: _Context) -> Item:
+    reason = plain(str(confirmation.get("reason") or "it needs a look"), context.labels)
+    if state.get("ha_publish_enabled") and published_value is not None:
+        sent = f"Home Assistant still shows {context.amount(published_value)}."
+    else:
+        sent = "It was not sent to Home Assistant."
+    minutes = confirmation.get("timeout_minutes", 5)
+    if confirmation.get("sent", True):
+        action = f"Confirm, correct or decline it in Home Assistant within {minutes} min. After that it is discarded."
+    else:
+        action = (
+            "The request goes to Home Assistant as soon as MQTT is connected. "
+            f"Without an answer within {minutes} min of the reading the value is discarded."
+        )
+    return Item(
+        "Waiting for your confirmation",
+        f"{context.value} {context.unit} does not count yet. Reason: {reason}. {sent}",
+        action,
+    )
+
+
+def _connection(state: dict, config: dict, confirmation: dict | None) -> Item | None:
+    """The missing MQTT connection, if anything depends on it."""
+    sends = bool(state.get("ha_publish_enabled"))
+    triggers = (config.get("trigger") or {}).get("mode", "mqtt") in ("mqtt", "both")
+    if not sends and not triggers:
+        return None
+    parts = [] if confirmation else ["The value shown here is not affected."]
+    if sends:
+        parts.append("Home Assistant gets no new values until the connection is back.")
+    if triggers:
+        parts.append("Readings that are triggered over MQTT do not start.")
+    return Item("MQTT is not connected", " ".join(parts), "Check the broker and the MQTT settings on the ROI page.")
+
+
+def _published_differs(state: dict, value: float | None, published: float | None, context: _Context) -> Item | None:
+    """Home Assistant never gets a lower value by itself, so it can show more than Home."""
+    if value is None or published is None or not state.get("ha_publish_enabled"):
+        return None
+    if round(published, PUBLISHED_DECIMALS) <= round(value, PUBLISHED_DECIMALS):
+        return None
+    return Item(
+        "Home Assistant shows another value",
+        f"It keeps {context.amount(published)}, the highest value it got, until the meter has passed it.",
+        f"To send {context.value} now, set it as the value on the Config page.",
+    )
+
+
+def _checks(
+    state: dict,
+    value: float | None,
+    findings: list[dict],
+    health: HealthResult,
+    mqtt: Item | None,
+    published_value: float | None,
+    confirmation: dict | None,
+    context: _Context,
+) -> list[Item]:
+    """Everything that needs a look, the most important first."""
+    status, reading = state.get("status"), bool(state.get("processing"))
+    was_reset = any(f.get("kind") == "value_reset" for f in findings)
+    items: list[Item] = []
+
+    items += _of_kind(findings, _FIRST, context)
+    rejected = status == "rejected" or (reading and state.get("pipeline_status") == "REJECTED")
+    if rejected and not was_reset and not any(f.get("kind") == "declined" for f in findings):
+        item, findings = _rejected(state, findings, context)
+        items.append(item)
+
+    if value is None:
+        if was_reset and not reading:
+            items += _of_kind(findings, ("value_reset",), context)
+        elif not (reading or items or health.problem):
+            items.append(Item("No value yet", "The meter was not read so far.", "Select Read now to read it."))
+    elif confirmation:
+        items.append(_pending(state, confirmation, published_value, context))
+    elif status == "idle" and not reading:
+        items.append(
+            Item(
+                "Not read since the start",
+                f"{context.value} {context.unit} is the value stored before the restart.",
+                "Select Read now to read the meter.",
+            )
+        )
+    elif not (reading or items or health.problem) and status not in _GOOD_STATUS:
+        items.append(
+            Item(
+                "The last reading did not finish",
+                f"{context.value} {context.unit} is the last accepted value. State: {status}.",
+                "Select Read now to read the meter.",
+            )
+        )
+    if value is not None and health.last_good_reading is None:
+        items.append(
+            Item(
+                "The age of the value is unknown",
+                "The time it was accepted is missing or in the future.",
+                "Check the clock of the server, then select Read now.",
+            )
+        )
+    if mqtt:
+        items.append(mqtt)
+    if not confirmation:
+        differs = _published_differs(state, value, published_value, context)
+        items += [differs] if differs else []
+
+    items += _of_kind(findings, _LEAK, context)
+    if state.get("leak_warning") and not any(f.get("kind") in _LEAK for f in findings):
+        items.append(Item("Water keeps running", "This can be a leak.", "Check taps, toilets and pipes."))
+    if state.get("pipeline_status") == "DEGRADED":
+        items.append(
+            Item(
+                "The last camera images could not be used",
+                f"Failed in a row: {state.get('consecutive_alignment_failures', 0)}. The value counts, but gets older.",
+                "Check that the camera has not moved, the lens is clean and the light works.",
+            )
+        )
+    items += _of_kind(findings, _POSITIONS + _LOW_CONFIDENCE, context)
+    placed = (*_FIRST, *_LEAK, *_POSITIONS, *_LOW_CONFIDENCE, *_BY_HAND, *_NOTES, "value_reset")
+    items += [_sentence(f, context) for f in findings if f.get("kind") not in placed]
+    if items:  # alone they stand under "Accepted"
+        items += _of_kind(findings, _NOTES, context)
+    return items
+
+
+def _key(state: str, *parts: str | None) -> str:
+    return ":".join([state, *(part or "" for part in parts)])
+
+
+def _status(
+    state: dict,
+    value: float | None,
+    findings: list[dict],
+    checks: list[Item],
+    health: HealthResult,
+    confirmation: dict | None,
+    context: _Context,
+) -> Status:
+    """The first of fault, check, reading and accepted that applies."""
+    reading = bool(state.get("processing"))
+    if health.problem:
+        if value is None:
+            counts = "There is no accepted value."
+        elif confirmation:
+            counts = "The value shown is not confirmed."
+        else:
+            counts = "The value shown is the last accepted one and can be out of date."
+        message = plain(health.message, context.labels)
+        return Status(
+            FAULT,
+            _key(FAULT, health.reason),
+            message.rstrip("."),
+            counts,
+            health.hint,
+            None,
+            health.reason,
+            tuple(checks),
+        )
+
+    if checks:
+        lead = checks[0]
+        title = lead.title
+        settled = state.get("status") in _GOOD_STATUS or (reading and state.get("pipeline_status") == "OK")
+        if value is not None and settled and (lead.position or lead.doubt):
+            title = f"Accepted, but {title.replace('Something', 'something')}"
+        key = _key(CHECK, title, lead.position, lead.text)
+        return Status(CHECK, key, title, lead.text, lead.action, lead.position, None, tuple(checks[1:]))
+
+    if reading:
+        stays = (
+            f"{context.value} {context.unit} stays until the new reading is checked."
+            if value is not None
+            else "There is no value yet."
+        )
+        return Status(READING, _key(READING), "Reading now", stays, "", None, None)
+
+    by_hand = _of_kind(findings, _BY_HAND, context)
+    if by_hand:
+        title, text = by_hand[0].title, by_hand[0].text
+    else:
+        notes = [f"{i.title}. {i.text}" for i in _of_kind(findings, _NOTES, context)]
+        title, text = "Accepted", " ".join(notes) or "Nothing to do."
+    if not state.get("ha_publish_enabled"):
+        text += " Sending to Home Assistant is switched off."
+    return Status(ACCEPTED, _key(ACCEPTED, title), title, text, "", None, None)
+
+
+def _positions(config: dict) -> tuple[list[str], list[str]]:
+    try:
+        digits, dials = get_position_ids(config)
+    except KeyError:  # incomplete config: the health result says so, and Home must be able to show it
+        return [], []
+    return list(digits or []), list(dials or [])
+
+
+def _columns(
+    value: float | None,
+    digit_ids: list[str],
+    dial_ids: list[str],
+    predictions: list[dict],
+    threshold: float,
+    marked: str | None,
+) -> tuple[Column, ...]:
+    by_id = {p["id"]: p for p in predictions}
+    whole, decimals = None, None
+    if value is not None:
+        whole, _, decimals = f"{value:.{len(dial_ids)}f}".partition(".")
+        whole = whole.zfill(len(digit_ids))
+        if not digit_ids and whole == "0":
+            whole = ""
+    extra = len(whole) - len(digit_ids) if whole else 0  # a value with more digits than the meter is not cut
+
+    def column(position: str | None, label: str, model: str, exponent: int, digit: str | None, **flags) -> Column:
+        place = f"1{'0' * exponent}" if exponent >= 0 else f"0.{'0' * (-exponent - 1)}1"
+        prediction = by_id.get(position) if position else None
+        evidence = {}
+        if prediction:
+            confidence = prediction.get("corrected_confidence", prediction["confidence"])
+            evidence = {
+                "image": prediction.get("image_base64") or None,
+                "raw": str(prediction.get("corrected_from", prediction["class"])),
+                "low_confidence": f"{confidence * 100:.1f} %" if confidence < threshold else None,
+            }
+        return Column(
+            position,
+            label,
+            model,
+            place,
+            digit,
+            decimal=exponent < 0,
+            unit=exponent == 0,
+            marked=position is not None and position == marked,
+            **{"leading": False, **evidence, **flags},
+        )
+
+    columns = []
+    count = len(digit_ids) + extra
+    for i in range(count):
+        exponent = count - 1 - i
+        leading = bool(whole) and exponent > 0 and not whole[: i + 1].strip("0")
+        own = i - extra
+        position = digit_ids[own] if own >= 0 else None
+        label = f"D{own + 1}" if own >= 0 else ""
+        columns.append(column(position, label, "digits", exponent, whole[i] if whole else None, leading=leading))
+    for i, position in enumerate(dial_ids):
+        following = by_id.get(dial_ids[i + 1]) if i + 1 < len(dial_ids) else None
+        helper = (following or {}).get("image_base64") or None
+        digit = decimals[i] if decimals else None
+        columns.append(column(position, f"A{i + 1}", "arrows", -i - 1, digit, helper_image=helper))
+    return tuple(columns)
+
+
+def _evidence_note(state: dict, findings: list[dict], health: HealthResult) -> str:
+    if not state.get("predictions"):
+        return ""
+    kinds = {f.get("kind") for f in findings}
+    if kinds & {"value_reset", "manual_value"}:
+        return "The images are from the reading before the value was changed."
+    if health.reason in ("pipeline_failed", "pipeline_stale", "camera_address_refused"):
+        return "The images are not from a finished reading or are older."
+    return ""
+
+
+def build_view(
+    state: dict,
+    accepted_value: float | None,
+    config: dict,
+    health: HealthResult,
+    mqtt_connected: bool,
+    published_value: float | None = None,
+    confirmation: dict | None = None,
+) -> ReadingView:
+    """The view of Home.
+
+    Args:
+        state: ``current_state`` of the service.
+        accepted_value: The baseline (``previous_value``). While ``confirmation`` is set it is the unconfirmed value.
+        config: The running config.
+        health: A fresh health result.
+        mqtt_connected: Whether the broker is connected.
+        published_value: The value Home Assistant has or gets with the next connection (high-water mark).
+        confirmation: Details of the pending confirmation (``get_confirmation_status``), or None.
+    """
+    digit_ids, dial_ids = _positions(config)
+    labels = {position: f"D{i + 1}" for i, position in enumerate(digit_ids)}
+    labels |= {position: f"A{i + 1}" for i, position in enumerate(dial_ids)}
+    unit = state.get("unit") or "m³"
+    value_text = None if accepted_value is None else f"{accepted_value:.{len(dial_ids)}f}"
+    context = _Context(labels, len(dial_ids), unit, value_text)
+
+    findings = _findings(state, health)
+    mqtt = None if mqtt_connected else _connection(state, config, confirmation)
+    checks = _checks(state, accepted_value, findings, health, mqtt, published_value, confirmation, context)
+    status = _status(state, accepted_value, findings, checks, health, confirmation, context)
+
+    threshold = (config.get("inference") or {}).get("confidence_threshold", 0)
+    predictions = state.get("predictions") or []
+    device = (config.get("homeassistant") or {}).get("device") or {}
+    return ReadingView(
+        name=str(device.get("name") or "Water meter"),
+        columns=_columns(accepted_value, digit_ids, dial_ids, predictions, threshold, status.position),
+        value_text=value_text,
+        unit=unit,
+        label=f"{value_text} {unit}" if value_text else "No value yet",
+        accepted_at=health.last_good_reading,
+        age_seconds=health.age_seconds,
+        pending=confirmation is not None,
+        reading=bool(state.get("processing")),
+        evidence_note=_evidence_note(state, findings, health),
+        status=status,
+    )

@@ -14,15 +14,16 @@ Start after `harden-behind-auth` is finished. Order follows the style guide.
 
 ## 2. Home
 
-- [ ] 2.1 Return structured findings from `calculate_total` and store them in the service state (D6); verify tests for kind, position and expected value, and that notes, MQTT payloads and existing API fields are unchanged
-- [ ] 2.2 Add `reading_view.py` (D5); verify a table test over all service states for status order, texts and marked position, plus one that feeds every existing warning through it
-- [ ] 2.3 Test the register columns for 1 to 6 digits and 0 to 6 dials, a reading of 0, a rejected reading, a pending confirmation and a restart without images
-- [ ] 2.4 Rebuild `dashboard.html` and `status_fragment.html` with register and status line, and adapt `test_status_fragment.py`; verify exactly one status element in every state
-- [ ] 2.5 Add the enlarged view with "Send to labelling" (D7); verify in a browser that it survives a refresh and the image arrives in labelling
-- [ ] 2.6 Animate changed digits, announce changed status once and replace the status on connection loss (D7); verify in a browser, also with reduced motion
-- [ ] 2.7 Restyle the pipeline metrics below the status; verify they still load and stay open during a refresh
-- [ ] 2.8 Make `dashboard.auto_refresh_interval` effective (D8); verify tests for absent, valid, too small, too large and non-numeric values
-- [ ] 2.9 Adapt `scripts/dashboard_health_check.py`; verify it passes on a throwaway container
+- [x] 2.1 Return structured findings from `calculate_total` and store them in the service state (D6); verify tests for kind, position and expected value, and that notes, MQTT payloads and existing API fields are unchanged
+- [x] 2.2 Add `reading_view.py` (D5); verify a table test over all service states for status order, texts and marked position, plus one that feeds every existing warning through it
+- [x] 2.3 Test the register columns for 1 to 6 digits and 0 to 6 dials, a reading of 0, a rejected reading, a pending confirmation and a restart without images
+- [x] 2.4 Rebuild `dashboard.html` and `status_fragment.html` with register and status line, and adapt `test_status_fragment.py`; verify exactly one status element in every state
+- [x] 2.5 Add the enlarged view with "Send to labelling" (D7); verify in a browser that it survives a refresh and the image arrives in labelling
+- [x] 2.6 Animate changed digits, announce changed status once and replace the status on connection loss (D7); verify in a browser, also with reduced motion
+- [x] 2.7 Restyle the pipeline metrics below the status; verify they still load and stay open during a refresh
+- [x] 2.8 Make `dashboard.auto_refresh_interval` effective (D8); verify tests for absent, valid, too small, too large and non-numeric values
+- [x] 2.9 Adapt `scripts/dashboard_health_check.py`; verify it passes on a throwaway container
+- [x] 2.10 Keep an unconfirmed value pending while the broker is offline and out of the stored state (D17); verify tests for the request after a reconnect, the time limit, and a restart while waiting and after confirm, decline, correct, timeout, manual value and reset
 
 ## 3. Navigation and shared controls
 
@@ -33,7 +34,7 @@ Start after `harden-behind-auth` is finished. Order follows the style guide.
 
 ## 4. Label
 
-- [ ] 4.1 Add undo, collision-safe names, `exclude` and `filename` to the label routes (D9); verify tests for label and delete undo with helper image, second undo, changed target, same names, path traversal and only skipped images left
+- [x] 4.1 Add undo, collision-safe names, `exclude` and `filename` to the label routes (D9); verify tests for label and delete undo with helper image, second undo, changed target, same names, path traversal and only skipped images left
 - [ ] 4.2 Rebuild the page with image, keypad, Undo and Skip (D10); verify in a browser: digits, NAN, dials, Backspace, suggestion, held key, touch
 - [ ] 4.3 Show the remaining images as numbers and remove the progress bars; verify they change after label, delete and undo
 - [ ] 4.4 Describe keys and undo in the README; verify against the page

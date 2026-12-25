@@ -1,0 +1,291 @@
+"""A real WatermeterService on a fake clock, for tests that follow whole readings. Only camera, inference and broker are fake.
+
+All meter values are invented.
+"""
+
+import asyncio
+import datetime as datetime_module
+import logging
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import yaml
+
+from watermeter import (
+    confirmation,
+    correction,
+    mqtt_publisher,
+    persistence,
+    plausibility,
+    rate_tracker,
+    watermeter_service,
+)
+from watermeter.image_pipeline import AlignmentResult
+
+ROOT = Path(__file__).resolve().parents[2]
+CLOCK_MODULES = (confirmation, correction, mqtt_publisher, persistence, plausibility, rate_tracker, watermeter_service)
+
+
+class Clock(datetime_module.datetime):
+    """``datetime`` whose now() moves only when a test says so."""
+
+    current = datetime_module.datetime(2026, 1, 5, 12, 0, 0)
+
+    @classmethod
+    def now(cls, tz=None):
+        return Clock.current.replace(tzinfo=tz)
+
+    @classmethod
+    def advance(cls, seconds):
+        Clock.current += datetime_module.timedelta(seconds=seconds)
+
+
+def config_text(tmp_path, **sections):
+    """The shipped config for 3 digits and 4 dials, with changed settings per section."""
+    config = yaml.safe_load((ROOT / "config.yaml").read_text())
+    roi = {"x": 0.1, "y": 0.1, "width": 0.1, "height": 0.1}
+    config["images"]["src"] = "http://camera.example/image.jpg"
+    config["mqtt"]["broker"] = "broker.example"
+    config["homeassistant"]["enabled"] = True
+    config["low_confidence"].update(save_enabled=False, save_path=str(tmp_path / "training"))
+    config["persistence"]["state_file"] = str(tmp_path / "state.json")
+    config["detection"]["digits"] = {"count": 3, "rois": [roi] * 3}
+    config["detection"]["analogs"] = {"count": 4, "rois": [roi] * 4}
+    for section, values in sections.items():
+        config[section].update(values)
+    return yaml.safe_dump(config, allow_unicode=True)
+
+
+def predictions(digits, dials, confidence=None, top_k=None):
+    """Predictions by position. ``confidence`` and ``top_k`` change single positions."""
+    result = {}
+    classes = [(f"digit_{i + 1}", "digits", c) for i, c in enumerate(digits)]
+    classes += [(f"analog_{i + 1}", "arrows", c) for i, c in enumerate(dials)]
+    for position, model, value in classes:
+        if value is None:  # no prediction for this position
+            continue
+        entry = {"id": position, "class": value, "confidence": 0.99, "model": model, "image_bytes": position.encode()}
+        entry["confidence"] = (confidence or {}).get(position, 0.99)
+        if position in (top_k or {}):
+            entry["top_k"] = [{"class": value, "confidence": entry["confidence"]}, *top_k[position]]
+        result[position] = entry
+    return result
+
+
+class Bench:
+    """Runs readings and collects everything that is sent to the broker."""
+
+    def __init__(self, service, client):
+        self.service = service
+        self.client = client
+
+    async def settle(self):
+        for _ in range(10):
+            await asyncio.sleep(0)
+
+    async def read(self, digits=("0", "1", "2"), dials=("3.0", "0.0", "0.0", "0.0"), after=300, **kwargs):
+        Clock.advance(after)
+        self.camera_works()
+        self.service.run_inference = AsyncMock(return_value=predictions(digits, dials, **kwargs))
+        await self.service.process_reading()
+        await self.settle()
+
+    def camera_works(self):
+        aligned = AlignmentResult(success=True, image=MagicMock(), marker_confidences=[0.9, 0.9])
+        self.service.fetch_whole_image = AsyncMock(return_value=b"jpeg")
+        self.service.process_whole_image = MagicMock(return_value=({"digit_1": (b"d", "digits")}, aligned))
+
+    async def fail(self, kind, after=300):
+        """A reading that ends in the stage ``kind``: camera, alignment, recognition or internal."""
+        Clock.advance(after)
+        self.camera_works()
+        if kind == "camera":
+            self.service.fetch_whole_image = AsyncMock(return_value=None)
+        elif kind == "alignment":
+            failed = AlignmentResult(
+                success=False, error_reason="low_confidence", failed_marker=1, marker_confidences=[0.3, 0.9]
+            )
+            self.service.process_whole_image = MagicMock(return_value=(None, failed))
+        elif kind == "recognition":
+            self.service.run_inference = AsyncMock(side_effect=RuntimeError("model crashed"))
+        else:
+            self.service.run_inference = AsyncMock(return_value={"digit_1": {"class": "1"}})
+        await self.service.process_reading()
+        await self.settle()
+
+    async def answer(self, payload):
+        self.service._handle_confirmation_response(payload)
+        await self.settle()
+
+    async def time_out(self):
+        self.service._do_confirmation_timeout()
+        await self.settle()
+
+
+@contextmanager
+def bench(tmp_path, monkeypatch, **sections):
+    """A started service, connected to a fake broker. Use it inside a running event loop."""
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    Clock.current = datetime_module.datetime(2026, 1, 5, 12, 0, 0)
+    for module in CLOCK_MODULES:
+        monkeypatch.setattr(module, "datetime", Clock)
+    monkeypatch.setattr(watermeter_service, "time", SimpleNamespace(monotonic=lambda: 0.0))
+    monkeypatch.setattr(watermeter_service, "CalibrationSession", MagicMock())
+    root = logging.getLogger()
+    level, handlers = root.level, list(root.handlers)
+    path = tmp_path / "config.yaml"
+    path.write_text(config_text(tmp_path, **sections))
+    service = watermeter_service.WatermeterService(str(path))
+    service._get_active_model_name = lambda model_type: f"{model_type}-model"
+    service._mqtt._get_active_model_fn = service._get_active_model_name
+    client = MagicMock()
+    client.is_connected.return_value = True
+    service.mqtt_client = client
+    service.loop = asyncio.get_running_loop()
+    monkeypatch.setattr(watermeter_service, "get_service", lambda: service)
+    try:
+        yield Bench(service, client)
+    finally:
+        service._cancel_confirmation_timer()
+        root.setLevel(level)
+        root.handlers[:] = handlers
+        monkeypatch.undo()
+        time.tzset()
+
+
+OK = ("0", "1", "2")
+ALTERNATIVE = {"digit_3": [{"class": "2", "confidence": 0.4}]}
+
+
+async def _accepted_with_findings(b):
+    yield "first reading", b.read()
+    yield "nothing to report", b.read(dials=("3.0", "0.1", "1.0", "0.0"))
+    yield "dials do not match", b.read(dials=("3.5", "0.1", "1.0", "0.0"))
+    yield "low confidence", b.read(dials=("3.0", "0.1", "1.0", "1.0"), confidence={"digit_3": 0.5, "analog_2": 0.41})
+    yield "small step back", b.read(dials=("3.0", "0.1", "1.0", "0.0"))
+    yield "half positions", b.read(dials=("3.1", "0.6", "6.0", "0.0"))
+    yield "several findings", b.read(dials=("3.5", "0.6", "6.1", "1.0"), confidence={"analog_1": 0.3})
+
+
+async def _rejected(b):
+    yield "accepted", b.read()
+    for number in range(5):
+        yield f"step back {number + 1}", b.read(dials=("2.0", "0.0", "0.0", "0.0"))
+    yield "lower value taken over", b.read(dials=("2.0", "0.0", "0.0", "0.0"))
+    yield "jump", b.read(digits=("0", "1", "5"), dials=("9.0", "0.0", "0.0", "0.0"))
+    yield "digit between two", b.read(digits=("0", "4", "NAN"), dials=("2.0", "0.0", "0.0", "0.0"))
+    yield "digit failed", b.read(digits=("0", "ERROR", "2"))
+    yield "digit unreadable", b.read(digits=("0", "?", "2"))
+    yield "digit missing", b.read(digits=("0", None, "2"))
+    yield "dial failed", b.read(dials=("3.0", "ERROR", "0.0", "0.0"))
+    yield "dial unreadable", b.read(dials=("3.0", "NaN", "0.0", "0.0"))
+    yield "dial missing", b.read(dials=("3.0", None, "0.0", "0.0"))
+    yield "accepted again", b.read(dials=("2.0", "0.0", "0.0", "0.0"))
+
+
+async def _rolling_digit(b):
+    yield "before the roll", b.read(dials=("9.9", "9.0", "0.0", "0.0"))
+    yield "digit rolls late", b.read(dials=("0.0", "0.5", "5.0", "0.0"))
+    yield "digit between two", b.read(digits=("0", "1", "NAN"), dials=("0.0", "0.6", "6.0", "0.0"))
+
+
+async def _first_reading_unresolved(b):
+    yield "no earlier value", b.read(digits=("0", "1", "NAN"))
+
+
+async def _higher_after_downtime(b):
+    yield "accepted", b.read()
+    for number in range(6):
+        yield f"higher {number + 1}", b.read(digits=("0", "1", "3"), dials=("5.0", "0.0", "0.0", "0.0"), after=3600)
+
+
+async def _consumption(b):
+    yield "accepted", b.read()
+    yield "high without history", b.read(dials=("4.0", "0.0", "0.0", "0.0"), after=60)
+    yield "running on", b.read(dials=("4.5", "5.0", "0.0", "0.0"), after=900)
+    yield "leak", b.read(dials=("5.0", "0.0", "0.0", "0.0"), after=900)
+    yield "much later", b.read(dials=("5.0", "0.1", "1.0", "0.0"), after=360000)
+    yield "spike", b.read(dials=("6.0", "0.0", "0.0", "0.0"), after=60)
+
+
+async def _too_fast(b):
+    yield "accepted", b.read()
+    yield "fast", b.read(dials=("4.0", "0.0", "0.0", "0.0"), after=60)
+    yield "too fast on average", b.read(dials=("5.0", "0.0", "0.0", "0.0"), after=60)
+
+
+async def _corrected(b):
+    yield "accepted", b.read()
+    yield "digit corrected", b.read(digits=("0", "1", "1"), confidence={"digit_3": 0.5}, top_k=ALTERNATIVE)
+
+
+async def _confirmation(b):
+    odd = {"digits": OK, "dials": ("3.6", "0.1", "1.0", "0.0")}
+    yield "accepted", b.read()
+    yield "waiting", b.read(**odd)
+    yield "skipped while waiting", b.read()
+    yield "confirmed", b.answer("confirm")
+    yield "waiting again", b.read(digits=OK, dials=("3.6", "0.2", "2.0", "0.0"))
+    yield "declined", b.answer("reject")
+    yield "waiting for the third time", b.read(digits=OK, dials=("3.6", "0.3", "3.0", "0.0"))
+    yield "corrected by hand", b.answer("correct:12.3040")
+    yield "waiting for the fourth time", b.read(digits=OK, dials=("3.6", "0.6", "6.0", "0.0"))
+    yield "timed out", b.time_out()
+
+
+async def _failures(b):
+    yield "accepted", b.read()
+    for kind in ("camera", "alignment", "recognition", "internal"):
+        yield kind, b.fail(kind)
+    yield "manual value", b.service.set_manual_value(20.5)
+    yield "reading below the manual value", b.read()
+    yield "reset", b.service.reset_previous_value()
+    yield "first after the reset", b.read()
+
+
+async def _after_manual_value(b):
+    yield "manual value", b.service.set_manual_value(12.3)
+    yield "high without history", b.read(dials=("4.0", "0.0", "0.0", "0.0"), after=60)
+
+
+async def _confirmation_without_broker(b):
+    yield "accepted", b.read()
+    b.client.is_connected.return_value = False
+    yield "cannot be asked", b.read(dials=("3.6", "0.1", "1.0", "0.0"))
+
+
+SIGNALS = {"enabled": True, "min_signal_agreement": 1}
+SCENARIOS = {
+    "accepted with findings": (_accepted_with_findings, {"plausibility": {"enable_consistency_check": True}}),
+    "rejected": (_rejected, {}),
+    "rolling digit": (_rolling_digit, {}),
+    "first reading unresolved": (_first_reading_unresolved, {}),
+    "higher after downtime": (_higher_after_downtime, {}),
+    "consumption": (_consumption, {}),
+    "too fast": (_too_fast, {}),
+    "corrected": (_corrected, {"correction": SIGNALS}),
+    "confirmation": (_confirmation, {"confirmation": {"enabled": True}}),
+    "failures": (_failures, {}),
+    "after a manual value": (_after_manual_value, {}),
+    "confirmation without broker": (_confirmation_without_broker, {"confirmation": {"enabled": True}}),
+}
+
+
+def run_scenarios(tmp_path, monkeypatch, visit):
+    """Run all scenarios and call ``visit(scenario, step, bench)`` after each step."""
+
+    async def run(name, scenario, sections):
+        folder = tmp_path / name.replace(" ", "_")
+        folder.mkdir()
+        with monkeypatch.context() as patches, bench(folder, patches, **sections) as b:
+            async for step, action in scenario(b):
+                b.client.publish.reset_mock()
+                await action
+                visit(name, step, b)
+
+    for name, (scenario, sections) in SCENARIOS.items():
+        asyncio.run(run(name, scenario, sections))

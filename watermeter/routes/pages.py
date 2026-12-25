@@ -47,6 +47,7 @@ async def dashboard(request: Request):
     if not Path("/data/reference_raw.jpg").exists():
         return RedirectResponse("/roi-config?setup=1", status_code=303)
 
+    service = watermeter_service.get_service()
     inference_svc = get_inference_service()
     return templates.TemplateResponse(
         request,
@@ -54,6 +55,8 @@ async def dashboard(request: Request):
         context={
             "nav_active": "dashboard",
             "models_loaded": inference_svc.models_loaded,
+            "name": service.reading_view().name,
+            "refresh_seconds": config_utils.refresh_interval(service.config),
         },
     )
 
@@ -138,23 +141,9 @@ async def explore_page(request: Request):
     description="Get current status as HTML fragment for HTMX dynamic updates",
 )
 async def get_status_html(request: Request):
-    """Get current status as HTML fragment for HTMX."""
-    service = watermeter_service.get_service()
-    # Refresh pipeline_status / is_live / health before rendering so the page
-    # reflects current health even between processing cycles (Issue #2).
-    service.refresh_health()
-    # CRITICAL: Create a copy of current_state to prevent pollution.
-    # Starlette's TemplateResponse mutates the context dict by adding a "request" key,
-    # so passing current_state directly would inject a non-serializable Request object
-    # into the shared state, breaking /api/status JSON serialization.
-    state = dict(service.current_state)
-    state["mqtt_connected"] = service.mqtt_client.is_connected() if service.mqtt_client else False
-
-    return templates.TemplateResponse(
-        request,
-        "status_fragment.html",
-        context=state,
-    )
+    """The register and the one status of Home. The view is built with a fresh health result (reading_view.py)."""
+    view = watermeter_service.get_service().reading_view()
+    return templates.TemplateResponse(request, "status_fragment.html", context={"view": view})
 
 
 @router.get(

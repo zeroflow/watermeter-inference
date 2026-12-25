@@ -36,6 +36,7 @@ class MeterState:
             "last_rejected_value": None,
             "last_rejected_timestamp": None,
             "last_rejected_reasons": [],
+            "findings": [],  # the warnings as data, see findings.py; kept while the next reading runs
         }
 
     def reset(self) -> None:

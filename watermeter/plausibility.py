@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
+from .findings import note
 from .position_utils import get_position_ids
 from .rate_tracker import RateTracker
 from .reanchor import ReanchorTracker
@@ -88,7 +89,16 @@ class PlausibilityChecker:
 
             if current_has_half != next_is_upper_half:
                 msg = f"{current_id}={current_val} (half={current_has_half}) vs {next_id}={next_val} (upper={next_is_upper_half})"
-                warnings.append(msg)
+                warnings.append(
+                    note(
+                        msg,
+                        "half_mismatch",
+                        position=current_id,
+                        value=str(predictions[current_id]["class"]),
+                        neighbour=next_id,
+                        neighbour_value=str(predictions[next_id]["class"]),
+                    )
+                )
                 logger.warning(f"Consistency check: {msg}")
 
         return warnings
@@ -140,7 +150,7 @@ class PlausibilityChecker:
         if config["enable_reverse_detection"] and new_value < previous_value:
             if new_value >= previous_value - tolerance:
                 msg = f"Minor reverse (jitter): {previous_value:.4f} → {new_value:.4f}, holding previous value"
-                warnings.append(msg)
+                warnings.append(note(msg, "small_step_back", value=new_value, previous=previous_value))
                 logger.info(msg)
                 self.reset_reanchor()
                 return PlausibilityResult(True, warnings, baseline=previous_value)
@@ -154,10 +164,13 @@ class PlausibilityChecker:
                 logger.warning(msg)
                 tracker.reset()
                 self._rate_tracker.reset()
-                return PlausibilityResult(True, [msg], baseline=new_value, reanchored=True)
+                finding = note(
+                    msg, "baseline_moved", value=new_value, previous=previous_value, readings=tracker.required
+                )
+                return PlausibilityResult(True, [finding], baseline=new_value, reanchored=True)
 
             msg = f"Reverse detected: {previous_value:.4f} → {new_value:.4f}"
-            warnings.append(msg)
+            warnings.append(note(msg, "below_previous", value=new_value, previous=previous_value))
             logger.error(msg)
             return PlausibilityResult(False, warnings)
 
@@ -171,7 +184,16 @@ class PlausibilityChecker:
                 if caught_up is not None:
                     return caught_up
                 msg = f"Change per reading too high: {value_diff:.4f} m³ (max: {config['max_rate_per_reading']})"
-                warnings.append(msg)
+                warnings.append(
+                    note(
+                        msg,
+                        "jump_too_high",
+                        value=new_value,
+                        previous=previous_value,
+                        change=value_diff,
+                        limit=config["max_rate_per_reading"],
+                    )
+                )
                 logger.error(msg)
                 return PlausibilityResult(False, warnings)
 
@@ -181,22 +203,23 @@ class PlausibilityChecker:
                 if time_diff > 0:
                     rate_per_hour = (value_diff / time_diff) * 3600
                     if rate_per_hour > config["max_rate_per_hour"]:
+                        flow = {"value": new_value, "rate": rate_per_hour, "limit": config["max_rate_per_hour"]}
                         if len(self._rate_tracker) >= 2:
                             avg_rate = self._rate_tracker.average_rate_per_hour
                             if avg_rate is not None and avg_rate > config["max_rate_per_hour"]:
                                 msg = f"Rate per hour too high: {rate_per_hour:.2f} m³/h (avg: {avg_rate:.2f}, max: {config['max_rate_per_hour']})"
-                                warnings.append(msg)
+                                warnings.append(note(msg, "flow_too_high", **flow))
                                 logger.error(msg)
                                 self.reset_reanchor()
                                 return PlausibilityResult(False, warnings)
                             else:
                                 avg_text = "N/A" if avg_rate is None else f"{avg_rate:.2f}"
                                 msg = f"Rate spike: {rate_per_hour:.2f} m³/h (avg: {avg_text}, max: {config['max_rate_per_hour']})"
-                                warnings.append(msg)
+                                warnings.append(note(msg, "flow_high", **flow))
                                 logger.warning(msg)
                         else:
                             msg = f"Rate per hour high (no history): {rate_per_hour:.2f} m³/h (max: {config['max_rate_per_hour']})"
-                            warnings.append(msg)
+                            warnings.append(note(msg, "flow_high", **flow))
                             logger.warning(msg)
 
         self.reset_reanchor()
@@ -239,6 +262,9 @@ class PlausibilityChecker:
             f"after {len(self._forward_run)} consistent higher readings ({hours:.1f} h since last accepted)"
         )
         logger.warning(msg)
+        finding = note(
+            msg, "baseline_moved", value=baseline, previous=previous_value, readings=len(self._forward_run)
+        )
         self._forward_run = []
         self._rate_tracker.reset()
-        return PlausibilityResult(True, [msg], baseline=baseline, reanchored=True)
+        return PlausibilityResult(True, [finding], baseline=baseline, reanchored=True)

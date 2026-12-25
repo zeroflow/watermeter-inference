@@ -28,6 +28,7 @@ Nothing here is breaking: MQTT topics and payloads, existing API responses, conf
 
 ### Modified Capabilities
 - `dashboard-health`: the health banner becomes the fault state of the status line; a lost connection takes precedence over it.
+- `reading-loop`: a value that waits for a confirmation survives a broker outage and is not adopted by a restart.
 - `admin-auth`: logout is reached through the Account page instead of a button on every page.
 
 ## Assumptions

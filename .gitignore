@@ -35,6 +35,8 @@ node_modules/
 **/ov_model/
 **/ground_truth/
 **/input/
+/digits/undo/
+/arrows/undo/
 dataset_temp/
 
 # Debug container volumes

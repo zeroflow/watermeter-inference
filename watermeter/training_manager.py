@@ -608,9 +608,9 @@ class TrainingManager:
     ):
         """Load dataset and create train/val DataLoaders."""
         from torch.utils.data import DataLoader, Subset
-        from torchvision.datasets import ImageFolder
 
         from .training_core import (
+            LabelledImages,
             compute_class_weights,
             create_transforms,
             stratified_split,
@@ -640,13 +640,15 @@ class TrainingManager:
 
         else:
             job.add_log("Loading dataset and creating train/val split...")
-            dataset = ImageFolder(str(dataset_dir))
+            dataset = LabelledImages(str(dataset_dir))
+            if dataset.skipped:
+                job.add_log(f"Classes without images are left out: {', '.join(dataset.skipped)}")
             train_idx, val_idx = stratified_split(dataset)
 
-            train_dataset = ImageFolder(str(dataset_dir), transform=train_transform)
+            train_dataset = LabelledImages(str(dataset_dir), transform=train_transform)
             train_ds = Subset(train_dataset, train_idx)
 
-            val_dataset = ImageFolder(str(dataset_dir), transform=val_transform)
+            val_dataset = LabelledImages(str(dataset_dir), transform=val_transform)
             val_ds = Subset(val_dataset, val_idx)
 
             num_classes_actual = len(dataset.classes)
@@ -1262,7 +1264,9 @@ class TrainingManager:
         # Determine ground truth path and classes
         if model_type == "digits":
             gt_path = Path("/training/digits/ground_truth")
-            classes = [str(i) for i in range(10)] + ["NAN"]
+            # The model can lack classes that had no images when it was trained
+            metadata = self.model_manager.get_model_metadata(model_type, job.model_id)
+            classes = metadata.get("classes") or [str(i) for i in range(10)] + ["NAN"]
             training_mode = "discrete"
         else:  # arrows
             gt_path = Path("/training/arrows/ground_truth")

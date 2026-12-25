@@ -9,6 +9,8 @@ import logging
 import math
 from typing import Dict, List, Optional, Tuple
 
+from .findings import note, to_finding
+
 logger = logging.getLogger(__name__)
 
 
@@ -75,16 +77,20 @@ def resolve_arrows(arrows: List[float]) -> List[int]:
 PAIR_INCONSISTENCY = 0.35
 
 
-def arrow_pair_deviations(arrows: List[float], ints: List[int]) -> List[float]:
-    """Circular deviation of each dial from ``int[i] + resolved_finer / 10``, one per adjacent pair."""
-    deviations: List[float] = []
+def expected_arrows(arrows: List[float], ints: List[int]) -> List[float]:
+    """Where each dial but the finest should stand: ``int[i] + resolved_finer / 10``."""
+    expected: List[float] = []
     resolved = arrows[-1] if arrows else 0.0
     for i in range(len(arrows) - 2, -1, -1):
-        expected = ints[i] + resolved / 10
-        diff = abs(arrows[i] - expected) % 10
-        deviations.append(min(diff, 10 - diff))
-        resolved = expected
-    return list(reversed(deviations))
+        resolved = ints[i] + resolved / 10
+        expected.append(resolved)
+    return list(reversed(expected))
+
+
+def arrow_pair_deviations(arrows: List[float], ints: List[int]) -> List[float]:
+    """Circular deviation of each dial from ``expected_arrows``, one per adjacent pair."""
+    diffs = [abs(arrow - expected) % 10 for arrow, expected in zip(arrows, expected_arrows(arrows, ints))]
+    return [min(diff, 10 - diff) for diff in diffs]
 
 
 def _to_digits(value: int, count: int) -> List[int]:
@@ -102,16 +108,21 @@ def resolve_digits(
     previous_value: Optional[float],
     has_arrows: bool,
     notes: List[str],
+    digit_ids: Optional[List[str]] = None,
 ) -> Optional[List[int]]:
     """Resolve the integer part. ``None`` entries are NAN digits. Returns None if unresolvable."""
     count = len(raw_digits)
+    ids = digit_ids or [f"digit_{i + 1}" for i in range(count)]
     if count == 0:
         return []
     has_nan = any(d is None for d in raw_digits)
 
     if previous_value is None or not has_arrows:
         if has_nan:
-            notes.append("unresolved NAN digit without carry context")
+            nan_id = ids[raw_digits.index(None)]
+            notes.append(
+                note("unresolved NAN digit without carry context", "digit_unresolved", position=nan_id, value="NAN")
+            )
             return None
         return [int(d) for d in raw_digits if d is not None]
 
@@ -131,10 +142,25 @@ def resolve_digits(
         resolved = _to_digits(chosen, count)
         if resolved != raw_digits:
             shown = "".join("?" if d is None else str(d) for d in raw_digits)
-            notes.append(f"integer part from carry context: {shown} → {''.join(map(str, resolved))}")
+            used = "".join(map(str, resolved))
+            changed = [i for i in range(count) if raw_digits[i] != resolved[i]]
+            notes.append(
+                note(
+                    f"integer part from carry context: {shown} → {used}",
+                    "digits_from_dials",
+                    position=ids[changed[-1]],
+                    value="NAN" if raw_digits[changed[-1]] is None else str(raw_digits[changed[-1]]),
+                    expected=str(resolved[changed[-1]]),
+                    shown=shown,
+                    used=used,
+                )
+            )
         return resolved
     if has_nan:
-        notes.append("NAN digit inconsistent with previous value")
+        nan_id = ids[raw_digits.index(None)]
+        notes.append(
+            note("NAN digit inconsistent with previous value", "digit_contradicts", position=nan_id, value="NAN")
+        )
         return None
     return [int(d) for d in raw_digits if d is not None]
 
@@ -162,7 +188,8 @@ def calculate_total(
 
     Returns:
         (total or None if unresolvable,
-         {"digits": resolved digits, "arrows": arrow floats (centred if discrete), "notes": [...], "raw_total": float or None})
+         {"digits": resolved digits, "arrows": arrow floats (centred if discrete), "notes": [...],
+          "findings": the notes as data, "raw_total": float or None})
     """
     digit_ids, arrow_ids = get_position_ids(config)
     notes: List[str] = []
@@ -171,12 +198,12 @@ def calculate_total(
     raw_digits: List[Optional[int]] = []
     for image_id in digit_ids:
         if image_id not in predictions:
-            notes.append(f"{image_id}: missing prediction")
+            notes.append(note(f"{image_id}: missing prediction", "not_read", position=image_id))
             invalid = True
             continue
         cls = predictions[image_id]["class"]
         if cls == "ERROR":
-            notes.append(f"{image_id}: inference error")
+            notes.append(note(f"{image_id}: inference error", "not_read", position=image_id, value="ERROR"))
             invalid = True
         elif cls == "NAN":
             logger.warning(f"{image_id} is NAN (wheel between digits)")
@@ -184,19 +211,19 @@ def calculate_total(
         elif isinstance(cls, str) and cls.isascii() and cls.isdigit() and len(cls) == 1:
             raw_digits.append(int(cls))
         else:
-            notes.append(f"{image_id}: no reading ({cls})")
+            notes.append(note(f"{image_id}: no reading ({cls})", "not_read", position=image_id, value=str(cls)))
             invalid = True
 
     arrows: List[float] = []
     used_arrow_ids: List[str] = []
     for image_id in arrow_ids:
         if image_id not in predictions:
-            notes.append(f"{image_id}: missing prediction")
+            notes.append(note(f"{image_id}: missing prediction", "not_read", position=image_id))
             invalid = True
             continue
         cls = predictions[image_id]["class"]
         if cls == "ERROR":
-            notes.append(f"{image_id}: inference error")
+            notes.append(note(f"{image_id}: inference error", "not_read", position=image_id, value="ERROR"))
             invalid = True
             continue
         try:
@@ -204,7 +231,7 @@ def calculate_total(
         except (TypeError, ValueError):
             value = math.nan
         if not math.isfinite(value):
-            notes.append(f"{image_id}: no reading ({cls})")
+            notes.append(note(f"{image_id}: no reading ({cls})", "not_read", position=image_id, value=str(cls)))
             invalid = True
         else:
             # Discrete classifier labels are floored (class k = needle in [k, k + bin_width)): centre them.
@@ -216,17 +243,30 @@ def calculate_total(
 
     def unresolved() -> Tuple[None, Dict]:
         logger.warning(f"Reading unresolved: {'; '.join(notes)}")
-        return None, {"digits": [], "arrows": arrows, "notes": notes, "raw_total": None}
+        findings = [to_finding(n) for n in notes]
+        return None, {"digits": [], "arrows": arrows, "notes": notes, "findings": findings, "raw_total": None}
 
     if invalid:
         return unresolved()
 
     ints = resolve_arrows(arrows)
+    expected = expected_arrows(arrows, ints)
     for i, dev in enumerate(arrow_pair_deviations(arrows, ints)):
         if dev > PAIR_INCONSISTENCY:
-            notes.append(f"{used_arrow_ids[i]}/{used_arrow_ids[i + 1]} inconsistent ({dev:.2f})")
+            position, neighbour = used_arrow_ids[i], used_arrow_ids[i + 1]
+            notes.append(
+                note(
+                    f"{position}/{neighbour} inconsistent ({dev:.2f})",
+                    "dials_mismatch",
+                    position=position,
+                    value=str(predictions[position]["class"]),
+                    neighbour=neighbour,
+                    neighbour_value=str(predictions[neighbour]["class"]),
+                    expected=round(expected[i], 4),
+                )
+            )
     frac = sum(v * 10 ** (-(i + 1)) for i, v in enumerate(ints))
-    digits = resolve_digits(raw_digits, frac, previous_value, bool(arrows), notes)
+    digits = resolve_digits(raw_digits, frac, previous_value, bool(arrows), notes, digit_ids)
     if digits is None:
         return unresolved()
 
@@ -239,4 +279,5 @@ def calculate_total(
         raw_total = float(integer)
 
     logger.log(log_level, f"Calculated total: {total:.4f} m³")
-    return total, {"digits": digits, "arrows": arrows, "notes": notes, "raw_total": raw_total}
+    findings = [to_finding(n) for n in notes]
+    return total, {"digits": digits, "arrows": arrows, "notes": notes, "findings": findings, "raw_total": raw_total}

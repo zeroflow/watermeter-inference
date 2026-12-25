@@ -176,8 +176,7 @@ def test_no_emoji(path):
 
 # --- Shared controls ---
 
-HOME = {"dashboard.html", "status_fragment.html", "dashboard.js"}  # rebuilt in its own step
-MARKUP = [path for path in SCANNED if path.suffix in {".html", ".js"} and path.name not in HOME]
+MARKUP = [path for path in SCANNED if path.suffix in {".html", ".js"}]
 
 
 def tags(path: Path, names: str) -> list[str]:
@@ -193,7 +192,7 @@ def classes(tag: str) -> set[str]:
 @pytest.mark.parametrize("path", MARKUP, ids=lambda path: path.name)
 def test_controls_use_the_shared_classes(path):
     for tag in tags(path, "button"):
-        assert classes(tag) & {"wm-btn", "tab"}, tag
+        assert classes(tag) & {"wm-btn", "tab", "crop"}, tag  # crop: the images below the rollers
     for tag in tags(path, "input|select|textarea"):
         kind = re.search(r'\btype="(\w+)"', tag)
         expected = {"hidden": None, "radio": None, "checkbox": None, "range": None, "file": "wm-file"}
@@ -329,19 +328,27 @@ def rules_with_both_colours():
                 yield f"{name}: {' '.join(selector.split())}", found["color"], surface
 
 
+# The shared components carry the colours of every page, so the check below must have seen them
+SHARED_RULES = {
+    f"zaehlwerk.css: {selector}"
+    for selector in (".wm-btn", ".wm-btn.primary", ".wm-input", ".wm-status.fault", ".wm-rail a[aria-current]")
+}
+
+
 @pytest.mark.parametrize("theme", THEMES)
 def test_rules_that_set_text_and_surface(theme):
-    checked, unreadable = 0, []
+    checked, unreadable = set(), []
     for place, text, surface in rules_with_both_colours():
         colours = resolve(text, theme), resolve(surface, theme)
         if None in colours:
             assert {text, surface} & {"transparent", "none", "inherit"}, f"{place}: cannot check {text} on {surface}"
             continue
-        checked += 1
+        checked.add(place)
         if contrast(*colours) < 4.5:
             unreadable.append(f"{place}: {contrast(*colours):.2f}")
     assert unreadable == []
-    assert checked > 50
+    assert SHARED_RULES <= checked
+    assert any(place.split(":")[0].endswith(".html") for place in checked)  # the <style> blocks were read too
 
 
 # --- Number and time scripts (D11, D14) ---

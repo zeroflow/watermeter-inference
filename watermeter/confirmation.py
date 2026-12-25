@@ -14,6 +14,8 @@ import threading
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from .findings import note, set_warnings
+
 logger = logging.getLogger(__name__)
 
 
@@ -44,6 +46,7 @@ class ConfirmationManager:
 
         self._pending_confirmation: Optional[Dict] = None
         self._confirmation_timer: Optional[threading.Timer] = None
+        self._unsent_request: Optional[str] = None  # payload that waits for the connection to the broker
 
     # ── Configuration ──────────────────────────────────────────────────────
 
@@ -125,23 +128,14 @@ class ConfirmationManager:
     ) -> None:
         """Publish a confirmation request to MQTT and start the timeout timer.
 
-        Stores the reading details in _pending_confirmation so they can be
-        committed or discarded when the user responds.
+        Without a connection the request is kept and sent by ``send_unsent_request`` after the next
+        connect. The timeout runs from now in both cases, so an outage cannot stop the readings.
 
         Args:
             mqtt_client: Connected paho MQTT client (or None).
             loop: asyncio event loop (or None) — used for timer routing.
         """
         conf = self.get_config()
-
-        if not mqtt_client or not mqtt_client.is_connected():
-            self._logger.warning(
-                "MQTT not connected -- cannot request confirmation, auto-accepting reading"
-            )
-            # Clear pending state since we can't actually request confirmation
-            self._pending_confirmation = None
-            self._meter_state.current_state["status"] = "warning" if warnings else "ok"
-            return
 
         # Build compact per-position confidence map
         confidences = {
@@ -163,12 +157,11 @@ class ConfirmationManager:
         # NOTE: _pending_confirmation is set by the caller (process_reading)
         # with the correct pre-reading snapshots. Do NOT overwrite it here.
 
-        mqtt_client.publish(
-            conf["request_topic"],
-            json.dumps(payload),
-            qos=1,
-        )
-        self._logger.info(f"Published confirmation request: {reason}")
+        self._unsent_request = json.dumps(payload)
+        if mqtt_client and mqtt_client.is_connected():
+            self._send_request(mqtt_client)
+        else:
+            self._logger.warning("MQTT not connected -- the confirmation request is sent after the next connect")
 
         # Start timeout timer
         self.cancel_timer()
@@ -181,6 +174,16 @@ class ConfirmationManager:
         self._confirmation_timer.daemon = True
         self._confirmation_timer.start()
         self._logger.info(f"Confirmation timeout set: {conf['timeout_minutes']} min")
+
+    def _send_request(self, mqtt_client) -> None:
+        mqtt_client.publish(self.get_config()["request_topic"], self._unsent_request, qos=1)
+        self._unsent_request = None
+        self._logger.info("Published confirmation request")
+
+    def send_unsent_request(self, mqtt_client) -> None:
+        """After a connect: ask for the reading that still waits and that nobody was asked about yet."""
+        if self._pending_confirmation is not None and self._unsent_request is not None:
+            self._send_request(mqtt_client)
 
     # ── Timer management ───────────────────────────────────────────────────
 
@@ -226,9 +229,10 @@ class ConfirmationManager:
         self._pending_confirmation = None
         self._confirmation_timer = None
         state.current_state["status"] = "timeout"
-        state.current_state["warnings"] = [
-            "Confirmation timed out -- reading discarded"
-        ]
+        timed_out = note(
+            "Confirmation timed out -- reading discarded", "confirmation_timed_out", value=pending.get("value")
+        )
+        set_warnings(state.current_state, [timed_out])
 
         # Publish diagnostic state update so HA reflects the timeout
         if state.previous_value is not None and loop:
@@ -275,13 +279,16 @@ class ConfirmationManager:
             )
             return
 
-        self.cancel_timer()
         payload = payload.strip()
         state = self._meter_state
 
         if payload == "confirm":
             self._logger.info("User confirmed the reading")
-            # Reading was already optimistically applied -- just publish to HA
+            # Reading was already optimistically applied -- store it as confirmed and publish to HA
+            if self._state_store:
+                self._state_store.save(
+                    state.previous_value, state.last_update_time, rate_history=self._rate_tracker.history
+                )
             raw_total = (
                 self._compute_raw_total(pending["raw_values"])
                 if pending.get("raw_values")
@@ -299,7 +306,7 @@ class ConfirmationManager:
                     loop,
                 )
             state.current_state["status"] = "ok"
-            state.current_state["warnings"] = pending["warnings"]
+            set_warnings(state.current_state, pending["warnings"])
 
         elif payload == "reject":
             self._logger.info("User rejected the reading")
@@ -319,7 +326,8 @@ class ConfirmationManager:
                 else:
                     self._state_store.clear()
             state.current_state["status"] = "rejected"
-            state.current_state["warnings"] = ["Reading rejected by user"]
+            declined = note("Reading rejected by user", "declined", value=pending.get("value"))
+            set_warnings(state.current_state, [declined])
 
             # Publish diagnostic state update so HA reflects the rejection
             if state.previous_value is not None and loop:
@@ -339,6 +347,8 @@ class ConfirmationManager:
             corrected_str = payload[len("correct:"):]
             try:
                 corrected_value = float(corrected_str)
+                if not 0 <= corrected_value < 1_000_000:  # as in /api/set-value; also refuses "nan" and "inf"
+                    raise ValueError
             except ValueError:
                 self._logger.error(f"Invalid corrected value: {corrected_str!r}")
                 return
@@ -365,9 +375,13 @@ class ConfirmationManager:
             state.current_state["total_value"] = corrected_value
             state.current_state["last_update"] = state.last_update_time.isoformat()
             state.current_state["status"] = "ok"
-            state.current_state["warnings"] = [
-                f"User corrected: {pending['value']:.4f} -> {corrected_value:.4f}"
-            ]
+            by_user = note(
+                f"User corrected: {pending['value']:.4f} -> {corrected_value:.4f}",
+                "corrected_by_user",
+                value=corrected_value,
+                previous=pending["value"],
+            )
+            set_warnings(state.current_state, [by_user])
 
             # Publish the corrected value to HA
             if loop:
@@ -386,6 +400,7 @@ class ConfirmationManager:
             self._logger.warning(f"Unknown confirmation response: {payload!r}")
             return
 
+        self.cancel_timer()  # not before: an answer that is not understood must not stop the timeout
         self._pending_confirmation = None
 
     # ── Status query ───────────────────────────────────────────────────────
@@ -410,6 +425,7 @@ class ConfirmationManager:
             "timestamp": pending["timestamp"].isoformat(),
             "timeout_minutes": conf["timeout_minutes"],
             "seconds_remaining": max(0, int(timeout_seconds - elapsed)),
+            "sent": self._unsent_request is None,
         }
 
     # ── Internal helpers ───────────────────────────────────────────────────

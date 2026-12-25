@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser checks of the health banner, the connection banner and the update handling on a throwaway container.
+"""Browser checks of the fault state on Home, the connection banner and the update handling on a throwaway container.
 
     docker build -t watermeter-dashboard .
     uv run --no-project --with playwright python scripts/dashboard_health_check.py --out /tmp/health-check
@@ -19,6 +19,7 @@ from auth_browser_check import check, login, results, start
 from playwright.sync_api import sync_playwright
 
 LOST, UPDATED = "#connection-banner", "#update-banner"
+STATUS = ".home .wm-status:visible"
 
 
 def tick(page, times: int = 1) -> None:
@@ -63,6 +64,8 @@ def glitches(browser, base, password) -> None:
     page.unroute("**/health")
     tick(page)
     check(page.locator(LOST).count() == 0, "one good check removes it")
+    page.wait_for_timeout(300)
+    check(page.locator(STATUS).count() == 1, "and the status is back")
 
     def visible(state: bool) -> None:
         page.evaluate(
@@ -96,21 +99,25 @@ def expired_session(browser, base, password) -> None:
 
 
 def pictures(browser, base, password, out) -> None:
-    """The three banners at phone and desktop size in both themes."""
+    """The fault state and the banner that replaces it, at phone and desktop size in both themes."""
     for width, height in ((360, 780), (1280, 800)):
         for theme in ("light", "dark"):
             page = open_page(browser, base, password, viewport={"width": width, "height": height}, color_scheme=theme)
-            page.wait_for_selector(".health-banner")
-            text = page.locator(".health-banner").inner_text()
+            page.wait_for_selector(".wm-status.fault[data-reason=setup_incomplete]")
+            text = page.locator(STATUS).inner_text()  # fails if there is more than one
+            time_line = page.locator("#reading-time").inner_text()
             check(
-                "Setup is not finished" in text and "No accepted reading yet" in text, f"health banner {width} {theme}"
+                "Setup is not finished" in text and "No accepted reading yet" in time_line,
+                f"one status, the fault {width} {theme}",
             )
+            page.screenshot(path=out / f"fault-{width}-{theme}.png")
             page.route("**/health", lambda route: route.abort())
             tick(page, 3)
+            check(page.locator(STATUS).count() == 0, f"the connection banner replaces the status {width} {theme}")
             page.screenshot(path=out / f"lost-{width}-{theme}.png")
             fits = page.evaluate(
                 "() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll("
-                "'.wm-banners .wm-status, .health-banner')].every(e => { const r = e.getBoundingClientRect();"
+                "'.wm-banners .wm-status, .home .drums')].every(e => { const r = e.getBoundingClientRect();"
                 "return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })"
             )
             check(fits, f"banners fit at {width} px ({theme})")
@@ -133,7 +140,7 @@ def restart_and_update(browser, base, password, container, out) -> None:
         ok = page.locator(LOST).count() == 0 and page.locator(UPDATED).count() == 0 and same_document(page)
         check(ok, "server back with the same version: banner gone, page not reloaded")
 
-    css = "/app/watermeter/static/style.css"
+    css = "/app/watermeter/static/zaehlwerk.css"
     subprocess.run(["docker", "exec", container, "sh", "-c", f"echo '/* new version */' >> {css}"], check=True)
     subprocess.run(["docker", "restart", "-t", "5", container], check=True, capture_output=True)
     wait_healthy(base)

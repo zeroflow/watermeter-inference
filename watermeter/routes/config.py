@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from typing import Any
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
@@ -173,4 +174,38 @@ async def set_arrows_mode(submission: ArrowsModeSubmission):
         return JSONResponse({"success": True, "mode": submission.mode})
     except Exception as e:
         logger.error(f"Error switching arrows mode: {e}")
+        return JSONResponse({"success": False, "message": f"Error: {e}"}, status_code=500)
+
+
+class RefreshIntervalSubmission(BaseModel):
+    """Request model for the refresh interval of Home."""
+
+    seconds: Any
+
+
+@router.post(
+    "/api/config/refresh-interval",
+    tags=["Configuration"],
+    summary="Set the refresh interval of Home",
+    description="Set dashboard.auto_refresh_interval (whole seconds, 2 to 60), keep comments. Applies to Home when it "
+    "is opened or reloaded",
+)
+async def set_refresh_interval(submission: RefreshIntervalSubmission):
+    """Save dashboard.auto_refresh_interval and apply the config."""
+    seconds = submission.seconds
+    if not config_utils.is_refresh_interval(seconds):
+        message = f"seconds must be a whole number from {config_utils.MIN_REFRESH_S} to {config_utils.MAX_REFRESH_S}"
+        return JSONResponse({"success": False, "message": message}, status_code=400)
+    try:
+
+        def _update(config):
+            if not config.get("dashboard"):  # missing or empty
+                config["dashboard"] = {}
+            config["dashboard"]["auto_refresh_interval"] = seconds
+
+        await update_running_config(_update)
+        logger.info(f"Refresh interval of Home set to {seconds} s")
+        return JSONResponse({"success": True, "seconds": seconds})
+    except Exception as e:
+        logger.error(f"Error setting the refresh interval: {e}")
         return JSONResponse({"success": False, "message": f"Error: {e}"}, status_code=500)
