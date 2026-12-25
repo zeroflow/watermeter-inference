@@ -334,43 +334,19 @@ class TestPublishConfirmationRequest:
         # Clean up
         service._cancel_confirmation_timer()
 
-    def test_no_publish_without_mqtt_clears_pending(self, service):
-        """If MQTT is not connected, auto-accepts: clears pending and sets status."""
-        service.mqtt_client = None
-        # Simulate caller having set pending state
-        service._pending_confirmation = {
-            'value': 123.456,
-            'warnings': [],
-            'predictions': _make_predictions(),
-            'reason': 'reason',
-            'timestamp': datetime.now(),
-            'previous_value_before': 100.0,
-            'last_update_time_before': None,
-        }
-        preds = _make_predictions()
-        service._publish_confirmation_request(123.456, [], preds, 'reason')
+    @pytest.mark.parametrize('client', [None, MagicMock(**{'is_connected.return_value': False})])
+    def test_without_mqtt_the_reading_stays_pending(self, service, client):
+        """Nobody was asked, so the reading is not accepted. The timeout runs all the same."""
+        service.mqtt_client = client
+        pending = {'value': 123.456, 'timestamp': datetime.now()}
+        service._pending_confirmation = pending
+        service._publish_confirmation_request(123.456, ['spike'], _make_predictions(), 'reason')
 
-        # Should have cleared pending state (auto-accept)
-        assert service._pending_confirmation is None
-        assert service.current_state['status'] == 'ok'
-
-    def test_no_publish_without_mqtt_warns_with_warnings(self, service):
-        """If MQTT is not connected and there are warnings, status is 'warning'."""
-        service.mqtt_client = None
-        service._pending_confirmation = {
-            'value': 123.456,
-            'warnings': ['spike'],
-            'predictions': _make_predictions(),
-            'reason': 'reason',
-            'timestamp': datetime.now(),
-            'previous_value_before': 100.0,
-            'last_update_time_before': None,
-        }
-        preds = _make_predictions()
-        service._publish_confirmation_request(123.456, ['spike'], preds, 'reason')
-
-        assert service._pending_confirmation is None
-        assert service.current_state['status'] == 'warning'
+        assert service._pending_confirmation is pending
+        assert service._confirmation_timer.is_alive()
+        service._cancel_confirmation_timer()
+        if client:
+            client.publish.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

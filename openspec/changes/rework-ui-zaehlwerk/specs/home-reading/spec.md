@@ -36,11 +36,15 @@ Selecting a crop SHALL show it enlarged and offer to send it to labelling.
 - **THEN** the image appears among the unlabelled images and the page confirms it
 
 ### Requirement: Exactly one status
-Home SHALL show exactly one state: fault, check, reading in progress or accepted. The first that applies in this order SHALL win. Further findings SHALL be listed below the leading one, not as another status.
+Home SHALL show exactly one state: fault, check, reading in progress or accepted. The first that applies in this order SHALL win. Further findings SHALL be listed below the leading one, not as another status. A note that needs no action is not a finding: it SHALL NOT turn "accepted" into "check", but SHALL stay readable.
 
 #### Scenario: Accepted with a finding
 - **WHEN** a reading is accepted although two dials do not match
 - **THEN** one status "check" appears, and no "OK" next to it
+
+#### Scenario: Note without action
+- **WHEN** a reading is accepted and only a small step back was ignored
+- **THEN** the status is "accepted" and says that the step back was ignored
 
 #### Scenario: Two findings
 - **WHEN** MQTT is disconnected and a dial needs a look

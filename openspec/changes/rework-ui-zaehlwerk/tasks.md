@@ -23,6 +23,7 @@ Start after `harden-behind-auth` is finished. Order follows the style guide.
 - [x] 2.7 Restyle the pipeline metrics below the status; verify they still load and stay open during a refresh
 - [x] 2.8 Make `dashboard.auto_refresh_interval` effective (D8); verify tests for absent, valid, too small, too large and non-numeric values
 - [x] 2.9 Adapt `scripts/dashboard_health_check.py`; verify it passes on a throwaway container
+- [x] 2.10 Keep an unconfirmed value pending while the broker is offline and out of the stored state (D17); verify tests for the request after a reconnect, the time limit, and a restart while waiting and after confirm, decline, correct, timeout, manual value and reset
 
 ## 3. Navigation and shared controls
 

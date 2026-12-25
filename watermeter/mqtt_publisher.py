@@ -466,11 +466,15 @@ class MqttPublisher:
             self._send_last_state,
             self._publish_current_health,
             self.publish_training_stats,
+            self._send_confirmation_request,
         ):
             try:
                 publish()
             except Exception as e:
                 logger.error(f"Publishing after the connect failed in {publish.__name__}: {e!r}")
+
+    def _send_confirmation_request(self) -> None:
+        self._confirmation_manager.send_unsent_request(self.mqtt_client)
 
     def _on_event_loop(self, function: Callable[[], None]) -> None:
         """Run it where the readings publish too, so an older state cannot overtake a newer one."""

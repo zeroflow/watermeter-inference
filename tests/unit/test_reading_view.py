@@ -42,6 +42,7 @@ MISMATCH = note(
 LOW = note("Low confidence: digit_2 = 1 (41.0%)", "low_confidence", position="digit_2", value="1", confidence=0.41)
 LEAK = note("Sustained consumption", "possible_leak", rate=0.12, minutes=45, readings=3)
 REVERSE = note("Reverse detected: 12.3000 → 12.2000", "below_previous", value=12.2, previous=12.3)
+STEP_BACK = note("Small backward jitter ignored", "small_step_back", value=12.2995, previous=12.3)
 PENDING = {"value": 12.3, "reason": "2 position(s) below confidence threshold", "timeout_minutes": 5}
 
 
@@ -168,12 +169,23 @@ TABLE = {
         None,
         "12.3000 m³ does not count yet. Reason: 2 position(s) below confidence threshold. Home Assistant still shows 12.1000",
     ),
-    "confirmation could not be asked": (
-        {"state": make_state(status="pending_confirmation")},
+    "confirmation not asked yet": (
+        {
+            "state": make_state([LOW], status="pending_confirmation"),
+            "confirmation": {**PENDING, "sent": False},
+            "connected": False,
+        },
         CHECK,
-        "The value was not sent",
+        "Waiting for your confirmation",
         None,
-        "Home Assistant gets the next reading",
+        "The request goes to Home Assistant as soon as MQTT is connected",
+    ),
+    "small step back": (
+        {"state": make_state([STEP_BACK], status="warning")},
+        ACCEPTED,
+        "Accepted",
+        None,
+        "A small step back was ignored. The camera read 12.2995, slightly less than 12.3000.",
     ),
     "manual value": (
         {"state": make_state(extra=[{"kind": "manual_value"}])},
@@ -332,6 +344,22 @@ def test_check_stays_while_the_next_reading_runs():
     running["warnings"] = []
     result = view(running)
     assert result.status == view(make_state([MISMATCH], status="warning")).status and result.reading
+
+
+def test_note_without_action_neither_leads_nor_gets_lost():
+    status = view(make_state([STEP_BACK, LOW], status="warning")).status
+    assert status.title == "Accepted, but D2 is uncertain"
+    assert [i.title for i in status.more] == ["A small step back was ignored"]
+    running = make_state([STEP_BACK], processing=True, status="processing")
+    running["warnings"] = []
+    assert view(running).status.state == READING
+
+
+def test_unsent_request_does_not_ask_for_an_answer():
+    waiting = {"state": make_state(status="pending_confirmation"), "connected": False}
+    unsent = view(**waiting, confirmation={**PENDING, "sent": False}).status
+    assert "Confirm, correct or decline" not in words(unsent) and "within 5 min" in unsent.action
+    assert "not affected" not in words(unsent), "the value waits for the connection"
 
 
 def test_unresolved_reading_names_what_prevented_it():

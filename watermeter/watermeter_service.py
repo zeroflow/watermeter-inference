@@ -1053,12 +1053,6 @@ class WatermeterService:
                     # Add to rate history for plausibility checks
                     self._rate_tracker.add(accepted_value)
 
-                    # Persist state to disk
-                    if self.state_store:
-                        self.state_store.save(
-                            self.previous_value, self.last_update_time, rate_history=self._rate_tracker.history
-                        )
-
                     self.current_state["total_value"] = accepted_value
                     self.current_state["last_update"] = self.last_update_time.isoformat()
                     self.current_state["status"] = "warning" if all_warnings else "ok"
@@ -1081,6 +1075,11 @@ class WatermeterService:
                         all_warnings,
                         predictions,
                     )
+                    # An unconfirmed value is not stored: a restart goes back to the last confirmed one
+                    if self.state_store and not confirmation_reason:
+                        self.state_store.save(
+                            self.previous_value, self.last_update_time, rate_history=self._rate_tracker.history
+                        )
                     if confirmation_reason:
                         # Hold HA publish -- store snapshots for revert on reject/timeout
                         self._pending_confirmation = {
