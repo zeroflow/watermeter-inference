@@ -262,7 +262,9 @@ def run(config, tmp_path, monkeypatch):
 
     root, results = logging.getLogger(), {}
     level, handlers = root.level, list(root.handlers)
-    monkeypatch.setattr(logging.root.manager, "disable", logging.WARNING)  # writing them takes a fifth of the time
+    disabled = logging.root.manager.disable
+    # Writing warnings takes a fifth of the time. Only disable() also clears what each logger remembers about it.
+    logging.disable(logging.WARNING)
     with asyncio.Runner() as runner:
 
         def result(bad):
@@ -285,7 +287,10 @@ def run(config, tmp_path, monkeypatch):
             caught = [t for t in problems.texts if any(word in t for word in CAUGHT)]
             return failed or (caught[0] if caught else None)
 
-        yield result
+        try:
+            yield result
+        finally:
+            logging.disable(disabled)
 
 
 REAL_CLIENT = paho.mqtt.client.Client
