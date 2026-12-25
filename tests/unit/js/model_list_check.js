@@ -35,6 +35,16 @@ assert.deepStrictEqual(names(rows), ['high', 'low', 'archived', 'failed']);
 assert.ok(rows[3].textContent.includes('Training failed: no <b>memory</b>')); // shown as text
 assert.deepStrictEqual(rows[3].all('button').map((button) => button.textContent), ['Log', 'Delete']);
 
+// A model whose metadata is damaged has nothing but its name; it can only be looked at and deleted, unless it is active
+page.run("activeModels.digits = 'in use'");
+const damaged = show([{ id: 'broken', model_type: 'digits', status: 'damaged' }, { id: 'in use', model_type: 'digits', status: 'damaged' }]);
+damaged.forEach((row) => {
+    assert.ok(row.textContent.includes('metadata.json is damaged') && !row.textContent.includes('undefined'), row.textContent);
+    assert.deepStrictEqual(row.all('button').map((button) => button.textContent), ['Log', 'Delete']);
+    assert.strictEqual(row.all('button')[1].disabled, names([row])[0] === 'in use');
+});
+page.run('activeModels.digits = null');
+
 // Sorting works by button and is told to screen readers
 const heads = page.byId('models-container').all('th').filter((head) => head.all('button').length);
 assert.strictEqual(heads.length, 8);

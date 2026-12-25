@@ -1,5 +1,6 @@
-"""JSON files under /data: written as a whole or not at all, and put aside if they are damaged."""
+"""JSON files under /data and of the models: written as a whole or not at all, and put aside if they are damaged."""
 
+import contextlib
 import json
 import logging
 import math
@@ -67,13 +68,19 @@ def load_statistics(path: Path, check: Callable[[dict], None]) -> dict:
     return {}
 
 
-def write_json(path: Path, data: dict) -> None:
-    """Replace the file, or raise and leave the old one as it is. Creates the directory if it is missing."""
+def write_json(path: Path, data: dict, *, shared: bool = False) -> None:
+    """Replace the file, or raise and leave the old one as it is. Creates the directory if it is missing.
+
+    Only the owner can read it, unless it is ``shared``.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     try:
         with os.fdopen(fd, "w") as f:
             json.dump(data, f, indent=2)
+        if shared:
+            with contextlib.suppress(OSError):  # some network drives have no rights to set
+                os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, path)
     except BaseException:
         try:

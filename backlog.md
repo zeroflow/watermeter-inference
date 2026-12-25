@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-143
+Next ID: BL-145
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -400,3 +400,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `Dockerfile`
 - **BL-142** `idea` — **A ZIP import that is interrupted leaves files behind** (review F22): after a kill while the images are stored, a part of them is in the class folders (894 of 20,000 in one test) and nothing says so. Importing the ZIP again adds these a second time with `_imported` in the name. The unpacked copies stay in `/tmp` of the container, about 160 MB per kill in the test, and survive a restart; they go only when the container is recreated. Delete them at the start, and name an interrupted import on the Training page.
   - **Ref**: `training_import.py`, `routes/training.py`
+- **BL-143** `idea` — **The image size of a model is not checked against the configuration**: most exports accept any size, so a wrong `inference.digits_resolution` or `arrows_resolution` only makes the readings worse. It is set when a model is activated, so this needs an edit by hand or an older version that activated a model with a damaged `metadata.json`. In the same way, a model without `metadata.json` that has the right number of outputs but other classes is not noticed.
+  - **Ref**: `model_outputs.py`, `validate_model_config` in `inference.py`
+- **BL-144** `idea` — **A benchmark trusts the metadata of the model**: if `metadata.json` is damaged or missing, a regression dial model is tested as a classifier and gets a wrong accuracy. No reading is affected. The page offers no benchmark for a damaged file, but the API does. Use `model_outputs.py` there too.
+  - **Ref**: `_execute_benchmark` in `training_manager.py`

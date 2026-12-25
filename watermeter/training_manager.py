@@ -12,6 +12,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from .json_files import write_json
 from .model_manager import get_model_manager
 
 logger = logging.getLogger(__name__)
@@ -249,7 +250,8 @@ class TrainingManager:
         for model_type in ["digits", "arrows"]:
             models = self.model_manager.list_models(model_type)
             for model in models:
-                pending.append((model_type, model["id"]))
+                if model.get("status") != "damaged":  # its kind and classes are unknown
+                    pending.append((model_type, model["id"]))
 
         if not pending:
             raise RuntimeError("No models found to benchmark")
@@ -904,7 +906,6 @@ class TrainingManager:
         if loop_result is None:
             return None
 
-        import json
         import shutil
 
         from .training_core import export_to_openvino
@@ -972,8 +973,7 @@ class TrainingManager:
                 metadata["step_size"] = step_size
 
         metadata_path = output_dir / "metadata.json"
-        with open(metadata_path, "w") as f:
-            json.dump(metadata, f, indent=2)
+        write_json(metadata_path, metadata, shared=True)
         job.add_log(f"Metadata saved: {metadata_path}")
 
         # Save training plot
@@ -1072,8 +1072,6 @@ class TrainingManager:
 
     def _persist_failure_metadata(self, job: TrainingJob):
         """Save metadata.json for a failed training so it appears in the model list."""
-        import json
-
         fail_dir = self._get_failure_dir(job)
         if not fail_dir:
             return
@@ -1098,8 +1096,7 @@ class TrainingManager:
 
         metadata_path = fail_dir / "metadata.json"
         try:
-            with open(metadata_path, "w") as f:
-                json.dump(metadata, f, indent=2)
+            write_json(metadata_path, metadata, shared=True)
             logger.info(f"Saved failure metadata: {metadata_path}")
             # Refresh model manager so it picks up the failure entry
             self.model_manager.refresh()

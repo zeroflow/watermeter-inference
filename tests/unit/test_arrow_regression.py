@@ -5,7 +5,6 @@ Tests cover:
 - stratified_split_regression (training_core.py)
 - regression_predict (training_core.py)
 - Regressor class (inference.py)
-- _detect_training_mode (inference.py)
 - TrainingConfig.training_mode validation (routes/training.py)
 - validate_model_config continuous pattern (inference.py)
 
@@ -226,55 +225,6 @@ class TestRegressor:
         result = reg.predict_detailed(str(img_path))
         assert isinstance(result, list)
         assert len(result) == 1
-
-
-# ---------------------------------------------------------------------------
-# TestDetectTrainingMode
-# ---------------------------------------------------------------------------
-
-class TestDetectTrainingMode:
-    """Tests for _detect_training_mode() in inference.py."""
-
-    @pytest.fixture(autouse=True)
-    def _bind(self):
-        self._detect_training_mode = inference._detect_training_mode
-
-    def test_from_metadata_continuous(self, tmp_path):
-        """Detects continuous from metadata.json."""
-        model_dir = tmp_path / "model"
-        model_dir.mkdir()
-        (model_dir / "metadata.json").write_text('{"training_mode": "continuous"}')
-        assert self._detect_training_mode(str(model_dir / "model.xml")) == "continuous"
-
-    def test_from_metadata_discrete(self, tmp_path):
-        """Detects discrete from metadata.json."""
-        model_dir = tmp_path / "model"
-        model_dir.mkdir()
-        (model_dir / "metadata.json").write_text('{"training_mode": "discrete"}')
-        assert self._detect_training_mode(str(model_dir / "model.xml")) == "discrete"
-
-    def test_from_metadata_absent(self, tmp_path):
-        """Missing training_mode in metadata defaults to discrete."""
-        model_dir = tmp_path / "model"
-        model_dir.mkdir()
-        (model_dir / "metadata.json").write_text('{"architecture": "resnet18"}')
-        assert self._detect_training_mode(str(model_dir / "model.xml")) == "discrete"
-
-    def test_fallback_filename_continuous(self, tmp_path):
-        """No metadata -> detect from filename pattern '_continuous_'."""
-        model_dir = tmp_path / "model_arrows_resnet18_continuous_r128_s42"
-        model_dir.mkdir()
-        xml = model_dir / "model_arrows_resnet18_continuous_r128_s42.xml"
-        xml.write_text("")
-        assert self._detect_training_mode(str(xml)) == "continuous"
-
-    def test_fallback_filename_discrete(self, tmp_path):
-        """No metadata -> filename without '_continuous_' defaults to discrete."""
-        model_dir = tmp_path / "model_arrows_resnet18_c100_r128_s42"
-        model_dir.mkdir()
-        xml = model_dir / "model_arrows_resnet18_c100_r128_s42.xml"
-        xml.write_text("")
-        assert self._detect_training_mode(str(xml)) == "discrete"
 
 
 # ---------------------------------------------------------------------------

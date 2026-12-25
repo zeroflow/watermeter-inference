@@ -10,8 +10,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import openvino
 import pytest
 import yaml
+from openvino import opset13 as ops
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -253,10 +255,13 @@ def inputs(tmp_path_factory):
         shutil.copytree(source.parent, root / "models" / kind)
         config["inference"][f"{kind}_model"] = f"models/{kind}/{source.name}"
         models[kind] = source.stem
-    # The same network read as a regressor: only the first output counts
+    # The same network as a regressor: only its first output
     regressor = root / "models" / "regressor"
     shutil.copytree(root / "models" / "arrows", regressor)
-    (regressor / "metadata.json").write_text('{"training_mode": "continuous"}')
+    (regressor / "metadata.json").unlink()
+    network = openvino.Core().read_model(regressor / f"{models['arrows']}.xml")
+    first = ops.slice(network.output(0).get_node().input_value(0), [0], [1], [1], [1])
+    openvino.save_model(openvino.Model([first], network.get_parameters()), regressor / "first.xml")
     # Settings that must have no effect in a replay
     config["homeassistant"]["enabled"] = True
     config["confirmation"].update(enabled=True, min_warnings=0)
@@ -277,7 +282,7 @@ def inputs(tmp_path_factory):
         "sequences": [{"name": "day", "frames": "frames", "start_value": 35.9}],
         "setups": [
             {"name": "classifier"},
-            {"name": "regressor", "inference": {"arrows_model": f"models/regressor/{models['arrows']}.xml"}},
+            {"name": "regressor", "inference": {"arrows_model": "models/regressor/first.xml"}},
             {"name": "opencv", "inference": {"arrows_mode": "opencv"}},
         ],
         "crop_setups": [

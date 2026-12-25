@@ -91,6 +91,7 @@ class HealthSnapshot:
     reset_age_s: float | None = None
     setup_missing: str | None = None
     camera_refused: str | None = None  # why the configured camera address must not be contacted
+    model_refused: str | None = None  # which active model cannot be used, and why (model_outputs.py)
     failure_stage: str | None = None
     failure_detail: str | None = None
     consecutive_failures: int = 0
@@ -178,6 +179,14 @@ def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> H
             "setup_incomplete",
             _with_detail("Setup is not finished", snapshot.setup_missing),
             "Finish the setup on the ROI and Training pages.",
+        )
+
+    if snapshot.model_refused:
+        return result(
+            "model_refused",
+            _with_detail("A recognition model cannot be used", snapshot.model_refused),
+            "Activate another model on the Training page. To keep this one, restore its metadata.json or correct the "
+            "class list in the configuration, then restart the container.",
         )
 
     if snapshot.camera_refused:

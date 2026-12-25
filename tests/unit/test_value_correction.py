@@ -1,17 +1,18 @@
-"""Unit tests for BL-04: Value correction engine.
+"""Correction of an unsure dial by the dial before it (correction.py), and the top-K logic it needs.
 
-Tests predict_detailed on Classifier, helper methods on CorrectionEngine,
-consistency improvement checks, signal scoring, and the correction engine.
+The last value is no reason for a correction, so a wrong one is noticed as soon as without it. All values are invented.
 """
 
-from datetime import datetime, timedelta
+import random
 
 import numpy as np
 import pytest
 
+from tests.unit import reading_scenarios
+from tests.unit.reading_scenarios import dials, digits, predictions
+from tests.unit.test_published_value import run, usage
+from tests.unit.test_reading_after_gap import problem
 from watermeter.correction import CorrectionEngine
-from watermeter.meter_state import MeterState
-from watermeter.rate_tracker import RateTracker
 
 # ---------------------------------------------------------------------------
 # Standalone predict / predict_detailed implementations for testing.
@@ -40,36 +41,6 @@ def _predict_detailed(classes, logits, top_k=3):
         {'class': classes[idx], 'confidence': float(probs[idx])}
         for idx in top_indices
     ]
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-def make_engine(config=None):
-    """Create a minimal CorrectionEngine for testing."""
-    config = config or {
-        'images': {'process_separate': False},
-        'detection': {
-            'digits': {'count': 3},
-            'analogs': {'count': 4},
-        },
-        'correction': {
-            'enabled': True,
-            'confidence_threshold': 0.7,
-            'min_signal_agreement': 2,
-            'min_alternative_confidence': 0.05,
-            'rate_tolerance_factor': 3.0,
-            'max_corrections_per_reading': 2,
-            'top_k': 3,
-        },
-        'plausibility': {
-            'rate_history_size': 25,
-        },
-    }
-    rate_tracker = RateTracker(max_size=25)
-    state = MeterState()
-    return CorrectionEngine(config=config, rate_tracker=rate_tracker, meter_state=state)
 
 
 # ---------------------------------------------------------------------------
@@ -126,633 +97,194 @@ class TestPredictDetailed:
         assert total <= 1.0 + 1e-7  # Allow floating point epsilon
 
 
-# ---------------------------------------------------------------------------
-# TestHelperMethods
-# ---------------------------------------------------------------------------
+# ----- One reading -----
 
-class TestHelperMethods:
-    """Tests for CorrectionEngine helper methods."""
+CONFIG = {"images": {"process_separate": False}, "detection": {"digits": {"count": 3}, "analogs": {"count": 4}}}
 
-    def test_estimate_expected_range_no_history(self):
-        """No rate_history -> returns None."""
-        engine = make_engine()
-        engine._meter_state.previous_value = 100.0
-        # Empty rate_history (less than 3)
-        assert engine._estimate_expected_range() is None
 
-    def test_estimate_expected_range_sufficient_history(self):
-        """3+ entries with positive rate -> returns (min, max) tuple."""
-        engine = make_engine()
-        engine._meter_state.previous_value = 100.0
-        now = datetime.now()
-        engine._meter_state.last_update_time = now - timedelta(hours=1)
+def correct(result, **settings):
+    """The corrected positions with their new class."""
+    before = {position: prediction["class"] for position, prediction in result.items()}
+    texts = CorrectionEngine({**CONFIG, "correction": {"enabled": True, **settings}}).correct_predictions(result)
+    changed = {p: r["class"] for p, r in result.items() if r["class"] != before[p]}
+    assert len(texts) == len(changed)
+    return changed
 
-        # Build rate_history with 4 entries showing steady consumption
-        base = now - timedelta(hours=4)
-        engine._rate_tracker._history = [
-            (97.0, base),
-            (98.0, base + timedelta(hours=1)),
-            (99.0, base + timedelta(hours=2)),
-            (100.0, base + timedelta(hours=3)),
+
+def reading(needles, unsure, bin_width=None):
+    """A reading of 012 and these dials. ``unsure``: alternative classes by position, each with a confidence of 0.3."""
+    top_k = {p: [{"class": c, "confidence": 0.3} for c in classes] for p, classes in unsure.items()}
+    result = predictions(("0", "1", "2"), needles, confidence=dict.fromkeys(unsure, 0.4), top_k=top_k)
+    for prediction in result.values():
+        if prediction["model"] == "arrows" and bin_width:
+            prediction["bin_width"] = bin_width
+    return result
+
+
+FLIPPED = ("3.2", "7.0", "0.0", "0.0")  # the first dial says that the second one stands at 2
+
+
+@pytest.mark.parametrize("bin_width", [None, 0.1, 0.2])
+def test_unsure_dial_that_contradicts_the_one_before_is_corrected(bin_width):
+    result = reading(FLIPPED, {"analog_2": ["7.1", "2.0"]}, bin_width)
+    assert correct(result) == {"analog_2": "2.0"}
+    corrected = result["analog_2"]
+    assert (corrected["corrected_from"], corrected["corrected_confidence"], corrected["confidence"]) == ("7.0", 0.4, 0.3)
+
+
+@pytest.mark.parametrize("value", [12.3456, 12.0004, 12.9996, 12.5, 12.0501, 12.4999])
+def test_dials_that_fit_together_are_never_changed(value):
+    unsure = {f"analog_{i}": [f"{n / 2:.1f}" for n in range(20)] for i in (1, 2, 3, 4)}
+    result = reading(dials(value), unsure)
+    assert correct(result, cross_arrow_confidence_gate=0, max_corrections_per_reading=7) == {}
+
+
+@pytest.mark.parametrize("position", ["digit_1", "digit_2", "digit_3", "analog_1"])
+def test_digits_and_the_first_dial_have_no_dial_before_them(position):
+    others = [str(i) for i in range(10)]
+    assert correct(reading(("7.0", "0.0", "0.0", "0.0"), {position: others}), cross_arrow_confidence_gate=0) == {}
+
+
+@pytest.mark.parametrize("bin_width", [0.5, 1.0])
+def test_dials_read_in_coarse_steps_prove_nothing(bin_width):
+    """A 3 can be anything up to 4, so every position of the next dial fits."""
+    assert correct(reading(("3.0", "7.0", "0.0", "0.0"), {"analog_2": ["2.0"]}, bin_width)) == {}
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"enabled": False},
+        {"confidence_threshold": 0.4},
+        {"min_alternative_confidence": 0.31},
+        {"cross_arrow_confidence_gate": 0.995},
+        {"max_corrections_per_reading": 0},
+    ],
+)
+def test_settings_that_prevent_it(settings):
+    assert correct(reading(FLIPPED, {"analog_2": ["2.0"]}), **settings) == {}
+
+
+@pytest.mark.parametrize("agreement", [1, 2, 4])
+def test_old_settings_have_no_effect(agreement):
+    result = reading(FLIPPED, {"analog_2": ["2.0"]})
+    assert correct(result, min_signal_agreement=agreement, rate_tolerance_factor=9.0) == {"analog_2": "2.0"}
+
+
+def test_no_alternative_and_missing_positions():
+    assert correct(reading(FLIPPED, {"analog_2": ["7.1", "NAN"]})) == {}
+    assert correct(reading(("3.2", None, "7.0", "0.0"), {"analog_3": ["2.0"]})) == {}
+
+
+def test_corrected_dial_counts_for_the_next_one_only_if_it_passes_the_gate():
+    needles, unsure = ("3.2", "7.4", "9.0", "0.0"), {"analog_2": ["2.4"], "analog_3": ["4.0"]}
+    assert correct(reading(needles, unsure)) == {"analog_2": "2.4"}
+    assert correct(reading(needles, unsure), cross_arrow_confidence_gate=0.3) == {"analog_2": "2.4", "analog_3": "4.0"}
+    limited = {"cross_arrow_confidence_gate": 0.3, "max_corrections_per_reading": 1}
+    assert correct(reading(needles, unsure), **limited) == {"analog_2": "2.4"}
+
+
+# ----- Whole sequences on the real service -----
+
+STEPS = {"continuous": None, "tenths": 0.1, "whole": 1.0}
+
+
+def recognised(value, kind, unsure=(), alternatives=None):
+    """What the recognition gives for a meter value. An unsure position names the next higher class as alternative."""
+    step = STEPS[kind]
+    needles = dials(value)
+    if step:
+        needles = [f"{int(round(float(n) / step, 6)) * step:.1f}" for n in needles]
+    result = predictions(digits(value), needles)
+    for position, prediction in result.items():
+        if prediction["model"] == "digits":
+            prediction["digit"] = prediction["class"]
+        elif step:
+            prediction["bin_width"] = step
+        if position in unsure:
+            digit = prediction["model"] == "digits"
+            higher = str((int(prediction["class"]) + 1) % 10) if digit else f"{(float(prediction['class']) + 1) % 10:.1f}"
+            rest = 0.1 if digit else 0.35
+            prediction["confidence"] = 0.6
+            prediction["top_k"] = [{"class": prediction["class"], "confidence": 0.6}, {"class": higher, "confidence": rest}]
+        if position in (alternatives or {}):
+            shown, right = alternatives[position]
+            prediction.update({"class": shown, "confidence": 0.5})
+            prediction["top_k"] = [{"class": shown, "confidence": 0.5}, {"class": right, "confidence": 0.4}]
+    return result
+
+
+def play(tmp_path, monkeypatch, start, frames, correction, after=300):
+    """(published value, problem) after every frame."""
+    seen = []
+
+    async def scenario(b):
+        await b.start(start)
+        for frame in frames:
+            with monkeypatch.context() as patch:
+                patch.setattr(reading_scenarios, "predictions", lambda *_, **__: frame)
+                await b.read(after=after)
+            seen.append((usage(b), problem(b)))
+
+    folder = tmp_path / f"{correction}"
+    folder.mkdir()
+    # 1 is the setting that corrected most
+    with monkeypatch.context() as patches:  # the bench undoes what it is given
+        run(folder, patches, scenario, correction={"enabled": correction, "min_signal_agreement": 1})
+    return seen
+
+
+@pytest.mark.parametrize("kind", STEPS)
+@pytest.mark.parametrize("share", [1.0, 0.3], ids=["all unsure", "some unsure"])
+@pytest.mark.parametrize("too_high, position", [(1.0, "digit_3"), (0.1, "analog_1")])
+def test_wrong_value_is_noticed_as_soon_as_without_the_correction(
+    tmp_path, monkeypatch, kind, share, too_high, position
+):
+    rng = random.Random(4)
+    wrong = [round(12.34 + too_high + 0.004 * i, 4) for i in range(5)]  # enough history for a flow rate
+    right = [round(12.36 + 0.004 * i, 4) for i in range(40)]
+
+    def frames():
+        rng.seed(4)
+        return [recognised(v, kind) for v in wrong] + [
+            recognised(v, kind, unsure=[position] if rng.random() < share else []) for v in right
         ]
 
-        result = engine._estimate_expected_range()
-        assert result is not None
-        min_exp, max_exp = result
-        assert min_exp == engine._meter_state.previous_value
-        assert max_exp > min_exp
-
-    def test_recalculate_digit_replacement(self):
-        """Replace digit_2 from '3' to '4' in 3-digit setup. Total changes by +10."""
-        engine = make_engine()
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits'},
-            'digit_2': {'id': 'digit_2', 'class': '3', 'confidence': 0.40, 'model': 'digits'},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits'},
-            'analog_1': {'id': 'analog_1', 'class': '2.0', 'confidence': 0.80, 'model': 'arrows'},
-            'analog_2': {'id': 'analog_2', 'class': '7.0', 'confidence': 0.80, 'model': 'arrows'},
-            'analog_3': {'id': 'analog_3', 'class': '4.0', 'confidence': 0.80, 'model': 'arrows'},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.80, 'model': 'arrows'},
-        }
-        raw_values = {'digits': [1, 3, 5], 'arrows': [2.0, 7.0, 4.0, 1.0]}
-
-        original = engine._recalculate_with_replacement(predictions, 'digit_2', '3', raw_values)
-        replaced = engine._recalculate_with_replacement(predictions, 'digit_2', '4', raw_values)
-
-        assert abs(replaced - original - 10.0) < 1e-9
-
-    def test_recalculate_arrow_replacement(self):
-        """Replace analog_1 from '3.0' to '7.0'. Total changes by +0.4."""
-        engine = make_engine()
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits'},
-            'digit_2': {'id': 'digit_2', 'class': '3', 'confidence': 0.90, 'model': 'digits'},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits'},
-            'analog_1': {'id': 'analog_1', 'class': '3.0', 'confidence': 0.40, 'model': 'arrows'},
-            'analog_2': {'id': 'analog_2', 'class': '7.0', 'confidence': 0.80, 'model': 'arrows'},
-            'analog_3': {'id': 'analog_3', 'class': '4.0', 'confidence': 0.80, 'model': 'arrows'},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.80, 'model': 'arrows'},
-        }
-        raw_values = {'digits': [1, 3, 5], 'arrows': [3.0, 7.0, 4.0, 1.0]}
-
-        original = engine._recalculate_with_replacement(predictions, 'analog_1', '3.0', raw_values)
-        replaced = engine._recalculate_with_replacement(predictions, 'analog_1', '7.0', raw_values)
-
-        # cascade: 0.1 dial resolves to 2 (3.0 - 0.741) vs 6 (7.0 - 0.741) -> delta = 0.4
-        assert abs(replaced - original - 0.4) < 1e-9
-
-    def test_recalculate_uses_carry_aware_cascade(self):
-        """Replacing the 0.01 dial with a rolled-over value changes the 0.1 dial's integer via the cascade."""
-        engine = make_engine()
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '0', 'confidence': 0.95, 'model': 'digits'},
-            'digit_2': {'id': 'digit_2', 'class': '5', 'confidence': 0.95, 'model': 'digits'},
-            'digit_3': {'id': 'digit_3', 'class': '6', 'confidence': 0.95, 'model': 'digits'},
-            'analog_1': {'id': 'analog_1', 'class': '5.2', 'confidence': 0.80, 'model': 'arrows'},
-            'analog_2': {'id': 'analog_2', 'class': '9.7', 'confidence': 0.40, 'model': 'arrows'},
-            'analog_3': {'id': 'analog_3', 'class': '0.3', 'confidence': 0.80, 'model': 'arrows'},
-            'analog_4': {'id': 'analog_4', 'class': '3.2', 'confidence': 0.80, 'model': 'arrows'},
-        }
-        assert engine._recalculate_with_replacement(predictions, 'analog_2', '9.7', {}) == pytest.approx(56.5003)
-
-    def test_recalculate_unresolvable_returns_none(self):
-        """A NAN digit without carry context makes the hypothetical reading unresolvable."""
-        engine = make_engine()
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '0', 'confidence': 0.95, 'model': 'digits'},
-            'digit_2': {'id': 'digit_2', 'class': '5', 'confidence': 0.95, 'model': 'digits'},
-            'digit_3': {'id': 'digit_3', 'class': '6', 'confidence': 0.95, 'model': 'digits'},
-            'analog_1': {'id': 'analog_1', 'class': '5.2', 'confidence': 0.80, 'model': 'arrows'},
-            'analog_2': {'id': 'analog_2', 'class': '9.7', 'confidence': 0.40, 'model': 'arrows'},
-            'analog_3': {'id': 'analog_3', 'class': '0.3', 'confidence': 0.80, 'model': 'arrows'},
-            'analog_4': {'id': 'analog_4', 'class': '3.2', 'confidence': 0.80, 'model': 'arrows'},
-        }
-        assert engine._recalculate_with_replacement(predictions, 'digit_3', 'NAN', {}) is None
-
-    def test_get_ordered_position_ids(self):
-        """Returns correct order for 3 digits + 4 arrows."""
-        engine = make_engine()
-        ids = engine._get_ordered_position_ids()
-        assert ids == ['digit_1', 'digit_2', 'digit_3',
-                       'analog_1', 'analog_2', 'analog_3', 'analog_4']
+    start = round(12.34 + too_high - 0.004, 4)
+    off = play(tmp_path, monkeypatch, start, frames(), False)
+    on = play(tmp_path, monkeypatch, start, frames(), True)
+    assert on == off
+    assert any(p or value < wrong[0] - too_high / 2 for value, p in on), "never noticed"
 
 
-# ---------------------------------------------------------------------------
-# TestConsistencyImprovement
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("kind", STEPS)
+def test_noisy_right_readings_with_a_right_value(tmp_path, monkeypatch, kind):
+    """Right readings stay right: the correction only touches the dials that contradict the one before."""
+    values = [round(12.34 + 0.004 * i, 4) for i in range(100)]
+    positions = [f"digit_{i}" for i in (1, 2, 3)] + [f"analog_{i}" for i in (1, 2, 3, 4)]
 
-class TestConsistencyImprovement:
-    """Tests for _check_consistency_improvement()."""
+    def frames():
+        rng = random.Random(7)
+        return [recognised(v, kind, unsure=[p for p in positions if rng.random() < 0.4]) for v in values]
 
-    def test_consistency_improvement_detected(self):
-        """Replacing a position fixes a consistency violation -> returns True.
-
-        Setup: analog_1 reads '3.0' (frac=0.0, has_half=False).
-        Next position analog_2 reads '7.0' (int=7, upper=True).
-        has_half=False != upper=True -> VIOLATION.
-
-        Replacement: analog_2 from '7.0' to '2.0' (int=2, upper=False).
-        has_half=False == upper=False -> no violation.
-        So replacing analog_2 fixes the violation.
-        """
-        engine = make_engine()
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits'},
-            'digit_2': {'id': 'digit_2', 'class': '3', 'confidence': 0.90, 'model': 'digits'},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits'},
-            'analog_1': {'id': 'analog_1', 'class': '3.0', 'confidence': 0.90, 'model': 'arrows'},
-            'analog_2': {'id': 'analog_2', 'class': '7.0', 'confidence': 0.40, 'model': 'arrows'},
-            'analog_3': {'id': 'analog_3', 'class': '4.0', 'confidence': 0.80, 'model': 'arrows'},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.80, 'model': 'arrows'},
-        }
-
-        result = engine._check_consistency_improvement(predictions, 'analog_2', '2.0')
-        assert result is True
-
-    def test_no_consistency_improvement(self):
-        """Position has no violation -> returns False.
-
-        Setup: analog_1 reads '3.0' (frac=0.0, has_half=False).
-        Next position analog_2 reads '2.0' (int=2, upper=False).
-        has_half=False == upper=False -> NO VIOLATION.
-        Replacing analog_2 with '4.0' still no violation, but there was no
-        violation to fix, so improvement = False.
-        """
-        engine = make_engine()
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits'},
-            'digit_2': {'id': 'digit_2', 'class': '3', 'confidence': 0.90, 'model': 'digits'},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits'},
-            'analog_1': {'id': 'analog_1', 'class': '3.0', 'confidence': 0.90, 'model': 'arrows'},
-            'analog_2': {'id': 'analog_2', 'class': '2.0', 'confidence': 0.40, 'model': 'arrows'},
-            'analog_3': {'id': 'analog_3', 'class': '4.0', 'confidence': 0.80, 'model': 'arrows'},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.80, 'model': 'arrows'},
-        }
-
-        result = engine._check_consistency_improvement(predictions, 'analog_2', '4.0')
-        assert result is False
+    off = play(tmp_path, monkeypatch, 12.336, frames(), False)
+    assert play(tmp_path, monkeypatch, 12.336, frames(), True) == off
 
 
-# ---------------------------------------------------------------------------
-# TestSignalScoring
-# ---------------------------------------------------------------------------
+def test_what_the_correction_is_still_good_for(tmp_path, monkeypatch):
+    """The second dial is unsure and read from the wrong end of the needle in every third reading."""
+    values = [round(12.32 + 0.001 * i, 4) for i in range(12)]
 
-class TestSignalScoring:
-    """Tests for individual signal scoring inside correct_predictions.
-
-    These tests use correct_predictions with min_signal_agreement=1 to
-    isolate individual signals.
-    """
-
-    def _make_signal_engine(self, min_signal_agreement=1):
-        """Engine with min_signal_agreement=1 so a single signal triggers correction."""
-        engine = make_engine()
-        engine.config['correction']['min_signal_agreement'] = min_signal_agreement
-        return engine
-
-    def test_signal_previous_value_backward(self):
-        """raw_total < previous_value, alt fixes it -> gets signal -> correction."""
-        engine = self._make_signal_engine(min_signal_agreement=1)
-        engine._meter_state.previous_value = 145.0
-
-        # raw reading: digit_1=1, digit_2=3, digit_3=5 -> 135.xxxx (< 145)
-        # alt for digit_2: '4' -> 145.xxxx (>= 145) -> signal fires
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits',
-                        'image_bytes': b''},
-            'digit_2': {'id': 'digit_2', 'class': '3', 'confidence': 0.40, 'model': 'digits',
-                        'image_bytes': b'',
-                        'top_k': [
-                            {'class': '3', 'confidence': 0.40},
-                            {'class': '4', 'confidence': 0.35},
-                            {'class': '2', 'confidence': 0.10},
-                        ]},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits',
-                        'image_bytes': b''},
-            'analog_1': {'id': 'analog_1', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_2': {'id': 'analog_2', 'class': '7.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_3': {'id': 'analog_3', 'class': '4.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-        }
-        raw_values = {'digits': [1, 3, 5], 'arrows': [2.0, 7.0, 4.0, 1.0]}
-        raw_total = 135.2741  # < 145
-
-        corrections = engine.correct_predictions(predictions, raw_total, raw_values)
-        assert len(corrections) >= 1
-        assert predictions['digit_2']['class'] == '4'
-
-    def test_signal_previous_value_forward(self):
-        """raw_total >= previous_value -> no backward signal -> no correction (with 1 signal min)."""
-        engine = self._make_signal_engine(min_signal_agreement=1)
-        engine._meter_state.previous_value = 130.0  # raw_total >= previous_value
-
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits',
-                        'image_bytes': b''},
-            'digit_2': {'id': 'digit_2', 'class': '3', 'confidence': 0.40, 'model': 'digits',
-                        'image_bytes': b'',
-                        'top_k': [
-                            {'class': '3', 'confidence': 0.40},
-                            {'class': '4', 'confidence': 0.35},
-                            {'class': '2', 'confidence': 0.10},
-                        ]},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits',
-                        'image_bytes': b''},
-            'analog_1': {'id': 'analog_1', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_2': {'id': 'analog_2', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_3': {'id': 'analog_3', 'class': '4.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-        }
-        raw_values = {'digits': [1, 3, 5], 'arrows': [2.0, 2.0, 4.0, 1.0]}
-        raw_total = 135.2241  # >= 130 -> no backward violation
-
-        corrections = engine.correct_predictions(predictions, raw_total, raw_values)
-        # No backward violation, no expected_range, no consistency violation -> no signal
-        assert len(corrections) == 0
-        assert predictions['digit_2']['class'] == '3'  # unchanged
-
-    def test_signal_expected_rate_in_range(self):
-        """Alt brings total into expected range when original is outside -> signal fires."""
-        engine = self._make_signal_engine(min_signal_agreement=1)
-        engine._meter_state.previous_value = 135.0
-        now = datetime.now()
-        engine._meter_state.last_update_time = now - timedelta(hours=1)
-
-        # Rate history: ~1 m3/h over 4 hours
-        base = now - timedelta(hours=4)
-        engine._rate_tracker._history = [
-            (131.0, base),
-            (132.0, base + timedelta(hours=1)),
-            (133.0, base + timedelta(hours=2)),
-            (135.0, base + timedelta(hours=3)),
+    def frames():
+        return [
+            recognised(v, "tenths", alternatives={"analog_2": (f"{(float(dials(v)[1]) + 5) % 10:.1f}", dials(v)[1][:3])})
+            if i % 3 == 2
+            else recognised(v, "tenths")
+            for i, v in enumerate(values)
         ]
 
-        # raw_total = 125.2741 -> below expected range (min=135.0)
-        # alt '4' for digit_2 -> 145.2741 -> within range [135.0, 135+1*3=138.0]?
-        # Actually avg_rate ~= (135-131)/3h = 1.333/h, hours_elapsed=1,
-        # expected_delta=1.333, max=135+1.333*3=139.0
-        # alt '3' -> 135.2741 (in range), alt '4' -> 145.2741 (out of range)
-        # We need raw_total to be OUTSIDE the range; alt puts it back IN.
-        # raw_total with digit_2='2' -> 125.2741 (below 135). Alt '3' -> 135.2741 (in range).
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits',
-                        'image_bytes': b''},
-            'digit_2': {'id': 'digit_2', 'class': '2', 'confidence': 0.40, 'model': 'digits',
-                        'image_bytes': b'',
-                        'top_k': [
-                            {'class': '2', 'confidence': 0.40},
-                            {'class': '3', 'confidence': 0.35},
-                            {'class': '1', 'confidence': 0.10},
-                        ]},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits',
-                        'image_bytes': b''},
-            'analog_1': {'id': 'analog_1', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_2': {'id': 'analog_2', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_3': {'id': 'analog_3', 'class': '4.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-        }
-        raw_values = {'digits': [1, 2, 5], 'arrows': [2.0, 2.0, 4.0, 1.0]}
-        raw_total = 125.2241  # outside expected range [135, 139]
+    def errors(correction):
+        shown = play(tmp_path, monkeypatch, 12.319, frames(), correction)
+        return sum(abs(value - true) > 0.005 for (value, _), true in zip(shown, values))
 
-        corrections = engine.correct_predictions(predictions, raw_total, raw_values)
-        # Both signal 1 (backward) and signal 2 (rate range) should fire for alt '3'
-        # but we only need at least one correction
-        assert len(corrections) >= 1
-        assert predictions['digit_2']['class'] == '3'
-
-    def test_signal_adjacent_consistency(self):
-        """Alt fixes consistency violation -> signal fires.
-
-        analog_1='3.0' (frac=0.0, has_half=False), analog_2='7.0' (int=7, upper=True).
-        Violation: False != True.
-        Alt for analog_2: '2.0' (upper=False) -> fixes it.
-        """
-        engine = self._make_signal_engine(min_signal_agreement=1)
-
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits',
-                        'image_bytes': b''},
-            'digit_2': {'id': 'digit_2', 'class': '3', 'confidence': 0.90, 'model': 'digits',
-                        'image_bytes': b''},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits',
-                        'image_bytes': b''},
-            'analog_1': {'id': 'analog_1', 'class': '3.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_2': {'id': 'analog_2', 'class': '7.0', 'confidence': 0.40, 'model': 'arrows',
-                         'image_bytes': b'',
-                         'top_k': [
-                             {'class': '7.0', 'confidence': 0.40},
-                             {'class': '2.0', 'confidence': 0.35},
-                             {'class': '8.0', 'confidence': 0.10},
-                         ]},
-            'analog_3': {'id': 'analog_3', 'class': '4.0', 'confidence': 0.80, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.80, 'model': 'arrows',
-                         'image_bytes': b''},
-        }
-        raw_values = {'digits': [1, 3, 5], 'arrows': [3.0, 7.0, 4.0, 1.0]}
-        raw_total = 135.3741
-
-        corrections = engine.correct_predictions(predictions, raw_total, raw_values)
-        assert len(corrections) >= 1
-        assert predictions['analog_2']['class'] == '2.0'
-
-
-# ---------------------------------------------------------------------------
-# TestCorrectionEngine
-# ---------------------------------------------------------------------------
-
-class TestCorrectionEngine:
-    """Tests for the full correct_predictions() method."""
-
-    def _make_predictions(self):
-        """Standard 3-digit + 4-arrow prediction set."""
-        return {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits',
-                        'image_bytes': b''},
-            'digit_2': {'id': 'digit_2', 'class': '3', 'confidence': 0.40, 'model': 'digits',
-                        'image_bytes': b'',
-                        'top_k': [
-                            {'class': '3', 'confidence': 0.40},
-                            {'class': '4', 'confidence': 0.35},
-                            {'class': '2', 'confidence': 0.10},
-                        ]},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits',
-                        'image_bytes': b''},
-            'analog_1': {'id': 'analog_1', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_2': {'id': 'analog_2', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_3': {'id': 'analog_3', 'class': '4.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-        }
-
-    def test_no_correction_when_disabled(self):
-        """correction.enabled = False -> returns empty list."""
-        engine = make_engine()
-        engine.config['correction']['enabled'] = False
-
-        predictions = self._make_predictions()
-        raw_values = {'digits': [1, 3, 5], 'arrows': [2.0, 2.0, 4.0, 1.0]}
-        raw_total = 135.2241
-
-        corrections = engine.correct_predictions(predictions, raw_total, raw_values)
-        assert corrections == []
-
-    def test_no_correction_all_confident(self):
-        """All positions above threshold -> returns empty list."""
-        engine = make_engine()
-        predictions = self._make_predictions()
-        # Set all confidences above threshold (0.7)
-        for pred in predictions.values():
-            pred['confidence'] = 0.95
-
-        raw_values = {'digits': [1, 3, 5], 'arrows': [2.0, 2.0, 4.0, 1.0]}
-        raw_total = 135.2241
-
-        corrections = engine.correct_predictions(predictions, raw_total, raw_values)
-        assert corrections == []
-
-    def test_correction_applied_two_signals(self):
-        """Low conf + 2 signals (backward + rate) -> correction applied."""
-        engine = make_engine()
-        engine._meter_state.previous_value = 145.0
-        now = datetime.now()
-        engine._meter_state.last_update_time = now - timedelta(hours=1)
-
-        # Rate history: ~1.33 m3/h
-        base = now - timedelta(hours=4)
-        engine._rate_tracker._history = [
-            (141.0, base),
-            (142.33, base + timedelta(hours=1)),
-            (143.66, base + timedelta(hours=2)),
-            (145.0, base + timedelta(hours=3)),
-        ]
-
-        # raw_total = 135.xxxx (< 145, backward + out of rate range)
-        # alt '4' for digit_2 -> 145.xxxx (>= 145, in rate range)
-        predictions = self._make_predictions()
-        raw_values = {'digits': [1, 3, 5], 'arrows': [2.0, 2.0, 4.0, 1.0]}
-        raw_total = 135.2241
-
-        corrections = engine.correct_predictions(predictions, raw_total, raw_values)
-        assert len(corrections) >= 1
-        assert predictions['digit_2']['class'] == '4'
-        assert predictions['digit_2']['corrected_from'] == '3'
-        assert predictions['digit_2']['correction_signals'] >= 2
-
-    def test_no_correction_single_signal(self):
-        """Only 1 signal (below min=2) -> no correction."""
-        engine = make_engine()
-        engine.config['correction']['min_signal_agreement'] = 2
-        engine._meter_state.previous_value = 145.0
-        # No rate_history -> no signal 2. No consistency violation -> no signal 3.
-        # Only signal 1 (backward) fires.
-
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits',
-                        'image_bytes': b''},
-            'digit_2': {'id': 'digit_2', 'class': '3', 'confidence': 0.40, 'model': 'digits',
-                        'image_bytes': b'',
-                        'top_k': [
-                            {'class': '3', 'confidence': 0.40},
-                            {'class': '4', 'confidence': 0.35},
-                            {'class': '2', 'confidence': 0.10},
-                        ]},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits',
-                        'image_bytes': b''},
-            'analog_1': {'id': 'analog_1', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_2': {'id': 'analog_2', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_3': {'id': 'analog_3', 'class': '4.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-        }
-        raw_values = {'digits': [1, 3, 5], 'arrows': [2.0, 2.0, 4.0, 1.0]}
-        raw_total = 135.2241  # < 145
-
-        corrections = engine.correct_predictions(predictions, raw_total, raw_values)
-        assert len(corrections) == 0
-        assert predictions['digit_2']['class'] == '3'  # unchanged
-
-    def test_correction_never_to_nan(self):
-        """NAN alternative is filtered out even if signals agree."""
-        engine = make_engine()
-        engine.config['correction']['min_signal_agreement'] = 1
-        engine._meter_state.previous_value = 145.0
-
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits',
-                        'image_bytes': b''},
-            'digit_2': {'id': 'digit_2', 'class': '3', 'confidence': 0.40, 'model': 'digits',
-                        'image_bytes': b'',
-                        'top_k': [
-                            {'class': '3', 'confidence': 0.40},
-                            {'class': 'NAN', 'confidence': 0.35},
-                        ]},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits',
-                        'image_bytes': b''},
-            'analog_1': {'id': 'analog_1', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_2': {'id': 'analog_2', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_3': {'id': 'analog_3', 'class': '4.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-        }
-        raw_values = {'digits': [1, 3, 5], 'arrows': [2.0, 2.0, 4.0, 1.0]}
-        raw_total = 135.2241
-
-        corrections = engine.correct_predictions(predictions, raw_total, raw_values)
-        assert len(corrections) == 0
-        assert predictions['digit_2']['class'] == '3'  # NAN filtered, no valid alt
-
-    def test_max_corrections_limit(self):
-        """max_corrections=1, 2 low-conf positions -> only 1 corrected."""
-        engine = make_engine()
-        engine.config['correction']['max_corrections_per_reading'] = 1
-        engine.config['correction']['min_signal_agreement'] = 1
-        engine._meter_state.previous_value = 145.0  # raw_total < previous_value
-
-        # raw reading: digits [1, 3, 3] -> 133 + arrows -> 133.2241 (< 145)
-        # digit_2 alt '4' -> 143.2241 (still < 145, but closer)
-        # digit_2 alt '5' -> 153.2241 (>= 145, signal fires!)
-        # digit_3 alt '5' -> 135.2241 (still < 145)
-        # digit_3 alt '4' -> 134.2241 (still < 145)
-        # Only digit_2 actually has an alt that fixes the backward reading.
-        # We need BOTH positions to have viable alts. Let's use:
-        # digit_2 class='3' alt '5' -> 153.xxx (>= 145)
-        # digit_3 class='3' alt '5' -> 135.xxx... no, still < 145.
-        # Better approach: use previous_value = 135.0, raw digits [1,2,4] = 124
-        # digit_2 alt '3' -> 134 (still < 135)... no.
-        # Simplest: use consistency signal instead.
-        # analog_1='3.0', analog_2='7.0' -> violation (has_half=False vs upper=True)
-        # analog_1='3.0', analog_2 alt='2.0' -> fixes it -> signal fires
-        # Also make analog_3 low conf with a consistency violation from analog_2.
-        # analog_2='7.0', analog_3='4.0'. 7.0%1=0, has_half=False, int(4)<5, upper=False.
-        # has_half=False == upper=False -> no violation. So need different setup.
-        #
-        # Two positions with consistency violations:
-        # analog_1='3.0' (frac=0,has_half=F), analog_2='7.0' -> violation (F != T)
-        # analog_2='7.0' (frac=0,has_half=F), analog_3='6.0' -> violation (F != T)
-        # Fix analog_2 '7.0' -> '2.0': now analog_1='3.0' vs analog_2='2.0' OK (F==F)
-        #   and analog_2='2.0' vs analog_3='6.0' -> violation! (F != T) still bad.
-        # Fix analog_3 '6.0' -> '3.0': analog_2='7.0' vs analog_3='3.0' -> F vs F OK.
-        #   and analog_3='3.0' vs analog_4='1.0' -> F vs F OK. Fixes it!
-        # So both analog_2 and analog_3 have consistency fixes available.
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits',
-                        'image_bytes': b''},
-            'digit_2': {'id': 'digit_2', 'class': '3', 'confidence': 0.90, 'model': 'digits',
-                        'image_bytes': b''},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits',
-                        'image_bytes': b''},
-            'analog_1': {'id': 'analog_1', 'class': '3.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_2': {'id': 'analog_2', 'class': '7.0', 'confidence': 0.40, 'model': 'arrows',
-                         'image_bytes': b'',
-                         'top_k': [
-                             {'class': '7.0', 'confidence': 0.40},
-                             {'class': '2.0', 'confidence': 0.35},
-                             {'class': '8.0', 'confidence': 0.10},
-                         ]},
-            'analog_3': {'id': 'analog_3', 'class': '6.0', 'confidence': 0.40, 'model': 'arrows',
-                         'image_bytes': b'',
-                         'top_k': [
-                             {'class': '6.0', 'confidence': 0.40},
-                             {'class': '3.0', 'confidence': 0.35},
-                             {'class': '9.0', 'confidence': 0.10},
-                         ]},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.80, 'model': 'arrows',
-                         'image_bytes': b''},
-        }
-        raw_values = {'digits': [1, 3, 5], 'arrows': [3.0, 7.0, 6.0, 1.0]}
-        raw_total = 135.3761
-
-        corrections = engine.correct_predictions(predictions, raw_total, raw_values)
-        assert len(corrections) == 1  # max_corrections=1
-
-    def test_correction_warning_format(self):
-        """Verify warning string format contains position, old/new class, confidences, signals."""
-        engine = make_engine()
-        engine.config['correction']['min_signal_agreement'] = 1
-        engine._meter_state.previous_value = 145.0
-
-        predictions = {
-            'digit_1': {'id': 'digit_1', 'class': '1', 'confidence': 0.95, 'model': 'digits',
-                        'image_bytes': b''},
-            'digit_2': {'id': 'digit_2', 'class': '3', 'confidence': 0.40, 'model': 'digits',
-                        'image_bytes': b'',
-                        'top_k': [
-                            {'class': '3', 'confidence': 0.40},
-                            {'class': '4', 'confidence': 0.35},
-                            {'class': '2', 'confidence': 0.10},
-                        ]},
-            'digit_3': {'id': 'digit_3', 'class': '5', 'confidence': 0.90, 'model': 'digits',
-                        'image_bytes': b''},
-            'analog_1': {'id': 'analog_1', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_2': {'id': 'analog_2', 'class': '2.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_3': {'id': 'analog_3', 'class': '4.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-            'analog_4': {'id': 'analog_4', 'class': '1.0', 'confidence': 0.90, 'model': 'arrows',
-                         'image_bytes': b''},
-        }
-        raw_values = {'digits': [1, 3, 5], 'arrows': [2.0, 2.0, 4.0, 1.0]}
-        raw_total = 135.2241
-
-        corrections = engine.correct_predictions(predictions, raw_total, raw_values)
-        assert len(corrections) == 1
-
-        msg = corrections[0]
-        assert 'digit_2' in msg            # position ID
-        assert '3' in msg                  # old class
-        assert '4' in msg                  # new class
-        assert '0.40' in msg               # old confidence
-        assert '0.35' in msg               # new confidence
-        assert 'signals=' in msg           # signal count label
-
-
-def test_recalculate_with_replacement_logs_quietly(caplog):
-    """Minor: correction hypotheses log "Calculated total" at DEBUG, not INFO."""
-    import logging
-
-    engine = make_engine()
-    predictions = {f'digit_{i}': {'class': '1', 'confidence': 0.95, 'model': 'digits'} for i in (1, 2, 3)}
-    predictions.update({f'analog_{i}': {'class': '3.0', 'confidence': 0.40, 'model': 'arrows'} for i in (1, 2, 3, 4)})
-    with caplog.at_level(logging.DEBUG, logger="watermeter.position_utils"):
-        engine._recalculate_with_replacement(predictions, 'analog_1', '7.0', {})
-    levels = [r.levelno for r in caplog.records if "Calculated total" in r.message]
-    assert levels and all(level == logging.DEBUG for level in levels)
-
-
-def test_corrected_digit_loses_what_the_classifier_read():
-    """Otherwise the total would still be formed from the digit before the correction."""
-    engine = make_engine()
-    engine.config["correction"]["min_signal_agreement"] = 1
-    engine._meter_state.previous_value = 145.0
-    predictions = {f"digit_{i}": {"class": c, "confidence": 0.95, "model": "digits", "digit": c} for i, c in enumerate("135", 1)}
-    alternatives = [{"class": "3", "confidence": 0.4}, {"class": "4", "confidence": 0.35}]
-    predictions["digit_2"].update(confidence=0.4, top_k=alternatives)
-    predictions |= {f"analog_{i}": {"class": "2.0", "confidence": 0.9, "model": "arrows"} for i in (1, 2, 3, 4)}
-    assert engine.correct_predictions(predictions, 135.2222, {})
-    assert predictions["digit_2"]["class"] == "4" and "digit" not in predictions["digit_2"]
-    assert predictions["digit_1"]["digit"] == "1"
+    assert errors(False) > 0 and errors(True) == 0

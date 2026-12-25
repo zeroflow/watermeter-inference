@@ -75,8 +75,9 @@ def backfill():
                 print(f"  ARCH    {model_dir.name}: {metadata['architecture_display']}")
 
             if changed:
-                with open(meta_path, "w") as f:
-                    json.dump(metadata, f, indent=2)
+                new_path = meta_path.with_name("metadata.json.new")  # an interruption leaves the old file as it is
+                new_path.write_text(json.dumps(metadata, indent=2))
+                new_path.replace(meta_path)
                 updated += 1
             else:
                 skipped += 1

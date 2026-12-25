@@ -897,7 +897,8 @@ function modelCells(model) {
         + (benchmark.error_std !== undefined ? ', \u03c3 ' + benchmark.error_std : '')
         + (benchmark.rmse !== undefined ? ', RMSE ' + benchmark.rmse : '') : '';
     const state = model.status === 'failed' ? 'Training failed' + (model.error ? ': ' + model.error : '')
-        : model.status === 'archived' ? 'Archived' : '';
+        : model.status === 'damaged' ? 'The file metadata.json is damaged. Restore it, or delete the model.'
+            : model.status === 'archived' ? 'Archived' : '';
     return [
         [el('b', { textContent: model.id }), muted(model.seed === undefined || model.seed === null ? '' : 'Seed ' + model.seed),
             muted(model.start_model ? 'Start model, only for collecting images' : ''),
@@ -924,7 +925,7 @@ function modelButtons(model) {
         element.addEventListener('click', () => action(model));
         return element;
     };
-    if (model.status === 'failed') return [button('Log', viewModelLog), button('Delete', deleteModel)];
+    if (['failed', 'damaged'].includes(model.status)) return [button('Log', viewModelLog), button('Delete', deleteModel, active)];
     const benchmark = button('Benchmark', startBenchmark, byId('benchmark-all-btn').disabled);
     benchmark.classList.add('benchmark-btn');
     return [

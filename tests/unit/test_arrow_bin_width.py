@@ -6,7 +6,6 @@ reading before the carry-aware cascade.
 """
 
 import io
-import json
 
 import numpy as np
 import pytest
@@ -80,40 +79,3 @@ class TestClassifierPredictionsCarryBinWidth:
         reg.compiled = _Compiled([0.3])
         assert "bin_width" not in reg.predict_from_bytes(_jpeg_bytes())
         assert "bin_width" not in reg.predict_detailed_from_bytes(_jpeg_bytes())[0]
-
-
-def _config(arrows_path):
-    return {
-        "inference": {
-            "digits_model": "/nonexistent/digits.xml",
-            "digits_classes": [str(i) for i in range(10)] + ["NAN"],
-            "digits_resolution": 16,
-            "arrows_model": str(arrows_path),
-            "arrows_classes": C10,
-            "arrows_resolution": 16,
-            "arrows_mode": "model",
-            "device": "CPU",
-        }
-    }
-
-
-def _model_file(tmp_path, training_mode):
-    model = tmp_path / "model.xml"
-    model.write_text("<xml/>")
-    (tmp_path / "metadata.json").write_text(json.dumps({"training_mode": training_mode}))
-    return model
-
-
-class TestInferenceServiceWiring:
-    @pytest.mark.parametrize("method", ["initialize", "reload_models"])
-    def test_discrete_arrows_classifier_gets_bin_width(self, tmp_path, method):
-        svc = inference.InferenceService()
-        getattr(svc, method)(_config(_model_file(tmp_path, "discrete")))
-        assert isinstance(svc.arrows_classifier, inference.Classifier)
-        assert svc.arrows_classifier.bin_width == pytest.approx(1.0)
-
-    @pytest.mark.parametrize("method", ["initialize", "reload_models"])
-    def test_continuous_arrows_model_is_regressor(self, tmp_path, method):
-        svc = inference.InferenceService()
-        getattr(svc, method)(_config(_model_file(tmp_path, "continuous")))
-        assert isinstance(svc.arrows_classifier, inference.Regressor)
