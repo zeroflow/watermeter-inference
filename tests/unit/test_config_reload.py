@@ -48,8 +48,8 @@ class TestReloadConfig:
         service.mqtt_client = MagicMock()
         service.mqtt_client.is_connected.return_value = True
         service._cyclic_task = None
+        service._models_due = False
         service._image_pipeline = MagicMock()
-        service._low_confidence = MagicMock()
         service._scheduler = MagicMock()
         service._rate_tracker = MagicMock()
         service._rate_tracker.max_size = config["plausibility"].get("rate_history_size", 5)

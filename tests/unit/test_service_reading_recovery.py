@@ -13,6 +13,7 @@ from watermeter.meter_state import MeterState
 from watermeter.persistence import StateStore
 from watermeter.plausibility import PlausibilityChecker
 from watermeter.rate_tracker import RateTracker
+from watermeter.recognition import ModelLock
 from watermeter.watermeter_service import WatermeterService
 
 PLAUSIBILITY = {
@@ -98,7 +99,6 @@ def _make_reading_service(previous_value):
     svc._metrics = MagicMock()
     svc.consecutive_alignment_failures = 0
     svc._stale_notified = False
-    svc._data_collector = None
     svc._rate_tracker = RateTracker(max_size=25)
     svc._plausibility_checker = PlausibilityChecker(config=svc.config, rate_tracker=svc._rate_tracker)
     svc._state_store = None
@@ -263,7 +263,7 @@ def test_run_inference_keeps_bin_width_and_read_digit(monkeypatch, correction_en
     """What the total needs besides the class must survive into the per-position predictions."""
     arrow = {"class": "3.0", "confidence": 0.9, "bin_width": 1.0}
     digit = {"class": "5", "confidence": 0.9, "digit": None}
-    inference = MagicMock()
+    inference = MagicMock(lock=ModelLock())
     inference.predict_from_bytes = MagicMock(side_effect=lambda model, _b, **_kw: dict(arrow if model == "arrows" else digit))
     inference.predict_detailed_from_bytes = MagicMock(
         side_effect=lambda model, _b, top_k, **_kw: [dict(arrow if model == "arrows" else digit)]

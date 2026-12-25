@@ -23,6 +23,7 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString, SingleQuotedScala
 
 from . import config_check, config_store
 from .config_store import config_lock
+from .recognition import RecognitionHangs
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +77,7 @@ def describe_error(exc: Exception) -> str:
 
     Only messages that are known not to quote values are used, of any other error the type.
     """
-    return str(exc) if isinstance(exc, (OSError, ConfigUnreadable, SecretError)) else type(exc).__name__
+    return str(exc) if isinstance(exc, (OSError, ConfigUnreadable, SecretError, RecognitionHangs)) else type(exc).__name__
 
 
 def _parse(text: str, name: str, load: Callable[[str], Any]) -> Any:

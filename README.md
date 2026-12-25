@@ -131,7 +131,7 @@ The app decides once a minute, and after every reading, whether the displayed va
 |----------|------|---------|
 | `setup_incomplete` | Camera address, digit regions or models are missing | |
 | `camera_address_refused` | The camera address is [not allowed](#addresses-the-server-contacts), so no reading can run until it is changed | `images.src` |
-| `pipeline_failed`, `pipeline_stale` | The camera, the alignment or the recognition failed; `stale` after many alignment failures in a row. A [missing or damaged reference image](#reference-image-and-alignment) counts as an alignment failure | `alignment.max_consecutive_failures` |
+| `pipeline_failed`, `pipeline_stale` | The camera, the alignment or the recognition failed; `stale` after many alignment failures in a row. A [missing or damaged reference image](#reference-image-and-alignment) counts as an alignment failure, and a recognition that does not answer for 2 minutes [restarts the app](DOCKER.md#restarts) | `alignment.max_consecutive_failures` |
 | `value_lost` | The stored meter value could not be read at the start, see [Lost value](#the-first-value). Reported at once | |
 | `image_repeated` | The camera has sent exactly the same image for longer than the limit of `reading_too_old`, so it probably takes no pictures any more. Ends with the first new image, see [Repeated images](#repeated-images) | `health.max_reading_age_minutes` |
 | `rejected_repeatedly` | 10 readings in a row were rejected. A repeated image counts once | `health.max_consecutive_rejections` |
@@ -252,6 +252,8 @@ With `alignment.method: features`, the setting of new installs, every camera ima
 If `alignment.method` is `features`, there are no two markers and the reference image is missing or unusable, earlier versions went on without alignment. Readings now stop and the problem sensor turns on until you [take a new reference image or switch the alignment off](#reference-image-and-alignment). Installs set up on the ROI page have a reference image and need no change.
 
 Earlier versions did not notice a camera that keeps sending an old image. The problem sensor now turns on after `health.max_reading_age_minutes`. If your camera takes pictures less often than every 30 minutes and is read more often, [set a longer time](#repeated-images).
+
+If the recognition hangs, for example because of a driver, earlier versions stood still, web UI included, until somebody restarted them. The app now ends after 2 minutes so that Docker starts it again. For that the container needs a [restart policy](DOCKER.md#restarts); the compose file has one.
 
 ## Authentication
 
@@ -388,6 +390,8 @@ The Label page shows one unlabeled image after the other, digits before dials. A
 
 Undo takes back the last label or deletion and shows that image again. Only one step can be undone. It still works after a reload in the same browser tab, but not once another image was labeled or deleted.
 
+If new images cannot be saved, for example because the disk is full, the page says so in one line. Readings go on, and images are saved again as soon as that works.
+
 For a quarter of a second after a new image appears, entries are ignored, so a double tap does not label an image you have not seen.
 
 ## Key API Endpoints
@@ -512,6 +516,7 @@ watermeter/
 ├── app.py                    # FastAPI application factory
 ├── watermeter_service.py     # Core service: reading pipeline, inference
 ├── inference.py              # OpenVINO inference engine (classification + regression)
+├── recognition.py            # Recognition beside the web UI, with a time limit
 ├── training_manager.py       # Training job orchestration + benchmark
 ├── training_core.py          # Low-level training primitives
 ├── model_manager.py          # Model metadata and lifecycle
@@ -529,6 +534,7 @@ watermeter/
 ├── meter_state.py            # Meter state dataclass
 ├── scheduling.py             # Cyclic trigger scheduling
 ├── position_utils.py         # ROI position geometry
+├── training_images.py        # Images of a reading for the training, errors stay in there
 ├── low_confidence_capture.py # Auto-save uncertain readings
 ├── dial_confidence.py        # Confidence of regression dial models
 ├── synthetic_generator.py    # Synthetic training data generation

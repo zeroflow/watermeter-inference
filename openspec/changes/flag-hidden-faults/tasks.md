@@ -44,12 +44,12 @@ Notes for the next groups:
 
 ## 5. Training images and recognition (F7, F9, D7, D8)
 
-- [ ] 5.1 Save training images after the value, in a worker thread, with a temporary name, and catch errors; verify tests for low-confidence images and data collection: full, read-only, missing directory, error logged once, no leftover file, same reading and same warnings as before
-- [ ] 5.2 Line on the Label page while saving fails; verify page test, and `reliability_disk.py training-full` with accepted readings throughout
-- [ ] 5.3 Recognition in a worker thread with the time of the current position; verify the same predictions for all dial modes with correction on and off, that `/health` answers during a slow recognition, and measure the duration per reading before and after (record it in D8)
-- [ ] 5.4 Limit of 120 s, failed reading and published problem; verify with a fake clock and a recognition that hangs, one that is slow at every position but below the limit, one that waits for a model reload, and a running training
-- [ ] 5.5 End the process once, or stay up if no recognition has worked; verify the order problem, offline, exit code 1 with a replaced exit function, that a hang after the start never ends the process, and that ROI test and model change answer with an error instead of waiting
-- [ ] 5.6 `DOCKER.md`: why the restart policy matters, what restarts by itself and what does not; verify with `reliability_misc.py hang` and a restart policy that the container restarts once and reads on, and that with a permanent hang it stays up with the problem on for 10 minutes
+- [x] 5.1 Save training images after the value, in a worker thread, with a temporary name, and catch errors; verify tests for low-confidence images and data collection: full, read-only, missing directory, error logged once, no leftover file, same reading and same warnings as before
+- [x] 5.2 Line on the Label page while saving fails; verify page test, and `reliability_disk.py training-full` with accepted readings throughout
+- [x] 5.3 Recognition in a worker thread with the time of the current position; verify the same predictions for all dial modes with correction on and off, that `/health` answers during a slow recognition, and measure the duration per reading before and after (record it in D8)
+- [x] 5.4 Limit of 120 s, failed reading and published problem; verify with a fake clock and a recognition that hangs, one that is slow at every position but below the limit, one that waits for a model reload, and a running training
+- [x] 5.5 End the process once, or stay up if no recognition has worked; verify the order problem, offline, exit code 1 with a replaced exit function, that a hang after the start never ends the process, and that ROI test and model change answer with an error instead of waiting
+- [x] 5.6 `DOCKER.md`: why the restart policy matters, what restarts by itself and what does not; verify with `reliability_misc.py hang` and a restart policy that the container restarts once and reads on, and that with a permanent hang it stays up with the problem on for 10 minutes
 
 ## 6. Final check
 

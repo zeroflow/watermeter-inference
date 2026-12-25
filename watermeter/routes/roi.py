@@ -18,6 +18,7 @@ from ..config_changes import CONFIG_PATH, update_running_config
 from ..health import format_age
 from ..image_pipeline import BrokenImage, apply_fisheye_correction, decode_image, rotate_image_full
 from ..inference import get_inference_service
+from ..recognition import recognize_image
 from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch, syntax_error
 
 logger = logging.getLogger(__name__)
@@ -757,7 +758,7 @@ async def preview_digit_inference(submission: RoiBounds):
             return JSONResponse({"success": True, "no_model": True, "image_base64": image_base64})
 
         # Run inference
-        inference_result = get_inference_service().predict_from_bytes("digits", bytes(buffer))
+        inference_result = await recognize_image(get_inference_service(), "digits", bytes(buffer))
         prediction = inference_result["class"]
         confidence = inference_result["confidence"]
 
@@ -906,7 +907,7 @@ async def preview_analog_inference(submission: RoiBounds):
             return JSONResponse({"success": True, "no_model": True, "image_base64": image_base64})
 
         # Run inference
-        inference_result = get_inference_service().predict_from_bytes("arrows", bytes(buffer))
+        inference_result = await recognize_image(get_inference_service(), "arrows", bytes(buffer))
         prediction = inference_result["class"]
         confidence = inference_result["confidence"]
 

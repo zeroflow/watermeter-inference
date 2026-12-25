@@ -17,6 +17,8 @@ from .. import watermeter_service
 from ..app import safe_subpath
 from ..inference import get_inference_service
 from ..job_guard import MANUAL_READING, JobRefused, get_job_guard
+from ..json_files import cause
+from ..label_files import save_image
 
 logger = logging.getLogger(__name__)
 
@@ -200,7 +202,6 @@ async def submit_for_training(submission: TrainingSubmission):
 
         # Create directory structure: save_path/{model}/
         model_dir = safe_subpath(Path(save_path), submission.model, "input")
-        model_dir.mkdir(parents=True, exist_ok=True)
 
         # Decode base64 image
         image_data = base64.b64decode(submission.image_base64)
@@ -210,26 +211,16 @@ async def submit_for_training(submission: TrainingSubmission):
         filename = f"{submission.id}_{timestamp}.jpg"
         filepath = model_dir / filename
 
-        # Save image
-        with open(filepath, "wb") as f:
-            f.write(image_data)
-
+        # With the next dial reference image if provided (for annotation help)
+        helper = base64.b64decode(submission.next_image_base64) if submission.next_image_base64 else None
+        await asyncio.to_thread(save_image, filepath, image_data, helper)
         logger.info(f"Training image saved: {filepath}")
-
-        # Save next dial reference image if provided (for annotation help)
-        if submission.next_image_base64:
-            next_image_data = base64.b64decode(submission.next_image_base64)
-            next_filename = f"{submission.id}_{timestamp}_next.jpg"
-            next_filepath = model_dir / next_filename
-            with open(next_filepath, "wb") as f:
-                f.write(next_image_data)
-            logger.info(f"Next dial reference image saved: {next_filepath}")
 
         return JSONResponse({"success": True, "message": f"Image saved: {filename}", "path": str(filepath)})
 
     except Exception as e:
         logger.error(f"Error submitting for training: {e}")
-        return JSONResponse({"success": False, "message": f"Error saving: {str(e)}"}, status_code=500)
+        return JSONResponse({"success": False, "message": f"Error saving: {cause(e)}"}, status_code=500)
 
 
 @router.get(

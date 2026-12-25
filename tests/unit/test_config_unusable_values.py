@@ -21,6 +21,7 @@ import yaml
 
 import watermeter.app as app_module
 from watermeter import config_check, config_utils, image_pipeline, inference, watermeter_service
+from watermeter.recognition import ModelLock
 
 ROOT = Path(__file__).resolve().parents[2]
 MISSING = object()
@@ -110,6 +111,7 @@ class Models:
     """Fake recognition with the real dial detectors. Everything has a low confidence, so every check has work."""
 
     models_loaded = True
+    lock = ModelLock()
 
     def initialize(self, config):
         for mode in ("opencv", "calibrated"):
@@ -220,7 +222,8 @@ def run(config, tmp_path, monkeypatch):
         service._pending_confirmation = None
         if service._setup_missing():
             return None  # nothing is read, and Home and Home Assistant say so
-        assert pending or failure or service.current_state["status"] in ("rejected", "waiting", "warning")
+        # "timeout": without time for an answer the question ends while the training images are saved
+        assert pending or failure or service.current_state["status"] in ("rejected", "waiting", "warning", "timeout")
         return f"reading: {failure} {service.current_state.get('failure_detail')}" if failure else None
 
     async def steps(bad):

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Dict
 
 from .image_hash import HashCache, compute_dhash
+from .label_files import save_image
 
 logger = logging.getLogger(__name__)
 
@@ -17,24 +18,22 @@ logger = logging.getLogger(__name__)
 class LowConfidenceCapture:
     """Handles saving low-confidence images for manual review and training."""
 
-    def __init__(self, config: dict):
-        self.config = config
+    def __init__(self):
         self.last_save_times: Dict[str, float] = {}
 
-    async def save_low_confidence(
-        self, image_id: str, image_bytes: bytes, prediction: Dict, next_image_bytes: bytes = None
+    def save(
+        self, config: dict, image_id: str, image_bytes: bytes, image_class: str, next_image_bytes: bytes | None = None
     ) -> None:
         """
-        Save low confidence images for later training.
+        Save a low confidence image for later training. Blocks, and raises if the image cannot be saved.
 
         Args:
+            config: The ``low_confidence`` section
             image_id: Image identifier
             image_bytes: Image data
-            prediction: Prediction result
+            image_class: "digits" or "arrows"
             next_image_bytes: Optional image of the next smaller dial (for annotation help)
         """
-        config = self.config["low_confidence"]
-
         if not config["save_enabled"]:
             return
 
@@ -49,7 +48,6 @@ class LowConfidenceCapture:
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
 
         # Determine save path - save to input folder for manual review
-        image_class = prediction["model"]
         base_path = Path(config["save_path"])
         save_dir = base_path / image_class / "input"
         save_dir.mkdir(parents=True, exist_ok=True)
@@ -88,8 +86,8 @@ class LowConfidenceCapture:
 
         save_path = save_dir / f"{image_id}_{timestamp}.jpg"
 
-        # Save image
-        save_path.write_bytes(image_bytes)
+        # Save image, with the next dial if provided (helps with annotation)
+        save_image(save_path, image_bytes, next_image_bytes)
         logger.info(f"Saved low confidence image: {save_path}")
 
         # Update input hash cache
@@ -100,12 +98,6 @@ class LowConfidenceCapture:
                 input_cache.add(save_path.name, new_hash)
             except Exception as e:
                 logger.warning(f"Failed to update hash cache: {e}")
-
-        # Save next image if provided (helps with annotation)
-        if next_image_bytes:
-            next_save_path = save_dir / f"{image_id}_{timestamp}_next.jpg"
-            next_save_path.write_bytes(next_image_bytes)
-            logger.info(f"Saved next dial reference image: {next_save_path}")
 
         # Update rate limit
         self.last_save_times[image_id] = now

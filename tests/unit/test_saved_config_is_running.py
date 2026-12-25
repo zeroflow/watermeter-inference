@@ -70,7 +70,6 @@ def parts(service):
         "correction": service._correction,
         "leak": service._leak_detector,
         "confirmation": service._confirmation_manager,
-        "low confidence": service._low_confidence,
         "mqtt": service._mqtt,
     }
 

@@ -80,6 +80,37 @@ def _helper_of(image: Path) -> Path:
     return image.with_name(f"{image.stem}_next.jpg")
 
 
+def save_image(image: Path, data: bytes, helper: bytes | None = None) -> None:
+    """Store a new image, with the picture of the next smaller dial if there is one: as a whole or not at all."""
+    image.parent.mkdir(parents=True, exist_ok=True)
+    if helper:  # first, so that the labelling page never shows the image without it
+        _write(_helper_of(image), helper)
+    try:
+        _write(image, data)
+    except BaseException:
+        if helper:
+            _remove(_helper_of(image))
+        raise
+
+
+def _write(path: Path, data: bytes) -> None:
+    temporary = path.with_name(f".{path.name}.tmp")  # not found as an image
+    try:
+        temporary.write_bytes(data)
+        os.replace(temporary, path)
+    except BaseException:
+        _remove(temporary)
+        raise
+
+
+def _remove(path: Path) -> None:
+    """After an error, which is the one to report."""
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def _digest(image: Path, helper: Path | None) -> str:
     digest = hashlib.sha256()
     for path in filter(None, (image, helper)):

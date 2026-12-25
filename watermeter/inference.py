@@ -2,7 +2,6 @@ import copy
 import json
 import logging
 import re
-import threading
 from pathlib import Path
 
 import cv2
@@ -12,6 +11,7 @@ import openvino as ov
 from watermeter.calibrated_arrows import CalibratedArrowDetector
 from watermeter.dial_confidence import shift_confidence, shifted_copies
 from watermeter.opencv_arrows import OpenCVArrowDetector
+from watermeter.recognition import HANG_S, WAIT_S, ModelLock
 
 logger = logging.getLogger(__name__)
 
@@ -284,7 +284,8 @@ class InferenceService:
     """Thread-safe inference service with hot-reload support."""
 
     def __init__(self):
-        self._lock = threading.RLock()
+        self.lock = ModelLock()
+        self.has_worked = False  # a whole reading was recognized since the start
         self._digits_classifier = None
         self._arrows_classifier = None
         self._reloading = False
@@ -295,7 +296,7 @@ class InferenceService:
         Tolerates missing model files: if a model file does not exist,
         the corresponding classifier is left as None and a warning is logged.
         """
-        with self._lock:
+        with self.lock.models():
             inference_config = config["inference"]
 
             # --- Digits (always classification) ---
@@ -370,8 +371,9 @@ class InferenceService:
 
         Tolerates missing model files: if a model file does not exist,
         the corresponding classifier is set to None and a warning is logged.
+        Raises RecognitionHangs if a position in front of it does not end.
         """
-        with self._lock:
+        with self.lock.models(WAIT_S, ". The change is saved and is used after a restart"):
             self._reloading = True
             try:
                 logger.info("Starting model hot-reload...")
@@ -464,7 +466,7 @@ class InferenceService:
         Raises:
             RuntimeError: If the requested model type is not loaded.
         """
-        with self._lock:
+        with self.lock.position():
             if model_type == "digits":
                 if self._digits_classifier is None:
                     raise RuntimeError("No digits model loaded")
@@ -482,7 +484,7 @@ class InferenceService:
         Raises:
             RuntimeError: If the requested model type is not loaded.
         """
-        with self._lock:
+        with self.lock.position():
             if model_type == "digits":
                 if self._digits_classifier is None:
                     raise RuntimeError("No digits model loaded")
@@ -494,13 +496,15 @@ class InferenceService:
             else:
                 raise ValueError(f"Unknown model type: {model_type}")
 
-    def predict_from_bytes(self, model_type: str, image_bytes: bytes, image_id: str | None = None) -> dict:
+    def predict_from_bytes(
+        self, model_type: str, image_bytes: bytes, image_id: str | None = None, wait_s: float = HANG_S
+    ) -> dict:
         """Run inference from raw image bytes without a disk round-trip.
 
         ``image_id`` (e.g. "analog_2") selects the per-dial calibration in arrows_mode 'calibrated';
-        other backends ignore it.
+        other backends ignore it. ``wait_s`` is the longest wait behind another position, see ModelLock.
         """
-        with self._lock:
+        with self.lock.position(wait_s):
             if model_type == "digits":
                 if self._digits_classifier is None:
                     raise RuntimeError("No digits model loaded")
@@ -518,7 +522,7 @@ class InferenceService:
         self, model_type: str, image_bytes: bytes, top_k: int = 3, image_id: str | None = None
     ) -> list:
         """Run inference from raw image bytes and return top-K predictions (``image_id``: see predict_from_bytes)."""
-        with self._lock:
+        with self.lock.position():
             if model_type == "digits":
                 if self._digits_classifier is None:
                     raise RuntimeError("No digits model loaded")
@@ -534,19 +538,18 @@ class InferenceService:
 
     def update_arrow_rois(self, rois: dict | None) -> None:
         """Hand the current analog ROIs to a calibrated arrow backend (stale-calibration check); else no-op."""
-        with self._lock:
+        with self.lock.models():
             if isinstance(self._arrows_classifier, CalibratedArrowDetector):
                 self._arrows_classifier.set_rois(rois)
 
     def get_classifier(self, model_type: str) -> Classifier:
         """Get classifier (for backward compatibility)."""
-        with self._lock:
-            if model_type == "digits":
-                return self._digits_classifier
-            elif model_type == "arrows":
-                return self._arrows_classifier
-            else:
-                raise ValueError(f"Unknown model type: {model_type}")
+        if model_type == "digits":
+            return self._digits_classifier
+        elif model_type == "arrows":
+            return self._arrows_classifier
+        else:
+            raise ValueError(f"Unknown model type: {model_type}")
 
     def is_reloading(self) -> bool:
         """Check if models are currently being reloaded."""

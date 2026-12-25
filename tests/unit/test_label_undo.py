@@ -514,8 +514,7 @@ def test_duplicate_checks_ignore_undo(with_undo):
         assert (with_undo / model_type / "undo/undone.jpg").exists()
 
     config = {"save_enabled": True, "save_rate_limit": 0, "save_path": str(with_undo), "dedup_threshold": 0}
-    capture = LowConfidenceCapture({"low_confidence": config})
-    asyncio.run(capture.save_low_confidence("digit_1", jpeg(3), {"model": "digits"}))
+    LowConfidenceCapture().save(config, "digit_1", jpeg(3), "digits")
     assert len(list((with_undo / "digits/input").glob("digit_1_*.jpg"))) == 1
 
     collect = {"enabled": True, "quota_per_class": 5, "dedup_enabled": True, "dedup_threshold": 0}

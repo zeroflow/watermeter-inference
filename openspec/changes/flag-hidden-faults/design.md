@@ -149,22 +149,33 @@ The two places that work on the file itself, the editor and the comments, keep s
 | Start the web UI without readings | A second operating mode for a rare case that needs access to the host anyway |
 
 ### D7: Training images (F7)
-Low-confidence images and the data collection are saved after the value has been accepted or rejected and published, in a worker thread. An error is caught there. It is logged once, and once more when saving works again. Images are written to a temporary name first. The collection directory that cannot be created at the start only switches the collection off.
+Low-confidence images and the data collection are saved after the value has been accepted or rejected and published, in a worker thread. A new module `training_images.py` does both and catches every error. It is logged once, and once more when saving works again. Images are written to a temporary name first, with the helper image of the next dial before the image itself. The button on Home that keeps an image uses the same function.
+
+- **When saving works again:** a directory that failed is tried with a small temporary file after each reading that saves nothing there, as for the state file (D4). Digits and dials can be separate mounts, so each directory counts on its own.
+- **Collection directory:** it is created with the first image, no longer at the start. So a missing one cannot end the start, and the collection goes on once the directory can be created.
+- **Counters of the collection** are statistics in the data directory. If they cannot be written, the images are still saved and the count goes on in memory. That is logged once, and is not shown on the Label page: the data directory has its own problem (D4).
+- **Removing duplicates at the start** cannot end the start either.
 
 The failure is no health problem and no warning of the reading: warnings can trigger a confirmation, and the value is right. The Label page shows one line, "Images are not saved: No space left on device". Alternative: check the free space before; does not cover read-only or permissions.
 
 ### D8: Recognition with a limit (F9)
-`run_inference` hands all crops of a reading to one worker thread. `InferenceService` notes when it began the current position. The reading looks once a second; if one position takes more than 120 s, the recognition counts as hanging.
+A new module `recognition.py` hands all crops of a reading to one thread. The lock of the models notes when it was taken for the current position. The reading looks once a second; if one position takes more than 120 s, the recognition counts as hanging. It does not matter who started that position: a test on the ROI page that hangs blocks the readings in the same way.
 
-**Cost:** measured on 4 CPU cores with 7 crops. Shipped models: 17.4 ms on the event loop, 18.3 ms in a thread. Large models: 71.9 and 72.3 ms. The event loop was late by 1 ms at most, so pages now answer during a recognition. The limit is more than a thousand times the normal duration and counts per position, so slow hosts, a running training and waiting for a model reload do not trigger it. It is a constant.
+It is a daemon thread and not one of the shared worker threads: those are waited for when the process ends, so a hanging one would block every normal stop.
+
+**Cost:** measured with 7 crops on 4 CPU cores, before and after by turns, 5 and 2 runs, load of the other processes about 2 of 16 cores. Shipped models: 17.2 ms before, 17.9 ms after (median of 200 readings each). A larger digit model with calibrated dials: 33.6 and 33.9 ms. The predictions of 40 archived frames were identical in all three dial modes with the correction on and off, and so were the results of 120 readings per mode. The event loop was late by the whole recognition before (18 to 35 ms) and by 1.2 ms at most now, so pages answer during a recognition. The limit is more than a thousand times the normal duration and counts per position, so slow hosts, a running training and waiting for a model reload do not trigger it. It is a constant.
 
 **Then:**
 
 1. The reading fails with "The recognition has not answered for 2 minutes". Health is published, so Home Assistant has the reason.
-2. If a recognition has worked since the start, the process publishes "offline" and ends with `os._exit(1)`. A normal exit would wait for the hanging thread; tested: it never ends.
+2. If a recognition has worked since the start, the process publishes "offline" and ends with `os._exit(1)`. A normal exit would wait for the hanging thread; tested: it never ends. "Worked" means that all positions of a reading were finished and at least one was recognized. A single position is not enough: a driver that hangs only with the dial model would otherwise restart the container forever.
 3. If none has worked, it stays up with the problem on. Otherwise a broken driver would restart the container every few minutes, and the start-up grace period would show "no problem" each time.
 
-While it stays up, readings fail at once without a new thread. Whatever else needs the recognition (test on the ROI page, model reload) gives up waiting after a few seconds with the same message. The two test routes also move off the event loop.
+While it stays up, readings fail at once without a new thread. If the call returns after all, readings go on.
+
+Whatever else needs the recognition (test on the ROI page, model reload) gives up when the position in front of it takes more than 5 s, with the same message. It does not count the whole wait, because on a slow host a reading can take longer than that. A model reload is not a position: readings wait for it without a limit. The two test routes also move off the event loop and have the limit of 120 s themselves. In `reload_config` the models come last, so that a failed reload leaves no other setting behind; the answer says that the change is saved and is used after a restart.
+
+Because the event loop goes on, a change of the configuration or the models can now arrive between two positions. A reading therefore uses the configuration from its beginning for all positions. Each prediction carries what the total needs to know about its model, as before.
 
 **What cannot be recovered:**
 

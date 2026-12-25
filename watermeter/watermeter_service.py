@@ -27,18 +27,18 @@ from .image_pipeline import AlignmentResult, BrokenImage, ImagePipeline
 from .inference import get_inference_service
 from .leak_detector import LeakDetector
 from .log_file import add_log_file
-from .low_confidence_capture import LowConfidenceCapture
 from .meter_state import MeterState
 from .metrics import PipelineMetrics
 from .mqtt_publisher import RETAINED_QOS, MqttPublisher
 from .persistence import FailureStore, StateStore
 from .plausibility import PlausibilityChecker, PlausibilityResult
 from .position_utils import calculate_total as _calculate_total_impl
-from .position_utils import get_position_ids
 from .published_value import follow_accepted
 from .rate_tracker import RateTracker
 from .reading_view import ReadingView, build_view
+from .recognition import RecognitionHangs, end_process, recognize_reading
 from .scheduling import SchedulingManager, trigger_settings
+from .training_images import TrainingImages
 from .url_guard import UrlRefused
 
 logger = logging.getLogger(__name__)
@@ -50,6 +50,8 @@ class WatermeterService:
     # Health bookkeeping. Class-level defaults: the tests build bare instances without __init__.
     _recovery_due = False  # a STALE notification was sent and the pipeline was not OK since
     _state_store: Optional[StateStore] = None
+    training_images: Optional[TrainingImages] = None
+    _models_due = False  # the models of the current config could not be loaded
     _camera_refusal: Optional[Tuple[str, str]] = None  # refused images.src (may hold credentials) and the reason
 
     # Merging of triggers; only used on the event loop
@@ -112,19 +114,16 @@ class WatermeterService:
         # episode triggers a fresh notification.
         self._stale_notified = False
 
-        # Low confidence capture
-        self._low_confidence = LowConfidenceCapture(self.config)
-
-        # Data collection mode
+        # Training images: uncertain ones, and all of them up to a quota in the data collection mode
+        collector = None
         dc_config = self.config.get("inference", {}).get("data_collection", {})
         if dc_config.get("enabled", False):
             save_path = self.config["low_confidence"]["save_path"]
             state_file = persistence_config.get("state_file", "/data/state.json")
             data_dir = str(Path(state_file).parent)
-            self._data_collector = DataCollector(dc_config, save_path=save_path, data_dir=data_dir)
+            collector = DataCollector(dc_config, save_path=save_path, data_dir=data_dir)
             logger.info("Data collection mode enabled (quota: %d per class)", dc_config["quota_per_class"])
-        else:
-            self._data_collector = None
+        self.training_images = TrainingImages(collector)
 
         # Rate history for plausibility checks
         self._rate_tracker = RateTracker(max_size=self.config["plausibility"].get("rate_history_size", 5))
@@ -404,70 +403,10 @@ class WatermeterService:
                 shutil.rmtree(sub, ignore_errors=True)
 
     async def run_inference(self, images: Dict[str, Tuple[bytes, str]]) -> Dict[str, Dict]:
-        """
-        Run inference on all images.
-
-        Args:
-            images: Dict mapping ID to (image_bytes, image_class)
-
-        Returns:
-            Dict mapping ID to prediction result
-        """
-        predictions = {}
-
-        logger.info(f"Running inference on {len(images)} images")
-        # ROI edits replace self.config without reloading the backend: re-check calibrated arrows
-        get_inference_service().update_arrow_rois(analog_rois_from_config(self.config))
-
-        for image_id, (image_bytes, image_class) in images.items():
-            # Run prediction via inference service (supports hot-reload)
-            try:
-                correction_config = self.config.get("correction", {})
-                if correction_config.get("enabled", False):
-                    top_k_count = correction_config.get("top_k", 3)
-                    top_k_results = get_inference_service().predict_detailed_from_bytes(
-                        image_class, image_bytes, top_k=top_k_count, image_id=image_id
-                    )
-                    result = top_k_results[0]
-                    predictions[image_id] = {
-                        "id": image_id,
-                        "class": result["class"],
-                        "confidence": result["confidence"],
-                        "model": image_class,
-                        "image_bytes": image_bytes,
-                        "top_k": top_k_results,
-                    }
-                    if "bin_width" in result:
-                        predictions[image_id]["bin_width"] = result["bin_width"]
-                    if "digit" in result:
-                        predictions[image_id]["digit"] = result["digit"]
-                else:
-                    result = get_inference_service().predict_from_bytes(image_class, image_bytes, image_id=image_id)
-                    predictions[image_id] = {
-                        "id": image_id,
-                        "class": result["class"],
-                        "confidence": result["confidence"],
-                        "model": image_class,
-                        "image_bytes": image_bytes,
-                    }
-                    if "bin_width" in result:  # discrete classifier arrows: floored class bin (calculate_total)
-                        predictions[image_id]["bin_width"] = result["bin_width"]
-                    if "digit" in result:  # the digit that counts as read, see whole_number.py
-                        predictions[image_id]["digit"] = result["digit"]
-                logger.debug(f"{image_id}: {result['class']} ({result['confidence']:.3f})")
-            except Exception as e:
-                logger.error(f"Inference failed for {image_id}: {e}")
-                predictions[image_id] = {
-                    "id": image_id,
-                    "class": "ERROR",
-                    "confidence": 0.0,
-                    "model": image_class,
-                    "image_bytes": image_bytes,
-                    "error": str(e),
-                }
-
-        logger.info(f"Inference completed for {len(predictions)} images")
-        return predictions
+        """Predictions by position, see recognition.py. ``images`` are (image_bytes, image_class) by position."""
+        return await recognize_reading(
+            get_inference_service(), self.config, images, analog_rois_from_config(self.config)
+        )
 
     def calculate_total(self, predictions: Dict[str, Dict]) -> Tuple[Optional[float], Dict]:
         """Carry-aware total using the last accepted value as context (None if unresolvable)."""
@@ -582,12 +521,6 @@ class WatermeterService:
     def correct_predictions(self, predictions: Dict[str, Dict], raw_total: float, raw_values: Dict) -> List[str]:
         """Delegate to CorrectionEngine."""
         return self._correction.correct_predictions(predictions, raw_total, raw_values)
-
-    async def save_low_confidence(
-        self, image_id: str, image_bytes: bytes, prediction: Dict, next_image_bytes: bytes = None
-    ) -> None:
-        """Delegate to LowConfidenceCapture."""
-        return await self._low_confidence.save_low_confidence(image_id, image_bytes, prediction, next_image_bytes)
 
     def _notify_stale(self) -> None:
         """One-shot notification when pipeline transitions into STALE (Task 4).
@@ -775,11 +708,17 @@ class WatermeterService:
         try:
             while True:
                 await self._read_once()
+                self._restart_if_recognition_hangs()
                 if not self._reading_due:
                     return self.current_state
         finally:
             self._reading_active = False
             self._reading_due = False
+
+    def _restart_if_recognition_hangs(self) -> None:
+        """Only if it has worked before: otherwise a broken driver would restart the container forever."""
+        if self.current_state.get("failure_stage") == "recognition_hangs" and get_inference_service().has_worked:
+            end_process(self.stop_mqtt)
 
     async def _cyclic_reading(self) -> None:
         """Reading of the cyclic loop; dropped during another one, because the next tick follows anyway."""
@@ -796,8 +735,9 @@ class WatermeterService:
         3. Calculate value
         4. Consistency check
         5. Plausibility check
-        6. Handle low confidence
-        7. Update state
+        6. Report low confidence
+        7. Update state and publish
+        8. Save training images
 
         Returns:
             Current state dict
@@ -919,9 +859,13 @@ class WatermeterService:
                 try:
                     predictions = await self.run_inference(images)
                 except Exception as inf_err:
-                    logger.error(f"Inference failed: {inf_err}", exc_info=True)
+                    hangs = isinstance(inf_err, RecognitionHangs)
+                    logger.error(f"Inference failed: {inf_err}", exc_info=not hangs)
                     self.current_state["status"] = "inference_failed"
-                    self._set_failure("recognition", str(inf_err))
+                    if hangs:
+                        self._set_failure("recognition_hangs")
+                    else:
+                        self._set_failure("recognition", str(inf_err))
                     self.current_state["last_inference_error"] = str(inf_err)
                     set_warnings(self.current_state, [str(inf_err)])
                     try:
@@ -980,38 +924,14 @@ class WatermeterService:
                     all_warnings.append(leak_msg)
                     logger.warning(leak_msg)
 
-                # 6. Handle low confidence images
+                # 6. Report low confidence
                 threshold = self.config["inference"]["confidence_threshold"]
                 low_conf_config = self.config["low_confidence"]
 
-                # Get arrow IDs list for finding "next" arrow
-                _, arrow_ids = get_position_ids(self.config)
-
                 for pred in predictions.values():
-                    # Data collection (saves regardless of confidence)
-                    if self._data_collector is not None:
-                        self._data_collector.collect(
-                            pred["model"],  # "digits" or "arrows"
-                            pred["id"],  # e.g., "analog_1", "digit_2"
-                            pred["class"],  # predicted class string
-                            pred["image_bytes"],
-                        )
-
                     if pred["confidence"] < threshold:
                         logger.warning(f"Low confidence: {pred['id']} = {pred['class']} ({pred['confidence']:.3f})")
 
-                        # For arrows, try to get the next smaller dial's image
-                        next_image_bytes = None
-                        if pred["model"] == "arrows" and pred["id"] in arrow_ids:
-                            idx = arrow_ids.index(pred["id"])
-                            if idx + 1 < len(arrow_ids):
-                                next_arrow_id = arrow_ids[idx + 1]
-                                if next_arrow_id in predictions:
-                                    next_image_bytes = predictions[next_arrow_id]["image_bytes"]
-                                    logger.debug(f"Including next dial {next_arrow_id} for annotation help")
-
-                        # Save low confidence images if enabled
-                        await self.save_low_confidence(pred["id"], pred["image_bytes"], pred, next_image_bytes)
                         # Add warning if enabled
                         if low_conf_config.get("warn_enabled", True):
                             all_warnings.append(
@@ -1182,6 +1102,10 @@ class WatermeterService:
                             leak_warning=self.leak_warning,
                             raw_value=raw_total,
                         )
+
+                # 8. Save training images. The value is out already, and an error stays in there
+                if self.training_images:
+                    await asyncio.to_thread(self.training_images.save, self.config, predictions)
 
                 logger.info("=" * 60)
 
@@ -1531,6 +1455,9 @@ class WatermeterService:
 
         Returns:
             Dict with keys: config_updated (bool), mqtt_reconnected (bool), models_reloaded (bool).
+
+        Raises:
+            RecognitionHangs: Everything but the models is applied.
         """
         old_config = self.config
         old_mqtt = self.config.get("mqtt", {})
@@ -1558,9 +1485,6 @@ class WatermeterService:
         # Sync config to image pipeline
         self._image_pipeline.config = new_config
 
-        # Sync config to low confidence capture
-        self._low_confidence.config = new_config
-
         # Re-sync cached scalars
         self.trigger_mode, self.cyclic_interval = trigger_settings(new_config)
         self._rate_tracker.max_size = new_config.get("plausibility", {}).get("rate_history_size", 5)
@@ -1580,10 +1504,8 @@ class WatermeterService:
         self._confirmation_manager.config = new_config
         self._mqtt.config = new_config
 
-        models_changed = self._model_settings(old_config) != self._model_settings(new_config)
-        if models_changed:
-            logger.info("Model settings changed -- reloading inference backends")
-            get_inference_service().reload_models(new_config)
+        models_changed = self._models_due or self._model_settings(old_config) != self._model_settings(new_config)
+        self._models_due = models_changed
 
         # Reconnect MQTT if connection params changed
         if mqtt_changed and self.mqtt_client:
@@ -1595,7 +1517,14 @@ class WatermeterService:
         self._mqtt.update_subscriptions()
         self._scheduler.update_cyclic(self._cyclic_enabled(), self.cyclic_interval)
 
-        self.update_health()  # the thresholds may have changed
+        # Last, because it fails if the recognition hangs
+        try:
+            if models_changed:
+                logger.info("Model settings changed -- reloading inference backends")
+                get_inference_service().reload_models(new_config)
+                self._models_due = False
+        finally:
+            self.update_health()  # the thresholds may have changed
         logger.info("Config reloaded successfully")
         return {"config_updated": True, "mqtt_reconnected": mqtt_changed, "models_reloaded": models_changed}
 
