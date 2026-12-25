@@ -18,6 +18,7 @@ from typing import Callable, Dict, List, Optional
 
 import paho.mqtt.client as mqtt
 
+from . import mqtt_login
 from .config_utils import has_broker, mask_url
 
 logger = logging.getLogger(__name__)
@@ -353,6 +354,10 @@ class MqttPublisher:
         # Availability topic of the current connection. None while publishing is off: such an instance must not
         # mark a publishing instance with the same topics as offline.
         self._availability_topic: Optional[str] = None
+        # Why there is no connection, in words for the web UI; None while connected or before the first answer
+        self.connection_problem: Optional[str] = None
+        self._logged_in = False
+        self._refused = False  # the disconnect that follows a refusal is no news
 
     # ── State accessors ─────────────────────────────────────────────────────
 
@@ -616,6 +621,7 @@ class MqttPublisher:
         """MQTT connect callback (paho v2 API)."""
         if reason_code == 0:
             logger.info("Connected to MQTT broker")
+            self._logged_in, self._refused, self.connection_problem = True, False, None
             with self._subscription_lock:
                 self._subscriptions = wanted_subscriptions(
                     self.config["mqtt"], self.trigger_mode, self._confirmation_manager.get_config()
@@ -625,6 +631,10 @@ class MqttPublisher:
                     logger.info(f"Subscribed to {topic}")
             self._on_event_loop(self._publish_everything)
         else:
+            self._refused = True
+            self.connection_problem = mqtt_login.refusal(
+                getattr(reason_code, "value", reason_code), client.username is not None
+            )
             logger.error(f"The MQTT broker refused the login: {reason_code}. Trying again with growing pauses")
 
     def update_subscriptions(self) -> None:
@@ -649,7 +659,9 @@ class MqttPublisher:
 
     def on_connect_fail(self, client, userdata):
         """No connection to the broker. Paho calls this while it handles the error and then tries again by itself."""
-        logger.warning(f"MQTT broker not reachable ({sys.exc_info()[1]}). Trying again")
+        error = sys.exc_info()[1]
+        self.connection_problem = mqtt_login.unreachable(error)
+        logger.warning(f"MQTT broker not reachable ({error}). Trying again")
 
     def on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties):
         """MQTT disconnect callback (paho v2 API). Paho reconnects by itself."""
@@ -657,6 +669,9 @@ class MqttPublisher:
             logger.info("Disconnected from MQTT broker (clean)")
         else:
             logger.warning(f"Disconnected from MQTT broker: {reason_code}")
+            if not self._refused:
+                self.connection_problem = mqtt_login.LOST if self._logged_in else mqtt_login.NOT_A_BROKER
+        self._logged_in = self._refused = False
 
     def on_message(self, client, userdata, msg):
         """MQTT message callback."""
@@ -720,6 +735,7 @@ class MqttPublisher:
             logger.warning("No running event loop - MQTT triggers may not work")
 
         mqtt_config = self.config.get("mqtt") or {}
+        self._logged_in, self._refused, self.connection_problem = False, False, None
 
         # Exists without a usable broker too: a reload replaces it once a broker is saved
         self.mqtt_client = mqtt.Client(
@@ -727,6 +743,7 @@ class MqttPublisher:
             client_id=str(mqtt_config.get("client_id") or ""),
         )
         if not has_broker(mqtt_config):
+            self.connection_problem = "No MQTT broker is set."
             logger.warning("No MQTT broker is configured. MQTT starts when one is saved")
             return
 
@@ -738,6 +755,7 @@ class MqttPublisher:
                 # An unquoted number in config.yaml is not a string
                 self.mqtt_client.username_pw_set(str(username), None if password is None else str(password))
             except ValueError:  # not logged: its text can quote the login
+                self.connection_problem = "The user name or the password contains invalid characters."
                 logger.error("The MQTT username or password contains invalid characters. No MQTT until it is changed")
                 return
             logger.info("MQTT authentication configured")
@@ -765,6 +783,7 @@ class MqttPublisher:
                 raise ValueError("Invalid port number.")
             self.mqtt_client.connect_async(broker, port, mqtt_config.get("keepalive", 60))
         except (TypeError, ValueError) as e:
+            self.connection_problem = "The address or the port of the broker cannot be used."
             logger.error(f"The address of the MQTT broker cannot be used ({e}). No MQTT until it is changed")
             return
         self.mqtt_client.loop_start()

@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .health import HealthResult
+from .health import MISREAD, HealthResult
 from .position_utils import get_position_ids
 from .published_value import excess, is_held
 
@@ -79,6 +79,7 @@ class ReadingView:
     reading: bool  # a reading runs right now
     evidence_note: str
     status: Status
+    start_models: str = ""  # what a start model reads, in words; a note and not a finding
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,11 @@ class _Context:
     decimals: int
     unit: str
     value: str | None
+    by_hand: bool = False  # a start model reads the digits: readings cannot give the first value
+
+    @property
+    def first_rule(self) -> str:
+        return _BY_HAND_RULE if self.by_hand else _FIRST_RULE
 
     def label(self, position: str) -> str:
         return self.labels.get(position) or plain(position, self.labels)
@@ -157,6 +163,7 @@ def _digit_unresolved(f: dict, c: _Context) -> Item:
 
 
 _ENDS_ALONE = "Readings count again when the digit is clear."
+# True for two possible values: right after an entered one, only one of them is in reach
 _ENTER_NOW = "To end this now, enter the value of the meter on the Config page."
 
 
@@ -174,10 +181,14 @@ def _digit_ambiguous(f: dict, c: _Context) -> Item:
 
 def _digit_contradicts(f: dict, c: _Context) -> Item:
     position = c.label(f["position"])
+    unclear = f"{position} shows no clear digit or is just turning, and the"
+    if f["value"] != "NAN":
+        unclear = f"{position} was read as {f['value']}. That is not certain, or the digit is just turning. The"
     return Item(
         f"{position} is not certain",
-        f"{position} shows no clear digit or is just turning, and the digits do not fit the last value. {_ENDS_ALONE}",
-        _ENTER_NOW,
+        f"{unclear} digits do not fit the last value. If it is turning, readings count again when the digit "
+        "is clear.",
+        MISREAD,  # and not _ENTER_NOW: the next reading would be refused in the same way
         f["position"],
     )
 
@@ -243,6 +254,10 @@ def _jump_too_high(f: dict, c: _Context) -> Item:
 
 # The rule for a value that nothing can be compared with, and the way around it
 _FIRST_RULE = "The first value counts when all digits are clear and three readings in a row agree."
+_BY_HAND_RULE = (
+    "The first value has to be entered by hand, because a start model reads the digits. It misreads many of them, "
+    "and the same ones every time."
+)
 _ENTER_FIRST = "Enter the value of the meter on the Config page. That ends the wait at once."
 
 
@@ -253,6 +268,10 @@ def _first_value_unclear(f: dict, c: _Context) -> Item:
     else:
         text = f"{position} shows no clear digit."
     return Item(f"{position} is not certain", text, _ENTER_FIRST, f["position"])
+
+
+def _first_value_by_hand(f: dict, c: _Context) -> Item:
+    return Item("No meter value yet", "", _ENTER_FIRST)  # the rule stands beside every rejected first value
 
 
 def _step_waits(f: dict, c: _Context) -> Item:
@@ -353,8 +372,8 @@ def _corrected_by_user(f: dict, c: _Context) -> Item:
 def _value_reset(f: dict, c: _Context) -> Item:
     return Item(
         "No value after the reset",
-        f"The stored value was deleted. {_FIRST_RULE}",
-        f"{_ENTER_FIRST} Or select Read now until three readings agree.",
+        f"The stored value was deleted. {c.first_rule}",
+        _ENTER_FIRST if c.by_hand else f"{_ENTER_FIRST} Or select Read now until three readings agree.",
     )
 
 
@@ -374,6 +393,7 @@ SENTENCES: dict[str, Callable[[dict, _Context], Item]] = {
     "jump_too_high": _jump_too_high,
     "step_waits": _step_waits,
     "first_value_unclear": _first_value_unclear,
+    "first_value_by_hand": _first_value_by_hand,
     "flow_too_high": _flow_too_high,
     "flow_high": _flow_high,
     "possible_leak": _possible_leak,
@@ -390,12 +410,18 @@ SENTENCES: dict[str, Callable[[dict, _Context], Item]] = {
 _FIRST = ("declined", "confirmation_timed_out", "no_models", "step_waits")
 _LEAK = ("possible_leak",)
 _POSITIONS = ("dials_mismatch", "half_mismatch", "digits_from_dials", "corrected", "digit_unresolved")
-_WAITS_FOR_DIGIT = ("digit_ambiguous", "digit_contradicts")
-_POSITIONS += (*_WAITS_FOR_DIGIT, "first_value_unclear", "not_read")
+_POSITIONS += ("digit_ambiguous", "digit_contradicts", "first_value_unclear", "not_read")
 _LOW_CONFIDENCE = ("low_confidence",)
-_PREVENTS = ("digit_unresolved", *_WAITS_FOR_DIGIT, "first_value_unclear", "not_read")
+_PREVENTS = (
+    "first_value_by_hand",
+    "digit_unresolved",
+    "digit_ambiguous",
+    "digit_contradicts",
+    "first_value_unclear",
+    "not_read",
+)
 _PREVENTS += ("below_previous", "jump_too_high", "flow_too_high")
-_NO_FIRST_VALUE = ("step_waits", "first_value_unclear", "digit_unresolved", "not_read")
+_NO_FIRST_VALUE = ("first_value_by_hand", "step_waits", "first_value_unclear", "digit_unresolved", "not_read")
 # The user decided about the value: this does not need a look
 _BY_HAND = ("manual_value", "corrected_by_user")
 # Worth knowing, but nothing to do: a note does not need a look either
@@ -436,7 +462,7 @@ def _of_kind(findings: list[dict], kinds: tuple[str, ...], context: _Context) ->
     return [_sentence(f, context) for kind in kinds for f in findings if f.get("kind") == kind]
 
 
-def _rejected(state: dict, findings: list[dict], context: _Context) -> tuple[Item, list[dict]]:
+def _rejected(state: dict, findings: list[dict], health: HealthResult, context: _Context) -> tuple[Item, list[dict]]:
     """The rejected reading in words, and the findings that are not part of it."""
     reasons = [str(reason) for reason in state.get("last_rejected_reasons") or []]
     causes = [f for f in findings if f.get("text") in reasons]
@@ -446,19 +472,22 @@ def _rejected(state: dict, findings: list[dict], context: _Context) -> tuple[Ite
     items = [_sentence(f, context) for f in causes]
     value = state.get("last_rejected_value")
     read = "The images gave no complete reading." if value is None else f"The camera read {context.amount(value)}."
-    kept = f"{context.value} {context.unit} still counts." if context.value else _FIRST_RULE
+    kept = f"{context.value} {context.unit} still counts." if context.value else context.first_rule
     action = "Compare the images with the meter. "
+    misread = "" if MISREAD in health.hint else f" {MISREAD}"
     if not context.value:
         action = f"{_ENTER_FIRST} If the images are dark or show something else, check the camera and the regions too."
     elif value is not None:
-        action += f"If {context.number(value)} is right, set it on the Config page."
-    elif context.value and any(f.get("kind") in _WAITS_FOR_DIGIT for f in causes):
+        action += f"If {context.number(value)} is right, set it on the Config page.{misread}"
+    elif any(f.get("kind") == "digit_ambiguous" for f in causes):
         action += _ENTER_NOW
+    elif any(f.get("kind") == "digit_contradicts" for f in causes):
+        action += f"If {context.value} is wrong, enter the right one on the Config page.{misread}"
     else:
         action += "If the value is wrong, correct it on the Config page."
     item = Item(
         "Reading rejected" if context.value else "No meter value yet",
-        " ".join([read, *(i.text for i in items), kept]),
+        " ".join([read, *(i.text for i in items if i.text), kept]),
         action,
         next((i.position for i in items if i.position), None),
     )
@@ -486,13 +515,15 @@ def _pending(state: dict, confirmation: dict, published_value: float | None, con
     )
 
 
-def _connection(state: dict, config: dict, confirmation: dict | None) -> Item | None:
+def _connection(state: dict, config: dict, confirmation: dict | None, problem: str | None) -> Item | None:
     """The missing MQTT connection, if anything depends on it."""
     sends = bool(state.get("ha_publish_enabled"))
     triggers = (config.get("trigger") or {}).get("mode", "mqtt") in ("mqtt", "both")
     if not sends and not triggers:
         return None
-    parts = [] if confirmation else ["The value shown here is not affected."]
+    parts = [problem] if problem else []
+    if not confirmation:
+        parts.append("The value shown here is not affected.")
     if sends:
         parts.append("Home Assistant gets no new values until the connection is back.")
     if triggers:
@@ -535,14 +566,17 @@ def _checks(
     items += _of_kind(findings, _FIRST, context)
     rejected = status == "rejected" or (reading and state.get("pipeline_status") == "REJECTED")
     if rejected and not was_reset and not any(f.get("kind") == "declined" for f in findings):
-        item, findings = _rejected(state, findings, context)
+        item, findings = _rejected(state, findings, health, context)
         items.append(item)
 
     if value is None:
         if was_reset and not reading:
             items += _of_kind(findings, ("value_reset",), context)
         elif not (reading or items or health.problem):
-            items.append(Item("No value yet", "The meter was not read so far.", "Select Read now to read it."))
+            if context.by_hand:
+                items.append(Item("No value yet", f"The meter was not read so far. {_BY_HAND_RULE}", _ENTER_FIRST))
+            else:
+                items.append(Item("No value yet", "The meter was not read so far.", "Select Read now to read it."))
     elif confirmation:
         items.append(_pending(state, confirmation, published_value, context))
     elif status == "idle" and not reading:
@@ -662,6 +696,14 @@ def _status(
     return Status(ACCEPTED, _key(ACCEPTED, title), title, text, "", None, None)
 
 
+_ONLY_FOR_IMAGES = "Start models often misread and are only meant for collecting images."
+_START_MODELS = {
+    ("digits",): f"The digits are read by a start model. {_ONLY_FOR_IMAGES}",
+    ("arrows",): f"The dials are read by a start model. {_ONLY_FOR_IMAGES}",
+    ("digits", "arrows"): f"The digits and dials are read by start models. {_ONLY_FOR_IMAGES}",
+}
+
+
 def _positions(config: dict) -> tuple[list[str], list[str]]:
     try:
         digits, dials = get_position_ids(config)
@@ -746,6 +788,8 @@ def build_view(
     mqtt_connected: bool,
     published_value: float | None = None,
     confirmation: dict | None = None,
+    start_models: tuple[str, ...] = (),
+    mqtt_problem: str | None = None,
 ) -> ReadingView:
     """The view of Home.
 
@@ -757,16 +801,19 @@ def build_view(
         mqtt_connected: Whether the broker is connected.
         published_value: The value Home Assistant has or gets with the next connection.
         confirmation: Details of the pending confirmation (``get_confirmation_status``), or None.
+        start_models: What is read by a start model (``active_start_models``).
+        mqtt_problem: Why the broker is not connected, if that is known.
     """
     digit_ids, dial_ids = _positions(config)
     labels = {position: f"D{i + 1}" for i, position in enumerate(digit_ids)}
     labels |= {position: f"A{i + 1}" for i, position in enumerate(dial_ids)}
     unit = state.get("unit") or "m³"
     value_text = None if accepted_value is None else f"{accepted_value:.{len(dial_ids)}f}"
-    context = _Context(labels, len(dial_ids), unit, value_text)
+    by_hand = "digits" in start_models and bool(digit_ids)
+    context = _Context(labels, len(dial_ids), unit, value_text, by_hand)
 
     findings = _findings(state, health)
-    mqtt = None if mqtt_connected else _connection(state, config, confirmation)
+    mqtt = None if mqtt_connected else _connection(state, config, confirmation, mqtt_problem)
     checks = _checks(state, accepted_value, findings, health, mqtt, published_value, confirmation, config, context)
     status = _status(state, accepted_value, findings, checks, health, confirmation, context)
 
@@ -785,4 +832,5 @@ def build_view(
         reading=bool(state.get("processing")),
         evidence_note=_evidence_note(state, findings, health),
         status=status,
+        start_models=_START_MODELS.get(start_models, ""),
     )

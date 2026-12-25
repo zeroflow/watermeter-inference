@@ -16,6 +16,7 @@ from jinja2 import Environment, FileSystemLoader
 import watermeter
 import watermeter.routes.mqtt as mqtt_module
 from tests.unit.test_consecutive_failures import make_failing_service, make_succeeding
+from tests.unit.test_mqtt_routes import accept_login
 from tests.unit.test_oneshot import _make_minimal_config, _make_mock_inference_service, _write_config_yaml
 from watermeter import url_guard
 from watermeter.elapsed import AcceptedAt
@@ -319,6 +320,7 @@ class TestBroker:
     @pytest.fixture
     def broker(self, monkeypatch):
         client = MagicMock()
+        accept_login(client)
         monkeypatch.setattr(mqtt_module, "mqtt_client_class", MagicMock(return_value=client))
         return client
 

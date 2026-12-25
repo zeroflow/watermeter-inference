@@ -15,6 +15,7 @@ import watermeter.routes.models as models_module
 import watermeter.routes.mqtt as mqtt_module
 import watermeter.routes.pages as pages_module
 from tests.unit.reading_scenarios import bench
+from tests.unit.test_mqtt_routes import accept_login
 from watermeter import config_utils
 from watermeter.calibrated_arrows import analog_rois_from_config
 from watermeter.config_utils import SECRET_PLACEHOLDER as P
@@ -77,6 +78,7 @@ def config_file(test_client, mock_service, tmp_path):
 def broker(monkeypatch):
     """The temporary client of the broker test."""
     client = MagicMock()
+    accept_login(client)
     monkeypatch.setattr(mqtt_module, "mqtt_client_class", MagicMock(return_value=client))
     return client
 

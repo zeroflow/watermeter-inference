@@ -1,5 +1,6 @@
 """Unit tests for MQTT config API routes."""
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 
@@ -194,6 +195,11 @@ class TestMqttPostConfig:
         assert saved["mqtt"]["broker"] == "new_broker_saved"
 
 
+def accept_login(client):
+    """The mocked broker answers the login; more answers are in test_mqtt_login.py."""
+    client.loop.side_effect = lambda *_: client.on_connect(client, None, None, SimpleNamespace(value=0), None)
+
+
 class TestMqttTestConnection:
     """Tests for POST /api/mqtt/test."""
 
@@ -212,7 +218,7 @@ class TestMqttTestConnection:
         mock_client_instance = MagicMock()
         mock_client_class = MagicMock(return_value=mock_client_instance)
         # connect() succeeds (no exception)
-        mock_client_instance.connect.return_value = None
+        accept_login(mock_client_instance)
 
         monkeypatch.setattr(mqtt_module, "mqtt_client_class", mock_client_class)
 
@@ -275,7 +281,7 @@ class TestMqttTestConnection:
 
         mock_client_instance = MagicMock()
         mock_client_class = MagicMock(return_value=mock_client_instance)
-        mock_client_instance.connect.return_value = None
+        accept_login(mock_client_instance)
 
         monkeypatch.setattr(mqtt_module, "mqtt_client_class", mock_client_class)
 
@@ -309,7 +315,7 @@ class TestMqttTestConnection:
 
         mock_client_instance = MagicMock()
         mock_client_class = MagicMock(return_value=mock_client_instance)
-        mock_client_instance.connect.return_value = None
+        accept_login(mock_client_instance)
 
         monkeypatch.setattr(mqtt_module, "mqtt_client_class", mock_client_class)
 
@@ -332,7 +338,7 @@ class TestMqttTestConnection:
 
         mock_client_instance = MagicMock()
         mock_client_class = MagicMock(return_value=mock_client_instance)
-        mock_client_instance.connect.return_value = None
+        accept_login(mock_client_instance)
 
         monkeypatch.setattr(mqtt_module, "mqtt_client_class", mock_client_class)
 
@@ -348,7 +354,7 @@ class TestMqttTestConnection:
 
         mock_client_instance = MagicMock()
         mock_client_class = MagicMock(return_value=mock_client_instance)
-        mock_client_instance.connect.return_value = None
+        accept_login(mock_client_instance)
 
         monkeypatch.setattr(mqtt_module, "mqtt_client_class", mock_client_class)
 

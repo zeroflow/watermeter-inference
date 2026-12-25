@@ -65,15 +65,24 @@ docker compose up -d
 
 On first run the container will:
 - Create a default `config.yaml` in `./config/`
-- Install the start models into `./models/`
+- Install the [start models](#start-models) into `./models/`
 - Create data directories for state, readings, and training images
 
 > [!IMPORTANT]
-> **Do not trust the readings of the start models.** They were trained on synthetic images and are only meant for collecting the first images. On one real meter they got about 4 of 10 digits right, and some wrong ones with high confidence, so a wrong value can be accepted and sent to Home Assistant. Before you use the value: label images of your meter on the Label page, train your own models on the Training page, activate them, then enter the meter value once on the Config page.
+> **Do not trust the readings of the start models.** They were trained on synthetic images and are only meant for collecting the first images. On one real meter they got about 4 of 10 digits right, and some wrong ones with high confidence, so a wrong value can be sent to Home Assistant. Before you use the value: label images of your meter on the Label page, train your own models on the Training page and activate them.
 
-After the setup, enter the value of your meter on the Config page. Without it the [first value](#the-first-value) can take a while.
+After the setup, enter the value of your meter on the Config page. As long as the digits are read by a start model, there is no [first value](#the-first-value) without it. With your own model it can take a while without it.
 
 The compose file uses the image tag `dev`, the latest state of `main`, because there is no release yet. `docker compose pull && docker compose up -d` updates it.
+
+### Start Models
+
+Home, the last page of the setup and the model list on the Training page say when a start model is in use. This is a note: it does not turn on the problem sensor and changes nothing in Home Assistant.
+
+- **The way out.** Enter the value of the meter, label images of it, train a model and activate it. A start model is often sure of a wrong digit, and only uncertain images are saved by themselves. So select images on Home to send them to labelling, or switch on `inference.data_collection`. The note then disappears.
+- **How a start model is recognised.** By the content of its `.bin` file. So copies from older versions and renamed ones are found, and a model you trained is never taken for one.
+- **The dial model** is only named while `inference.arrows_mode` is `model`. The other modes do not use it.
+- **After the value was entered,** the normal rules apply, also with a start model. If it misreads a digit the same way again and again, the app can move to the wrong value after some time. So compare the value with the meter until your own model is active.
 
 ## Configuration
 
@@ -86,7 +95,7 @@ Key configuration sections:
 - **Images** (`images`): image source URL (`src`), fetch delay, `timeout` (seconds without any data, default 30) and `max_fetch_seconds` (a reading whose images are not complete after this time fails, default 120)
 - **Trigger** (`trigger`): `mode` `mqtt`, `cyclic` or `both`, and `cyclic_interval`. A change starts a new wait at once and never cancels a running reading. MQTT triggers that arrive during a reading are merged into one further reading
 - **ROI** (`detection`): digit and arrow regions, alignment markers, rotation — configure via `/roi-config`
-- **MQTT** (`mqtt`, `homeassistant`): broker host, port, credentials, HA discovery prefix
+- **MQTT** (`mqtt`, `homeassistant`): broker host, port, credentials, HA discovery prefix. See [MQTT connection](#mqtt-connection)
 - **Plausibility** (`plausibility`): reverse-reading guard, rate limits and [doubtful steps](#doubtful-steps), consistency checks, leak detection thresholds
 - **Home** (`dashboard.auto_refresh_interval`): seconds between two refreshes of Home, 2 to 60, default 5. Also a setting on the Config page
 - **Health** (`health`): when the reading is reported as a problem, see [Reading Health](#reading-health-and-home-assistant-alerts)
@@ -101,6 +110,12 @@ The full schema is available at `/api/config/schema.json`.
 - The config editor refuses a value that the service cannot use, such as text instead of a number, and names the setting and what is expected. A number in quotes and a log level in small letters are fine. Unknown settings and values outside the limits of the schema are accepted as long as they work.
 - If the file already has an unusable value, the service starts with the default. The Config page and the log name the setting, never its value. An unusable region or alignment has no default: no reading starts and Home shows a problem until it is corrected.
 - If `config.yaml` is empty or not valid YAML, the container stops. See [Troubleshooting](DOCKER.md#troubleshooting).
+
+### MQTT Connection
+
+*Test connection* in the MQTT step of the ROI page logs in at the broker once. It reports success only if the broker accepts the login, and otherwise says what is wrong: login refused, login missing, no MQTT broker at this address and port, or no answer within 5 seconds. The connection of the app is not affected. Encrypted connections (TLS) are not supported.
+
+If the app itself is not connected, Home and the MQTT step show the reason of the last attempt. It never contains the user name or the password. The app keeps trying.
 
 ### Confidence of a dial
 
@@ -189,7 +204,11 @@ Statistics are less important: if `metrics.json`, `failure_history.json` or `col
 
 ### The First Value
 
-After an install or a reset there is no earlier value that would show a mistake. So a reading counts as the first value only if
+After an install or a reset there is no earlier value that would show a mistake.
+
+**With a start model** you have to enter the value on the Config page. Readings do not count before, because a [start model](#start-models) repeats its mistakes, and three wrong readings would agree.
+
+**With your own model** a reading counts as the first value only if
 
 - all digits are clear,
 - the last digit cannot be turning, which means the first dial is between 1 and 9, and
@@ -203,6 +222,8 @@ Until then nothing is sent to Home Assistant, and Home names what is missing. **
 
 **Lost value.** If the stored value cannot be read, for example because the file was cut off in a power failure, the problem sensor is on at once with the reason `value_lost`. Home Assistant still shows the value from before. Enter the value of the meter on the Config page, or wait until readings count as described above. Both end the problem, and so does a reset; a restart does not. The damaged file is kept as `state.json.damaged` in the data directory until then. The next value continues the statistics and does not count as a new meter.
 
+**Upgrading with a start model.** A stored value stays, and readings go on as before. Only if there is no stored value do you have to enter it now, until your own digit model is active: after a reset or a lost value, and after every start if `persistence.enabled` is `false`. Until then the problem sensor turns on after the usual limits.
+
 ### Doubtful Steps
 
 A misread first dial looks like 0.1 m³ of water. So a step up does not count at once if
@@ -213,6 +234,7 @@ A misread first dial looks like 0.1 m³ of water. So a step up does not count at
 It counts when three readings in a row agree: none falls, and none rises by more than `plausibility.max_rate_per_reading` (0.15 m³). Until then the last value stays, Home names the value that waits, and the sensor `Status` is `waiting`. Every other reading ends the wait. Normal use counts at once. Real fast flow counts with the third reading, so two readings later than before. For a single step of 0.1 m³ that takes 10 minutes with one reading every 5 minutes.
 
 - **No alarm.** A waiting reading is no rejection and does not turn on the problem sensor. If the readings never agree, the problem `reading_too_old` reports it, counted from the first waiting reading.
+- **A digit that is misread every time.** If a digit is clear on Home but the value beneath its image is wrong, entering the meter value does not help for long: the next reading is misread in the same way. Select the image to send it to labelling, then train a model and activate it.
 - **Larger steps** than `max_rate_per_reading` are rejected as before. After a longer downtime, `plausibility.reanchor_after` readings that agree (default 6) move the value; the lowest of them counts.
 - **While water flows** an error of 0.1 m³ can look like normal use, mostly with 5 minutes or more between readings. It is accepted and corrected after `reanchor_after` readings; see the next section for what Home Assistant shows until then.
 - **Switching it off.** `plausibility.enable_rate_limit: false` switches off the wait together with both limits. `reanchor_after: 0` does not affect it.

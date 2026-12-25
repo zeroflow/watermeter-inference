@@ -17,6 +17,8 @@
 .home.outdated #refresh-failed { display: flex; }
 .home.unconfirmed main .wm-status, .home.unconfirmed .age { display: none; }
 [data-connection-lost] .home main .wm-status, [data-connection-lost] .home #refresh-failed, [data-connection-lost] .home .age { display: none; }
+.home .start-models { display: grid; gap: 4px; padding-left: 12px; border-left: 2px solid var(--line-strong); }
+.home .start-models a { color: var(--cabinet); }
 .home-metrics summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; cursor: pointer; }
 .home-metrics summary::before { content: ""; width: 8px; height: 8px; margin: 0 4px; border: solid var(--ink-2); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
 .home-metrics[open] summary::before { transform: rotate(45deg); }

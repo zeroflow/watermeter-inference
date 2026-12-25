@@ -33,6 +33,11 @@ FAILURE_TEXTS = {
     "internal": ("The reading failed with an unexpected error", "Check the container log."),
 }
 
+# The way out when entering the value does not help
+MISREAD = (
+    "If a digit is clear but the value beneath its image is wrong, the recognition misreads it: "
+    "select the image to send it to labelling, then train a model and activate it."
+)
 
 _NEW_REFERENCE = (
     "Take a new reference image on the ROI page, then check that all regions still fit. "
@@ -94,6 +99,7 @@ class HealthSnapshot:
     waiting_age_s: float | None = None  # a doubtful step waits for more readings (plausibility.py)
     image_unchanged_s: float = 0  # how long the readings have got the same image (image_watch.py)
     value_lost: bool = False  # the stored value could not be read and none was accepted since (persistence.py)
+    first_value_by_hand: bool = False  # a start model reads the digits, so no reading gives a first value
     storage_error: str | None = None  # why the value, or a reset, could not be stored (persistence.py)
 
 
@@ -199,7 +205,11 @@ def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> H
             "value_lost",
             "The stored meter value could not be read and is lost.",
             "Enter the value of the meter on the Config page. That ends the wait at once. "
-            "Otherwise a reading counts again when all digits are clear and three readings in a row agree.",
+            + (
+                "No reading counts before, because a start model reads the digits."
+                if snapshot.first_value_by_hand
+                else "Otherwise a reading counts again when all digits are clear and three readings in a row agree."
+            ),
         )
 
     if snapshot.image_unchanged_s > limits.max_reading_age_s:  # before the rejections, because it can be their cause
@@ -216,7 +226,8 @@ def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> H
             _with_detail(
                 f"The last {snapshot.consecutive_rejections} readings were rejected", snapshot.rejection_reason
             ),
-            "Compare the last reading with the meter. If the reading is right, set the meter value on the Config page.",
+            "Compare the last reading with the meter. If the reading is right, set the meter value on the Config page. "
+            f"{MISREAD}",
         )
 
     # Without an accepted reading the age counts from the reset, or from the start.

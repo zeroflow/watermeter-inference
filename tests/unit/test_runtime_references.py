@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 import watermeter.watermeter_service as service_module
+from tests.unit.test_mqtt_routes import accept_login
 from watermeter import config_utils, oneshot
 from watermeter.model_manager import ModelManager
 from watermeter.watermeter_service import WatermeterService
@@ -262,7 +263,9 @@ class TestMqttPage:
     def test_connection_test_names_the_missing_variable(self, test_client, config_file, monkeypatch):
         import watermeter.routes.mqtt as mqtt_module
 
-        monkeypatch.setattr(mqtt_module, "mqtt_client_class", MagicMock())
+        client = MagicMock()
+        accept_login(client)
+        monkeypatch.setattr(mqtt_module, "mqtt_client_class", MagicMock(return_value=client))
         write(config_file, "  username: meter\n  password: ${MQTT_MISSING}\n")
         body = {"broker": "broker.example", "port": 1883, "username": "meter", "password": "${MQTT_MISSING}"}
         (warning,) = test_client.post("/api/mqtt/test", json=body).json()["warnings"]

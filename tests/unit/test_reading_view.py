@@ -484,7 +484,7 @@ def test_every_warning_the_service_really_gives_is_shown(tmp_path, monkeypatch):
             assert sentence.text in text, (scenario, step, kind)
 
     run_scenarios(tmp_path, monkeypatch, visit)
-    without_reading = {"no_models"}
+    without_reading = {"no_models", "first_value_by_hand"}  # the second one: test_start_models.py
     assert shown - {"other"} == set(SENTENCES) - without_reading
 
 

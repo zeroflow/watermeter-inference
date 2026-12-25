@@ -154,6 +154,7 @@ class PlausibilityChecker:
         unread: Sequence[str] = (),
         rolled_over: bool = False,
         image: Optional[str] = None,
+        start_model: bool = False,
     ) -> PlausibilityResult:
         """Validate a new reading; return validity, warnings and the baseline to adopt.
 
@@ -164,6 +165,7 @@ class PlausibilityChecker:
         ``rolled_over``: the meter passed its highest value and started at zero again since ``previous_value``.
         ``image``: id of the image. A further reading of the same one takes the place of the one before in all runs, so
         it does not count as agreement. Without an id every reading counts.
+        ``start_model``: a start model reads the digits (start_models.py), so no reading can give the first value.
         """
         warnings: List[str] = []
         config = self.config["plausibility"]
@@ -172,7 +174,7 @@ class PlausibilityChecker:
         tolerance = float(config.get("reverse_tolerance", 0.002))
         max_step = config["max_rate_per_reading"]
         if previous_value is None:
-            return self._first_value(new_value, unread, tolerance, max_step, image)
+            return self._first_value(new_value, unread, tolerance, max_step, image, start_model)
 
         # Seen from the new cycle, the previous value of a meter that rolled over lies below zero
         digit_ids, arrow_ids = get_position_ids(self.config)
@@ -274,13 +276,24 @@ class PlausibilityChecker:
         return PlausibilityResult(True, warnings, baseline=new_value)
 
     def _first_value(
-        self, new_value: float, unread: Sequence[str], tolerance: float, max_step: float, image: Optional[str]
+        self,
+        new_value: float,
+        unread: Sequence[str],
+        tolerance: float,
+        max_step: float,
+        image: Optional[str],
+        start_model: bool,
     ) -> PlausibilityResult:
         """Without a previous value nothing would notice a mistake: only a certain reading that repeats counts.
 
         No setting switches this off. A value entered by hand ends it.
         """
         digit_ids, arrow_ids = get_position_ids(self.config)
+        if start_model and digit_ids:  # it repeats its mistakes, so readings that agree prove nothing
+            self.reset_reanchor()
+            msg = "The first value has to be entered by hand, because a start model reads the digits"
+            logger.error(msg)
+            return PlausibilityResult(False, [note(msg, "first_value_by_hand", value=new_value)])
         position = None
         if unread:
             position, why = unread[0], "is not clear"

@@ -17,6 +17,7 @@ from ..inference import get_inference_service
 from ..job_guard import MISLABEL_SCAN, JobRefused, get_job_guard
 from ..mislabel_detector import confirm_mislabeled, scan_mislabeled
 from ..model_manager import get_model_manager
+from ..start_models import is_start_model
 from ..temporary_results import MAX_AGE, TemporaryResults
 from ..training_manager import get_training_manager
 
@@ -32,6 +33,14 @@ def _with_zone(model: dict) -> dict:
     except (ValueError, OverflowError, OSError):
         return model
     return {**model, "created_at_zoned": created.isoformat(timespec="seconds")}
+
+
+def _listed(model_mgr, model_type: str) -> list[dict]:
+    """The models of a type as the list shows them. The mark is not part of the metadata, which archiving writes back."""
+    return [
+        {**_with_zone(model), "start_model": is_start_model(model_mgr.get_model_path(model_type, model["id"]))}
+        for model in model_mgr.list_models(model_type)
+    ]
 
 
 class _NotActivated(Exception):
@@ -66,12 +75,12 @@ async def list_models(model_type: str = None):
         model_mgr = get_model_manager()
 
         if model_type:
-            models = [_with_zone(model) for model in model_mgr.list_models(model_type)]
+            models = _listed(model_mgr, model_type)
             return JSONResponse({"success": True, "models": models})
         else:
             # Get both types
-            digits_models = [_with_zone(model) for model in model_mgr.list_models("digits")]
-            arrows_models = [_with_zone(model) for model in model_mgr.list_models("arrows")]
+            digits_models = _listed(model_mgr, "digits")
+            arrows_models = _listed(model_mgr, "arrows")
 
             # Determine active models from config
             service = watermeter_service.get_service()

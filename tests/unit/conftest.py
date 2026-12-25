@@ -91,6 +91,7 @@ def mock_service():
     }
     service.mqtt_client = MagicMock()
     service.mqtt_client.is_connected.return_value = True
+    service.mqtt_connection.return_value = {'connected': True, 'problem': None}
     return service
 
 
