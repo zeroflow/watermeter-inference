@@ -28,6 +28,8 @@ def ago(**kwargs):
     [
         ({}, CYCLIC, "ok", "current"),
         ({"setup_missing": "no camera address is set"}, CYCLIC, "setup_incomplete", "no camera address"),
+        ({"model_refused": "the dial model x: y"}, CYCLIC, "model_refused", "cannot be used: the dial model x: y."),
+        ({"model_refused": "x", "setup_missing": "y"}, CYCLIC, "setup_incomplete", ""),
         ({"pipeline_status": "FAILED", "failure_stage": "camera"}, CYCLIC, "pipeline_failed", "The camera"),
         (
             {"pipeline_status": "FAILED", "failure_stage": "alignment", "failure_detail": "low"},

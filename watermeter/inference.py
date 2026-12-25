@@ -1,5 +1,4 @@
 import copy
-import json
 import logging
 import re
 from pathlib import Path
@@ -10,6 +9,7 @@ import openvino as ov
 
 from watermeter.calibrated_arrows import CalibratedArrowDetector
 from watermeter.dial_confidence import shift_confidence, shifted_copies
+from watermeter.model_outputs import model_classes
 from watermeter.opencv_arrows import OpenCVArrowDetector
 from watermeter.recognition import HANG_S, WAIT_S, ModelLock
 
@@ -231,34 +231,6 @@ def with_own_infer_request(classifier):
     return clone
 
 
-def _detect_training_mode(model_path: str) -> str:
-    """
-    Detect whether a model is discrete (classification) or continuous (regression).
-
-    Checks metadata.json in the model directory first, falls back to filename pattern.
-
-    Returns:
-        "discrete" or "continuous"
-    """
-    model_dir = Path(model_path).parent
-    metadata_file = model_dir / "metadata.json"
-
-    if metadata_file.exists():
-        try:
-            with open(metadata_file, "r") as f:
-                metadata = json.load(f)
-            return metadata.get("training_mode", "discrete")
-        except Exception:
-            pass
-
-    # Fallback: check filename pattern
-    filename = Path(model_path).stem
-    if "_continuous_" in filename:
-        return "continuous"
-
-    return "discrete"
-
-
 def _create_arrows_backend(config: dict) -> OpenCVArrowDetector | CalibratedArrowDetector | None:
     """Create the geometric arrow detector for arrows_mode 'opencv' or 'calibrated', else None.
 
@@ -280,6 +252,23 @@ def _create_arrows_backend(config: dict) -> OpenCVArrowDetector | CalibratedArro
     )
 
 
+def _load_model(model_type: str, path: str, inference_config: dict) -> Classifier | Regressor:
+    """The model in the config. Raises FileNotFoundError without a file, and ValueError if it cannot be used."""
+    if not Path(path).exists():
+        raise FileNotFoundError(f"Model file not found: {path}")
+    configured, resolution = inference_config[f"{model_type}_classes"], inference_config[f"{model_type}_resolution"]
+    device = inference_config.get("device", "GPU")
+    classes = model_classes(model_type, path, configured)
+    if classes is None:
+        logger.info("Arrows model is a regressor")
+        return Regressor(path, resolution, "arrow_value", device=device)
+    validate_model_config(path, model_type, classes, resolution)
+    logger.info(f"The {model_type} model is a classifier with {len(classes)} classes")
+    if model_type == "digits":
+        return Classifier(path, classes, resolution, "digit", device=device)
+    return Classifier(path, classes, resolution, "arrow_value", device=device, bin_width=arrow_bin_width(classes))
+
+
 class InferenceService:
     """Thread-safe inference service with hot-reload support."""
 
@@ -289,6 +278,7 @@ class InferenceService:
         self._digits_classifier = None
         self._arrows_classifier = None
         self._reloading = False
+        self.refusals: dict[str, str] = {}  # why a model that exists is not used, by model type
 
     def initialize(self, config: dict):
         """Initialize classifiers from config.
@@ -297,71 +287,7 @@ class InferenceService:
         the corresponding classifier is left as None and a warning is logged.
         """
         with self.lock.models():
-            inference_config = config["inference"]
-
-            # --- Digits (always classification) ---
-            digits_path = inference_config["digits_model"]
-            try:
-                if not Path(digits_path).exists():
-                    raise FileNotFoundError(f"Model file not found: {digits_path}")
-                validate_model_config(
-                    digits_path,
-                    "digits",
-                    inference_config["digits_classes"],
-                    inference_config["digits_resolution"],
-                )
-                self._digits_classifier = Classifier(
-                    digits_path,
-                    inference_config["digits_classes"],
-                    inference_config["digits_resolution"],
-                    "digit",
-                    device=inference_config.get("device", "GPU"),
-                )
-            except Exception as e:
-                logger.warning(f"Digits model not found at {digits_path} -- inference disabled for digits: {e}")
-                self._digits_classifier = None
-
-            # --- Arrows (OpenCV mode or ML model) ---
-            opencv_detector = _create_arrows_backend(config)
-            if opencv_detector is not None:
-                self._arrows_classifier = opencv_detector
-                logger.info(f"Arrows initialized in {type(opencv_detector).__name__} mode")
-            else:
-                arrows_path = inference_config["arrows_model"]
-                try:
-                    if not Path(arrows_path).exists():
-                        raise FileNotFoundError(f"Model file not found: {arrows_path}")
-                    arrows_mode = _detect_training_mode(arrows_path)
-
-                    if arrows_mode == "continuous":
-                        # Regression model — no class list validation needed
-                        self._arrows_classifier = Regressor(
-                            arrows_path,
-                            inference_config["arrows_resolution"],
-                            "arrow_value",
-                            device=inference_config.get("device", "GPU"),
-                        )
-                        logger.info("Arrows model initialized in REGRESSION mode")
-                    else:
-                        validate_model_config(
-                            arrows_path,
-                            "arrows",
-                            inference_config["arrows_classes"],
-                            inference_config["arrows_resolution"],
-                        )
-                        self._arrows_classifier = Classifier(
-                            arrows_path,
-                            inference_config["arrows_classes"],
-                            inference_config["arrows_resolution"],
-                            "arrow_value",
-                            device=inference_config.get("device", "GPU"),
-                            bin_width=arrow_bin_width(inference_config["arrows_classes"]),
-                        )
-                        logger.info("Arrows model initialized in CLASSIFICATION mode")
-                except Exception as e:
-                    logger.warning(f"Arrows model not found at {arrows_path} -- inference disabled for arrows: {e}")
-                    self._arrows_classifier = None
-
+            self._load_models(config["inference"], _create_arrows_backend(config))
             logger.info(f"Inference service initialized (loaded: {self.loaded_model_types})")
 
     def reload_models(self, config: dict):
@@ -377,80 +303,37 @@ class InferenceService:
             self._reloading = True
             try:
                 logger.info("Starting model hot-reload...")
-
-                inference_config = config["inference"]
-
-                # --- Digits (always classification) ---
-                new_digits = None
-                digits_path = inference_config["digits_model"]
-                try:
-                    if not Path(digits_path).exists():
-                        raise FileNotFoundError(f"Model file not found: {digits_path}")
-                    validate_model_config(
-                        digits_path,
-                        "digits",
-                        inference_config["digits_classes"],
-                        inference_config["digits_resolution"],
-                    )
-                    new_digits = Classifier(
-                        digits_path,
-                        inference_config["digits_classes"],
-                        inference_config["digits_resolution"],
-                        "digit",
-                        device=inference_config.get("device", "GPU"),
-                    )
-                except Exception as e:
-                    logger.warning(f"Digits model not found at {digits_path} -- inference disabled for digits: {e}")
-
-                # --- Arrows (OpenCV mode or ML model) ---
-                opencv_detector = _create_arrows_backend(config)
-                if opencv_detector is not None:
-                    new_arrows = opencv_detector
-                    logger.info(f"Arrows reloaded in {type(opencv_detector).__name__} mode")
-                else:
-                    new_arrows = None
-                    arrows_path = inference_config["arrows_model"]
-                    try:
-                        if not Path(arrows_path).exists():
-                            raise FileNotFoundError(f"Model file not found: {arrows_path}")
-                        arrows_mode = _detect_training_mode(arrows_path)
-
-                        if arrows_mode == "continuous":
-                            new_arrows = Regressor(
-                                arrows_path,
-                                inference_config["arrows_resolution"],
-                                "arrow_value",
-                                device=inference_config.get("device", "GPU"),
-                            )
-                            logger.info("Arrows model reloaded in REGRESSION mode")
-                        else:
-                            validate_model_config(
-                                arrows_path,
-                                "arrows",
-                                inference_config["arrows_classes"],
-                                inference_config["arrows_resolution"],
-                            )
-                            new_arrows = Classifier(
-                                arrows_path,
-                                inference_config["arrows_classes"],
-                                inference_config["arrows_resolution"],
-                                "arrow_value",
-                                device=inference_config.get("device", "GPU"),
-                                bin_width=arrow_bin_width(inference_config["arrows_classes"]),
-                            )
-                            logger.info("Arrows model reloaded in CLASSIFICATION mode")
-                    except Exception as e:
-                        logger.warning(f"Arrows model not found at {arrows_path} -- inference disabled for arrows: {e}")
-
-                # Atomic swap
-                self._digits_classifier = new_digits
-                self._arrows_classifier = new_arrows
-
+                self._load_models(config["inference"], _create_arrows_backend(config))
                 logger.info(f"Model hot-reload completed (loaded: {self.loaded_model_types})")
                 return True
 
             finally:
                 self._reloading = False
+
+    def _load_models(self, inference_config: dict, arrows_backend) -> None:
+        """Replace both models. One that cannot be used is None; ``refusals`` says why, unless its file is missing."""
+        refusals: dict[str, str] = {}
+        loaded = {"arrows": arrows_backend}
+        for model_type, name in (("digits", "digit"), ("arrows", "dial")):
+            if loaded.get(model_type) is not None:
+                logger.info(f"Arrows are read by {type(arrows_backend).__name__}")
+                continue
+            path = inference_config[f"{model_type}_model"]
+            try:
+                loaded[model_type] = _load_model(model_type, path, inference_config)
+                continue
+            except FileNotFoundError as e:
+                reason = str(e)
+            except ValueError as e:  # a text for people, from ModelRefused or validate_model_config
+                reason = str(e)
+                refusals[model_type] = f"the {name} model {Path(path).stem}: {reason}"
+            except Exception as e:
+                reason = str(e)
+                refusals[model_type] = f"the {name} model {Path(path).stem} could not be loaded, see the container log"
+            loaded[model_type] = None
+            logger.warning(f"No {name} model, inference disabled for {model_type}: {path}: {reason}")
+        self._digits_classifier, self._arrows_classifier = loaded["digits"], loaded["arrows"]
+        self.refusals = refusals
 
     def predict(self, model_type: str, image_path: str) -> dict:
         """

@@ -2,12 +2,13 @@
 Model Manager - Handles model metadata, storage, and lifecycle
 """
 
-import json
 import logging
 import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
+
+from .json_files import cause, read_json, write_json
 
 logger = logging.getLogger(__name__)
 
@@ -63,8 +64,8 @@ class ModelManager:
 
             try:
                 metadata = self.get_model(model_type, model_dir.name)
-                if metadata:
-                    models.append(metadata)
+                # Shown all the same, so that somebody can restore the file or delete the model
+                models.append(metadata or {"id": model_dir.name, "model_type": model_type, "status": "damaged"})
             except Exception as e:
                 logger.error(f"Error reading model metadata from {model_dir}: {e}")
                 continue
@@ -92,8 +93,7 @@ class ModelManager:
             return None
 
         try:
-            with open(metadata_file, "r") as f:
-                metadata = json.load(f)
+            metadata = read_json(metadata_file)
 
             # Add computed fields
             metadata["id"] = model_id
@@ -129,8 +129,7 @@ class ModelManager:
         metadata_file = model_dir / "metadata.json"
 
         try:
-            with open(metadata_file, "w") as f:
-                json.dump(metadata, f, indent=2)
+            write_json(metadata_file, metadata, shared=True)
             logger.info(f"Saved metadata for {model_type}/{model_id}")
             return True
         except Exception as e:
@@ -201,6 +200,10 @@ class ModelManager:
 
         Returns:
             True if successful, False otherwise
+
+        Raises:
+            ValueError: If the metadata is damaged. The classes and the resolution of the model are then unknown,
+                and those of the model before would stay in the config.
         """
         from . import config_utils as _config_utils
 
@@ -212,17 +215,16 @@ class ModelManager:
             logger.error(f"Model file not found: {xml_file}")
             return False
 
+        # Classes and resolution, if there is a metadata file
         try:
-            # Read metadata for classes/resolution (if available)
+            metadata = read_json(model_dir / "metadata.json")
+        except FileNotFoundError:
             metadata = {}
-            metadata_file = model_dir / "metadata.json"
-            if metadata_file.exists():
-                try:
-                    with open(metadata_file, "r") as f:
-                        metadata = json.load(f)
-                except Exception as e:
-                    logger.warning(f"Could not read metadata for {model_id}: {e}")
+        except (OSError, ValueError) as e:
+            logger.error(f"Model {model_id} was not activated, its metadata.json cannot be read: {cause(e)}")
+            raise ValueError("Its metadata.json is damaged. Restore the file, or train the model again.") from e
 
+        try:
             def _update(config):
                 if "inference" not in config:
                     config["inference"] = {}

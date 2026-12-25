@@ -190,11 +190,7 @@ class WatermeterService:
         )
 
         # Correction engine (BL-04)
-        self._correction = CorrectionEngine(
-            config=self.config,
-            rate_tracker=self._rate_tracker,
-            meter_state=self._state,
-        )
+        self._correction = CorrectionEngine(self.config)
 
         # Timing instrumentation (populated by process_reading, published via MQTT)
         self._last_inference_duration_ms: Optional[int] = None
@@ -520,9 +516,9 @@ class WatermeterService:
 
     # ── Value Correction Engine (BL-04) — delegates to CorrectionEngine ────
 
-    def correct_predictions(self, predictions: Dict[str, Dict], raw_total: float, raw_values: Dict) -> List[str]:
+    def correct_predictions(self, predictions: Dict[str, Dict]) -> List[str]:
         """Delegate to CorrectionEngine."""
-        return self._correction.correct_predictions(predictions, raw_total, raw_values)
+        return self._correction.correct_predictions(predictions)
 
     def _notify_stale(self) -> None:
         """One-shot notification when pipeline transitions into STALE (Task 4).
@@ -575,9 +571,14 @@ class WatermeterService:
             return "no camera address is set"
         if not self.config.get("detection", {}).get("digits", {}).get("rois"):
             return "no digit regions are configured"
-        if not get_inference_service().models_loaded:
+        if not get_inference_service().models_loaded and not self._model_refused():
             return "no recognition models are loaded"
         return None
+
+    def _model_refused(self) -> Optional[str]:
+        """Which active model exists but cannot be used, and why, or None."""
+        inference = get_inference_service()
+        return None if inference.models_loaded else next(iter(inference.refusals.values()), None)
 
     def _camera_refused(self) -> Optional[str]:
         """Why the configured camera address is refused, or None. Obsolete as soon as the address changes."""
@@ -599,6 +600,7 @@ class WatermeterService:
                 reset_age_s=seconds_since(self._state.reset_at),
                 setup_missing=self._setup_missing(),
                 camera_refused=self._camera_refused(),
+                model_refused=self._model_refused(),
                 failure_stage=state.get("failure_stage"),
                 failure_detail=state.get("failure_detail"),
                 consecutive_failures=self.consecutive_alignment_failures,
@@ -901,7 +903,7 @@ class WatermeterService:
                     resolution_notes = []  # already carried as rejection reasons
                 else:
                     # 3b. Value correction (BL-04)
-                    correction_warnings = self.correct_predictions(predictions, total_value, raw_values)
+                    correction_warnings = self.correct_predictions(predictions)
                     if correction_warnings:
                         total_value, raw_values = self.calculate_total(predictions)
                         resolution_notes = list(raw_values.get("notes", []))
@@ -968,7 +970,6 @@ class WatermeterService:
                             {
                                 "corrected_from": pred["corrected_from"],
                                 "corrected_confidence": pred["corrected_confidence"],
-                                "correction_signals": pred["correction_signals"],
                             }
                             if "corrected_from" in pred
                             else {}

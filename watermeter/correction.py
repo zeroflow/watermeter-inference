@@ -1,280 +1,96 @@
-"""BL-04: Auto-correction of low-confidence predictions using contextual signals.
+"""Correction of a dial that was read unsurely, by the dial before it (``correction.enabled``, off by default).
 
-Extracted from watermeter_service.py (Phase 4 refactoring).
+The last value is no reason for a correction. If it is wrong, it would turn right readings into the wrong value, and
+nothing would notice the mistake any more. So only the image counts: two neighbouring dials show the same water. A
+reading whose dials fit together is never changed. Digits are not corrected: whole_number.py already settles a digit
+that is not clear, and a clear one is not overruled.
 """
 
 import logging
-from typing import Dict, List, Optional, Tuple
+import math
+from typing import Dict, List, Optional
 
-from .elapsed import flow_seconds
 from .findings import note
-from .meter_state import MeterState
-from .position_utils import calculate_total, get_position_ids
-from .rate_tracker import RateTracker
+from .position_utils import PAIR_INCONSISTENCY, arrow_pair_deviations, get_position_ids, resolve_arrows
 
 logger = logging.getLogger(__name__)
 
+COARSE_BIN = 0.5  # a dial read in steps this large does not show where the next one should stand
+
+
+def _needle(prediction: Dict, cls: str) -> Optional[float]:
+    """Position of the needle for a class of this prediction, None if the class is no position or too coarse."""
+    bin_width = prediction.get("bin_width") or 0.0
+    if bin_width >= COARSE_BIN:
+        return None
+    try:
+        needle = float(cls)
+    except (TypeError, ValueError):  # ERROR
+        return None
+    return (needle + bin_width / 2) % 10 if math.isfinite(needle) else None
+
+
+def _fit(before: float, needle: float) -> bool:
+    """Whether two neighbouring dials can show the same water."""
+    pair = [before, needle]
+    return arrow_pair_deviations(pair, resolve_arrows(pair))[0] <= PAIR_INCONSISTENCY
+
 
 class CorrectionEngine:
-    """BL-04: Auto-correction of low-confidence predictions using contextual signals."""
+    """Replaces an unsure dial that contradicts the dial before it by an alternative that fits."""
 
-    def __init__(self, config: dict, rate_tracker: RateTracker, meter_state: MeterState) -> None:
+    def __init__(self, config: dict) -> None:
         self.config = config
-        self._rate_tracker = rate_tracker
-        self._meter_state = meter_state
 
-    def _get_ordered_position_ids(self) -> List[str]:
-        """Return position IDs in order: digit_1, ..., analog_1, ... (most to least significant)."""
-        digit_ids, arrow_ids = get_position_ids(self.config)
-        return digit_ids + arrow_ids
-
-    def _estimate_expected_range(self) -> Optional[Tuple[float, float]]:
-        """Estimate plausible range for next reading based on rate history."""
-        if self._meter_state.previous_value is None or len(self._rate_tracker) < 3:
+    def _alternative(self, before: Dict, prediction: Dict, settings: Dict) -> Optional[Dict]:
+        """The most probable alternative that fits the dial before, None if there is nothing to correct."""
+        if prediction["confidence"] >= settings.get("confidence_threshold", 0.7):
             return None
-        avg_rate = self._rate_tracker.average_rate_per_hour
-        if avg_rate is None or avg_rate <= 0:
+        if before["confidence"] < settings.get("cross_arrow_confidence_gate", 0.8):
             return None
-        seconds = flow_seconds(self._meter_state)
-        if not seconds or seconds < 0:
+        reference = _needle(before, before["class"])
+        needle = _needle(prediction, prediction["class"])
+        if reference is None or needle is None or _fit(reference, needle):
             return None
-        expected_delta = avg_rate * seconds / 3600
-        config = self.config.get("correction", {})
-        tolerance = config.get("rate_tolerance_factor", 3.0)
-        min_expected = self._meter_state.previous_value
-        max_expected = self._meter_state.previous_value + expected_delta * tolerance
-        return (min_expected, max_expected)
+        for alternative in prediction.get("top_k", [])[1:]:
+            if alternative["confidence"] < settings.get("min_alternative_confidence", 0.05):
+                continue
+            other = _needle(prediction, alternative["class"])
+            if other is not None and _fit(reference, other):
+                return alternative
+        return None
 
-    def _recalculate_with_replacement(
-        self, predictions: Dict[str, Dict], replace_id: str, replace_class: str, raw_values: Dict
-    ) -> Optional[float]:
-        """Calculate the hypothetical total with one position replaced (None if unresolvable).
-
-        Deliberately without previous-value context: carry context would mask the
-        replacement being evaluated.
-        """
-        replaced = {
-            pid: (dict(p, **{"class": replace_class}) if pid == replace_id else p) for pid, p in predictions.items()
-        }
-        total, _ = calculate_total(self.config, replaced, log_level=logging.DEBUG)
-        return total
-
-    def _check_consistency_improvement(self, predictions: Dict[str, Dict], replace_id: str, replace_class: str) -> bool:
-        """Check if replacing a position fixes a consistency violation with adjacent positions."""
-        position_ids = self._get_ordered_position_ids()
-        if replace_id not in position_ids:
-            return False
-        idx = position_ids.index(replace_id)
-
-        def get_value(pid, override_id=None, override_class=None):
-            if pid not in predictions:
-                return None
-            cls = override_class if pid == override_id else predictions[pid]["class"]
-            if cls in ("NAN", "ERROR"):
-                return None
-            return float(cls) if predictions[pid]["model"] == "arrows" else int(cls)
-
-        def has_violation(val_a, val_b):
-            """Check half/upper consistency between adjacent positions."""
-            frac = val_a % 1
-            has_half = frac >= 0.4
-            upper = int(val_b) >= 5
-            return has_half != upper
-
-        current_violations = 0
-        replacement_violations = 0
-
-        # Check pair with previous position (idx-1, idx)
-        if idx > 0:
-            prev_id = position_ids[idx - 1]
-            prev_val = get_value(prev_id)
-            curr_val = get_value(replace_id)
-            alt_val = get_value(replace_id, replace_id, replace_class)
-            if prev_val is not None and curr_val is not None:
-                if has_violation(prev_val, curr_val):
-                    current_violations += 1
-                if alt_val is not None and has_violation(prev_val, alt_val):
-                    replacement_violations += 1
-
-        # Check pair with next position (idx, idx+1)
-        if idx < len(position_ids) - 1:
-            next_id = position_ids[idx + 1]
-            next_val = get_value(next_id)
-            curr_val = get_value(replace_id)
-            alt_val = get_value(replace_id, replace_id, replace_class)
-            if next_val is not None and curr_val is not None:
-                if has_violation(curr_val, next_val):
-                    current_violations += 1
-                if alt_val is not None and has_violation(alt_val, next_val):
-                    replacement_violations += 1
-
-        return current_violations > 0 and replacement_violations < current_violations
-
-    def _check_cross_arrow_consistency(self, predictions: Dict[str, Dict], replace_id: str, replace_class: str) -> bool:
-        """
-        Check if replacing an arrow position improves cross-arrow consistency
-        with the adjacent more-significant arrow.
-
-        Only applies to arrow-arrow pairs. Uses the constraining arrow's
-        confidence as a gate: only fires when the constraining arrow is confident.
-        """
-        position_ids = self._get_ordered_position_ids()
-        if replace_id not in position_ids:
-            return False
-
-        idx = position_ids.index(replace_id)
-        if idx == 0:
-            return False
-
-        prev_id = position_ids[idx - 1]
-        if prev_id not in predictions:
-            return False
-
-        # Both must be arrows
-        if predictions[prev_id]["model"] != "arrows" or predictions[replace_id]["model"] != "arrows":
-            return False
-
-        # Confidence gate
-        config = self.config.get("correction", {})
-        confidence_gate = config.get("cross_arrow_confidence_gate", 0.8)
-        if predictions[prev_id]["confidence"] < confidence_gate:
-            return False
-
-        prev_class = predictions[prev_id]["class"]
-        if prev_class in ("NAN", "ERROR"):
-            return False
-
-        curr_class = predictions[replace_id]["class"]
-        if curr_class in ("NAN", "ERROR"):
-            return False
-
-        # Determine expected half for the less-significant arrow based on
-        # the constraining arrow's fractional position.
-        # frac < 0.5 -> needle in lower part of dial -> next dial in lower half (0-4)
-        # frac >= 0.5 -> needle in upper part -> next dial in upper half (5-9)
-        prev_value = float(prev_class)
-        prev_frac = prev_value - int(prev_value)
-        expected_lower_half = prev_frac < 0.5
-
-        curr_int = int(float(curr_class))
-        alt_int = int(float(replace_class))
-
-        curr_in_expected = (curr_int < 5) == expected_lower_half
-        alt_in_expected = (alt_int < 5) == expected_lower_half
-
-        return (not curr_in_expected) and alt_in_expected
-
-    def correct_predictions(self, predictions: Dict[str, Dict], raw_total: float, raw_values: Dict) -> List[str]:
-        """
-        Correct low-confidence predictions using contextual signals.
-        Modifies predictions dict in-place. Returns correction warning strings.
-        """
-        config = self.config.get("correction", {})
-        if not config.get("enabled", False):
+    def correct_predictions(self, predictions: Dict[str, Dict]) -> List[str]:
+        """Correct the predictions in place. Returns one warning per correction."""
+        settings = self.config.get("correction", {})
+        if not settings.get("enabled", False):
             return []
-
-        correction_threshold = config.get("confidence_threshold", 0.7)
-        min_signal_agreement = config.get("min_signal_agreement", 2)
-        min_alternative_confidence = config.get("min_alternative_confidence", 0.05)
-        max_corrections = config.get("max_corrections_per_reading", 2)
-        corrections = []
-
-        position_ids = self._get_ordered_position_ids()
-
-        # Safety: if all positions are high-confidence, don't touch anything
-        all_confident = all(
-            predictions[pid]["confidence"] >= correction_threshold for pid in position_ids if pid in predictions
-        )
-        if all_confident:
-            return []
-
-        expected_range = self._estimate_expected_range()
-
-        # Meter rollover guard
-        skip_previous_value_signal = False
-        if self._meter_state.previous_value is not None:
-            digit_ids = [pid for pid in position_ids if pid.startswith("digit_")]
-            if digit_ids:
-                digit_count = len(digit_ids)
-                max_meter = 10**digit_count
-                all_near_zero = all(
-                    int(predictions[pid]["class"]) <= 1
-                    for pid in digit_ids
-                    if pid in predictions and predictions[pid]["class"] not in ("NAN", "ERROR")
-                )
-                if all_near_zero and self._meter_state.previous_value > 0.9 * max_meter:
-                    skip_previous_value_signal = True
-
-        for pid in position_ids:
-            if len(corrections) >= max_corrections:
+        corrections: List[str] = []
+        _, dials = get_position_ids(self.config)
+        for before, position in zip(dials, dials[1:]):
+            if len(corrections) >= settings.get("max_corrections_per_reading", 2):
                 break
-            if pid not in predictions:
+            if before not in predictions or position not in predictions:
                 continue
-
-            pred = predictions[pid]
-            if pred["confidence"] >= correction_threshold:
+            prediction = predictions[position]
+            alternative = self._alternative(predictions[before], prediction, settings)
+            if alternative is None:
                 continue
-
-            top_k = pred.get("top_k", [])
-            if not top_k or len(top_k) < 2:
-                continue
-
-            alternatives = [
-                alt for alt in top_k[1:] if alt["confidence"] >= min_alternative_confidence and alt["class"] != "NAN"
-            ]
-            if not alternatives:
-                continue
-
-            best_alt = None
-            best_score = 0
-
-            for alt in alternatives:
-                score = 0
-                total_with_alt = self._recalculate_with_replacement(predictions, pid, alt["class"], raw_values)
-                if total_with_alt is None:
-                    continue
-
-                # Signal 1: Previous value constraint
-                if not skip_previous_value_signal and self._meter_state.previous_value is not None:
-                    if raw_total < self._meter_state.previous_value and total_with_alt >= self._meter_state.previous_value:
-                        score += 1
-
-                # Signal 2: Expected rate
-                if expected_range is not None:
-                    min_exp, max_exp = expected_range
-                    if (raw_total < min_exp or raw_total > max_exp) and min_exp <= total_with_alt <= max_exp:
-                        score += 1
-
-                # Signal 3: Adjacent position consistency
-                if self._check_consistency_improvement(predictions, pid, alt["class"]):
-                    score += 1
-
-                # Signal 4: Cross-arrow consistency (BL-05)
-                if self._check_cross_arrow_consistency(predictions, pid, alt["class"]):
-                    score += 1
-
-                if score > best_score:
-                    best_score = score
-                    best_alt = alt
-
-            if best_alt is not None and best_score >= min_signal_agreement:
-                old_class = pred["class"]
-                old_conf = pred["confidence"]
-                pred["class"] = best_alt["class"]
-                pred["confidence"] = best_alt["confidence"]
-                pred.pop("digit", None)  # it belongs to the class before
-                pred["corrected_from"] = old_class
-                pred["corrected_confidence"] = old_conf
-                pred["correction_signals"] = best_score
-
-                msg = (
-                    f"Corrected {pid}: {old_class}\u2192{best_alt['class']} "
-                    f"(conf={old_conf:.2f}\u2192{best_alt['confidence']:.2f}, "
-                    f"signals={best_score}/{min_signal_agreement})"
-                )
-                corrections.append(
-                    note(msg, "corrected", position=pid, value=str(old_class), expected=str(best_alt["class"]))
-                )
-                logger.info(msg)
-
+            old_class, old_confidence = prediction["class"], prediction["confidence"]
+            prediction.update(
+                {
+                    "class": alternative["class"],
+                    "confidence": alternative["confidence"],
+                    "corrected_from": old_class,
+                    "corrected_confidence": old_confidence,
+                }
+            )
+            msg = (
+                f"Corrected {position}: {old_class}\u2192{alternative['class']} "
+                f"(conf={old_confidence:.2f}\u2192{alternative['confidence']:.2f}), it contradicted {before}"
+            )
+            corrections.append(
+                note(msg, "corrected", position=position, value=str(old_class), expected=str(alternative["class"]))
+            )
+            logger.info(msg)
         return corrections

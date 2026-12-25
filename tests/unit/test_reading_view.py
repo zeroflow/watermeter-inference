@@ -702,7 +702,7 @@ def test_separate_images_use_their_own_ids():
 def test_evidence():
     predictions = [
         {"id": "digit_3", "model": "digits", "class": "2", "confidence": 0.4, "image_base64": "ZDM="}
-        | {"corrected_from": "1", "corrected_confidence": 0.5, "correction_signals": 2},
+        | {"corrected_from": "1", "corrected_confidence": 0.5},
         {"id": "analog_1", "model": "arrows", "class": "3.04", "confidence": 0.8, "image_base64": "YTE="},
         {"id": "analog_2", "model": "arrows", "class": "0.4", "confidence": 0.79, "image_base64": "YTI="},
     ]

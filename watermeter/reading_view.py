@@ -218,7 +218,7 @@ def _corrected(f: dict, c: _Context) -> Item:
     position = c.label(f["position"])
     return Item(
         f"{position} was corrected",
-        f"{position} was read as {f['value']}, which does not fit the other positions. {f['expected']} was used.",
+        f"{position} was read as {f['value']}, which does not fit the dial before it. {f['expected']} was used.",
         _COMPARE,
         f["position"],
     )
@@ -460,7 +460,7 @@ def _findings(state: dict, health: HealthResult) -> list[dict]:
     findings += [{"kind": "other", "text": str(w)} for w in state.get("warnings") or [] if str(w) not in covered]
     if not health.problem:
         return findings
-    models_named = "no recognition models are loaded" in health.message
+    models_named = health.reason == "model_refused" or "no recognition models are loaded" in health.message
     return [
         f
         for f in findings

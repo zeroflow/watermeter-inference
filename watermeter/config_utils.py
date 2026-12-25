@@ -1211,24 +1211,24 @@ CONFIG_SCHEMA = {
         },
         "correction": {
             "type": "object",
-            "description": "Value correction using temporal and spatial context (BL-04)",
+            "description": "Correction of an unsure dial that contradicts the dial before it",
             "properties": {
                 "enabled": {
                     "type": "boolean",
-                    "description": "Enable confidence-weighted value correction",
+                    "description": "Correct dials of a dial model with 50 or 100 classes. Without effect for all others and for digits",
                     "default": False,
                 },
                 "confidence_threshold": {
                     "type": "number",
                     "minimum": 0,
                     "maximum": 1,
-                    "description": "Only correct positions with confidence below this threshold",
+                    "description": "Only correct dials with confidence below this threshold",
                 },
                 "min_signal_agreement": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 4,
-                    "description": "Minimum number of contextual signals that must agree to apply correction",
+                    "description": "Not used any more",
                 },
                 "min_alternative_confidence": {
                     "type": "number",
@@ -1239,13 +1239,13 @@ CONFIG_SCHEMA = {
                 "rate_tolerance_factor": {
                     "type": "number",
                     "minimum": 1.0,
-                    "description": "Multiplier for expected rate to define plausible window",
+                    "description": "Not used any more",
                 },
                 "max_corrections_per_reading": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 7,
-                    "description": "Maximum number of positions to correct per reading",
+                    "description": "Maximum number of dials to correct per reading",
                 },
                 "top_k": {
                     "type": "integer",
@@ -1257,7 +1257,7 @@ CONFIG_SCHEMA = {
                     "type": "number",
                     "minimum": 0,
                     "maximum": 1,
-                    "description": "Confidence gate for cross-arrow consistency signal",
+                    "description": "Minimum confidence of the dial before, which the correction relies on",
                 },
             },
         },

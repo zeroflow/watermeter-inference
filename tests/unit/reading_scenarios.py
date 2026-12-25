@@ -311,8 +311,8 @@ async def _corrected(b):
     async for step in _step(b, "accepted", 300):
         yield step
     yield "digit corrected", b.read(digits=("0", "1", "1"), confidence={"digit_3": 0.5}, top_k=ALTERNATIVE)
-    alternative = {"analog_1": [{"class": "3.1", "confidence": 0.4}]}
-    yield "dial corrected", b.read(dials=("2.1", "0.0", "0.0", "0.0"), confidence={"analog_1": 0.5}, top_k=alternative)
+    alternative = {"analog_2": [{"class": "1.0", "confidence": 0.4}]}
+    yield "dial corrected", b.read(dials=("3.1", "6.0", "0.0", "0.0"), confidence={"analog_2": 0.5}, top_k=alternative)
 
 
 async def _confirmation(b):

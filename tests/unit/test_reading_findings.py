@@ -57,6 +57,8 @@ def test_warnings_mqtt_payloads_and_status_fields_are_unchanged(tmp_path, monkey
     again with the code before that and differed only in the entries named here.
     Two entries changed with elapsed.py, "confirmation: declined" and "timed out", and only in
     last_valid_reading_age_seconds: it is the age of the value that counts again, not of the declined one.
+    One entry is a new step, "corrected: dial corrected": the last value is no reason for a correction any more, so the
+    step now shows a dial that contradicts the dial before it.
     """
     recorded = json.loads(GOLDEN.read_text())
     with patch.dict(health.ALIGNMENT_TEXTS, clear=True):

@@ -26,7 +26,7 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 - **Calibrated Arrow Reading** (`inference.arrows_mode: calibrated`, switchable on the ROI page): geometric needle reading around the calibrated pivot (parallax-corrected), interpolated between the detected scale ticks. The **Calib** tab collects frames (duration or frame target), calibrates automatically, shows a per-dial overlay preview and lets you correct the centre of a needle
 - **Live Dashboard**: The accepted reading as meter rollers with the camera image and raw value below each digit and dial. One status line says whether the value counts, what is unusual and what to do. Light and dark theme, usable on a phone
 - **Model Training**: Built-in web UI backed by PyTorch and timm; 16 architectures across 3 tiers; training queue with auto-benchmark after each job
-- **Smart Validation**: Multi-stage correction engine — spatial consistency checks, cross-arrow validation, temporal plausibility limits
+- **Smart Validation**: Digits and dials are checked against each other, and every reading against the last value and the possible flow
 - **MQTT Integration**: Publishes readings and status to Home Assistant via paho-mqtt v2; supports MQTT Discovery (20 entities auto-configured)
 - **Benchmarking**: Evaluate models against labeled ground truth datasets; persistent benchmark results per model
 - **Interactive Labeling**: One press labels a digit, two label a dial, with undo and skip (see [Labeling images](#labeling-images)); mislabel detection and deduplication
@@ -133,6 +133,20 @@ With `confirmation.enabled: true`, a question is sent from `confirmation.min_low
 
 **Upgrading.** Regression models need no new training. Earlier versions showed the position of the needle instead of a confidence: 0 % at 5.0 and 100 % at 0. Fewer dials are marked now, and fewer but more useful images are saved for labeling. If you lowered the threshold because of the old values, set it back. To be asked about every single uncertain position as before, set `confirmation.min_low_confidence_positions` to 1.
 
+### Correction of a Dial
+
+`correction.enabled` (off by default) is of little use, and you can leave it off. It replaces a dial that was read unsurely and contradicts the dial before it, for example the 0.01 dial read from the wrong end of its needle. This needs a dial model with 50 or 100 classes that you trained yourself. It changes nothing for digits, for the first dial, for dials read in whole or half steps, for regression models and in the modes `calibrated` and `opencv`. The last value plays no part.
+
+**Upgrading.** Earlier versions also corrected towards the last value. If that was wrong, right readings were turned into the wrong value, and nothing reported it. If you had switched the correction on, compare the value with the meter once. `min_signal_agreement` and `rate_tolerance_factor` have no effect any more and can stay in the configuration.
+
+### Model Files
+
+What a model is follows from the model itself: a dial model with one output reads positions, every other model reads classes. Its `metadata.json` only adds the names of the classes and the image size, which are copied to `config.yaml` when you activate it.
+
+- **Damaged or missing `metadata.json`.** The active model goes on reading, because its classes are in `config.yaml`. A model with a damaged file stays in the list of the Training page, but can only be activated after the file was restored.
+- **A model that does not fit is refused.** That is the case if it has another number of outputs than `inference.digits_classes` or `inference.arrows_classes` has entries, or if its `metadata.json` lists other classes or another order. The last value stays, and the problem sensor turns on at once with the reason `model_refused`. Activate another model, or correct the file or the list and restart the container.
+- **Upgrading.** Earlier versions used such a model all the same and could read wrong values with full confidence. If the problem `model_refused` appears after the update, that was the case before.
+
 ## Reading Health and Home Assistant Alerts
 
 The app decides once a minute, and after every reading, whether the displayed value can be trusted. While it cannot, the status line on Home shows the reason, and Home Assistant gets the same result.
@@ -147,6 +161,7 @@ The app decides once a minute, and after every reading, whether the displayed va
 | `reason` | When | Setting |
 |----------|------|---------|
 | `setup_incomplete` | Camera address, digit regions or models are missing | |
+| `model_refused` | The active digit or dial model exists but [cannot be used](#model-files), so no reading can run | |
 | `camera_address_refused` | The camera address is [not allowed](#addresses-the-server-contacts), so no reading can run until it is changed | `images.src` |
 | `pipeline_failed`, `pipeline_stale` | The camera, the alignment or the recognition failed; `stale` after many alignment failures in a row. A [missing or damaged reference image](#reference-image-and-alignment) counts as an alignment failure, and a recognition that does not answer for 2 minutes [restarts the app](DOCKER.md#restarts) | `alignment.max_consecutive_failures` |
 | `value_lost` | The stored meter value could not be read at the start, see [Lost value](#the-first-value). Reported at once | |
@@ -544,10 +559,11 @@ watermeter/
 ├── training_manager.py       # Training job orchestration + benchmark
 ├── training_core.py          # Low-level training primitives
 ├── model_manager.py          # Model metadata and lifecycle
+├── model_outputs.py          # Kind and classes of a model, from its outputs
 ├── config_utils.py           # YAML config read/write (ruamel.yaml)
 ├── persistence.py            # State persistence (JSON)
 ├── json_files.py             # Safe writing of JSON files, damaged ones are put aside
-├── correction.py             # Value correction engine
+├── correction.py             # Correction of an unsure dial by the dial before it
 ├── plausibility.py           # Temporal plausibility checks
 ├── whole_number.py           # Whole m³ from digit wheels, dials and the last value
 ├── confirmation.py           # HA user confirmation flow
@@ -650,7 +666,6 @@ Known documentation gaps:
 
 - [ ] Detailed leak detection configuration guide
 - [ ] User confirmation flow walkthrough
-- [ ] Correction engine algorithm description
 - [ ] Complete API endpoint documentation (the interactive API pages are disabled; see `watermeter/routes/` for now)
 
 ## License
