@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -350,6 +351,34 @@ def test_start_value_and_clock_reach_the_service(inputs, tmp_path):
     assert {r["status"] for r in replay(5000.0)} == {"rejected"}
     near = {r["accepted"] for r in replay(35.92)}
     assert len(near) == 1 and 35.92 < near.pop() < 36.05
+
+
+def test_monotonic_clock_follows_the_frames(tmp_path):
+    """The age of the last value comes from it. On the real one, hours between two frames would be milliseconds."""
+    from watermeter import elapsed, image_watch
+
+    with ci.replay_environment(tmp_path):
+        ci.FrameClock.current = datetime(2026, 1, 1, 23, 59)
+        start = elapsed.time.monotonic()
+        ci.FrameClock.current = datetime(2026, 1, 2, 0, 1)
+        assert elapsed.seconds_since(start) == 120
+        assert image_watch.time.monotonic() == start + 120
+    assert elapsed.time is image_watch.time is time
+
+
+def test_every_frame_reaches_the_service_as_its_own_image(inputs, tmp_path):
+    """Else no two readings agree, and a wrong start value is never corrected."""
+    root = tmp_path / "inputs"
+    shutil.copytree(inputs, root)
+    snapshot = (ROOT / "tests/fixtures/meter_snapshot.jpg").read_bytes()
+    for i in range(6):  # bytes after the end of a JPEG do not change the picture
+        (root / "frames" / "2026-01-02" / f"0100{i:02}_000000.jpg").write_bytes(snapshot + bytes([i]))
+    spec = json.loads((root / "spec.json").read_text())
+    spec["setups"], spec["crop_setups"] = [spec["setups"][2]], []
+    spec["sequences"][0]["start_value"] = 36.0
+    (root / "spec.json").write_text(json.dumps(spec))
+    records = list(_run(root, tmp_path / "out.json")["frames"]["opencv"]["day"].values())
+    assert [r["status"] for r in records] == ["rejected"] * 7 + ["accepted"] * 2  # the first three are one image
 
 
 def test_failed_inference_fails_the_run(inputs, tmp_path):

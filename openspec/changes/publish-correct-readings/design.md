@@ -286,6 +286,23 @@ The same scripts, on the code before group 3 and after it. The published value f
 
 **Steady flow for two hours,** at 1, 5 and 15 minutes between readings: up to 1.4 m³ per hour nothing waits at 1 and 5 minutes, except steps of exactly 0.1 m³ (1.2 m³ per hour at 5 minutes). No wait was longer than two readings. Not changed by D2: a flow above the hourly limit is refused as soon as the average is above it too, and at 15 minutes every flow above 0.6 m³ per hour is above `max_rate_per_reading` and refused until it ends.
 
+### Final check (all groups, with the hold of D1)
+
+`scripts/replay_archive.py`, on the code before group 1 and after group 4: the same recognised frames through `process_reading` of both, starting with a value entered by hand. A frame is wrong if the value is more than 0.015 m³ away from the running median of the OpenCV totals.
+
+| Dials | Frames | Refused | Waiting | Longest row without an accepted one | Accepted value wrong | Published value wrong |
+|---|---|---|---|---|---|---|
+| calibrated | all 875 | 5 → 0 | 0 → 1 | 5 → 1 | 6 → 0 | 868 → 0 |
+| model | all 875 | 112 → 35 | 0 → 20 | 5 → 5 | 97 → 0 | 870 → 0 |
+| opencv | all 875 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| calibrated | every fifth | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| model | every fifth | 37 → 18 | 0 → 4 | 5 → 5 | 33 → 10 | 174 → 174 |
+| opencv | every fifth | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+
+The accepted value is as good as in "Measured effect" in every row. **The published value is not better than before in one row:** the model and every fifth frame. There, one error of 0.1 m³ gets through, and the published value is held (D1) until 0.1 m³ of water has been used, which did not happen in the rest of these 15 hours.
+
+Every fifth frame can start at five different frames. Of these 15 runs (three modes), 6 had a wrong published value for most of the time before and 4 have it now: three with the model and one with calibrated dials. In all four the first dial is misread while 0.01 m³ flows, in the first minutes of the archive. This is the limit named in D2, "an error of 0.1 m³ while water flows": the step is no multiple of 0.1 m³ and its flow stays below 1.5 m³ per hour at 5 minutes. The accepted value is right again after 6 to 10 readings. During the hold, the status and the raw sensor show the right value, but the health result is `ok`. With one reading per minute the same error has a flow above the limit and waits.
+
 ## Risks / Trade-offs
 
 - [A correction shows as a negative bar in the energy dashboard] → Intended; the sum is right. README explains it.
