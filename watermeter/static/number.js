@@ -18,7 +18,8 @@
         return isFinite(value) ? value : null;
     }
 
-    function setError(input, message) {
+    /** Marks a field and explains the problem below it; an empty message removes both. */
+    function mark(input, message) {
         var id = input.id + '-error';
         var element = document.getElementById(id);
         // The field may already refer to a hint
@@ -55,9 +56,9 @@
         if (value === null) message = 'Enter a number such as 12.5 or 12,5, without thousands separators.';
         else if (min !== undefined && value < min) message = 'Enter a number of at least ' + min + '.';
         else if (max !== undefined && value > max) message = 'Enter a number of at most ' + max + '.';
-        setError(input, message);
+        mark(input, message);
         return message ? null : value;
     }
 
-    window.wmNumber = { parse: parse, read: read };
+    window.wmNumber = { parse: parse, read: read, mark: mark };
 })();

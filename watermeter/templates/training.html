@@ -4,1356 +4,337 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Training - AI Water Meter</title>
+    <title>Training - Watermeter</title>
     {% include '_theme.html' %}
-    <style>
-        .training-content {
-            padding: 24px 12px;
-            display: grid;
-            gap: 24px;
-        }
-
-        .section {
-            min-width: 0;
-            background: var(--bg-surface-raised);
-            border-radius: 12px;
-            padding: 20px 16px;
-        }
-
-        .section h2 {
-            margin: 0 0 16px 0;
-            font-size: 18px;
-            color: var(--text-dark);
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        /* Compact stats section */
-        .section-compact {
-            padding: 16px 24px;
-        }
-
-        .section-compact h2 {
-            margin-bottom: 10px;
-        }
-
-        .section-compact .stats-grid {
-            gap: 16px;
-        }
-
-        .section-compact .class-bars {
-            gap: 3px;
-        }
-
-        .section-compact .class-bar .bar-container {
-            height: 16px;
-        }
-
-        .section-compact .class-bar .label,
-        .section-compact .class-bar .count {
-            font-size: 12px;
-        }
-
-        .section-compact .stats-summary {
-            margin-top: 8px;
-            padding-top: 8px;
-        }
-
-        .section-compact .arrow-group summary .bar-container {
-            height: 16px;
-        }
-
-        .section-compact .arrow-group .sub-bars .class-bar .bar-container {
-            height: 12px;
-        }
-
-        /* Queue items */
-        .queue-item {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 10px 12px;
-            background: var(--bg-light);
-            border-radius: 8px;
-            margin-bottom: 8px;
-            font-size: 13px;
-        }
-
-        /* A matrix can queue many jobs: scroll the list, keep Clear Queue and the progress in reach */
-        #queue-container {
-            max-height: 400px;
-            overflow-y: auto;
-        }
-
-        .queue-item .queue-info {
-            display: flex;
-            gap: 12px;
-            flex-wrap: wrap;
-        }
-
-        .queue-item .queue-info span {
-            color: var(--text-dark);
-        }
-
-        /* Log section at bottom */
-        .log-section {
-            display: none;
-        }
-
-        .log-section.visible {
-            display: block;
-        }
-
-        .section h2 .badge {
-            font-size: 12px;
-            padding: 2px 8px;
-            border-radius: 4px;
-            font-weight: 600;
-        }
-
-        .badge-running {
-            background: var(--success);
-            color: var(--text-on-success);
-            animation: pulse 2s infinite;
-        }
-
-        @keyframes pulse {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.8; }
-        }
-
-        .badge-idle {
-            background: transparent;
-            border: 1px solid var(--border);
-            color: var(--text-dark);
-        }
-
-        .badge-completed {
-            background: var(--success);
-            color: var(--text-on-success);
-        }
-
-        /* Training Data Stats */
-        .stats-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
-            gap: 16px;
-        }
-
-        .stats-column h3 {
-            margin: 0 0 12px 0;
-            font-size: 14px;
-            color: var(--text-light);
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-
-        .class-bars {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-
-        .class-bar {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .class-bar .label {
-            width: 40px;
-            font-size: 13px;
-            font-weight: 600;
-            color: var(--text-dark);
-            text-align: right;
-        }
-
-        .class-bar .bar-container {
-            flex: 1;
-            height: 20px;
-            background: var(--bg-inset);
-            border-radius: 4px;
-            overflow: hidden;
-        }
-
-        .class-bar .bar-fill {
-            height: 100%;
-            background: var(--success);
-            border-radius: 4px;
-            transition: width 0.3s ease;
-            min-width: 2px;
-        }
-
-        .class-bar .count {
-            width: 50px;
-            font-size: 13px;
-            color: var(--text-light);
-        }
-
-        /* Collapsible arrow groups */
-        .arrow-group {
-            margin-bottom: 4px;
-        }
-
-        .arrow-group summary {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            cursor: pointer;
-            list-style: none;
-            padding: 4px 0;
-        }
-
-        .arrow-group summary::-webkit-details-marker {
-            display: none;
-        }
-
-        .arrow-group summary .expand-icon {
-            width: 16px;
-            font-size: 10px;
-            color: var(--text-light);
-            transition: transform 0.2s;
-        }
-
-        .arrow-group[open] summary .expand-icon {
-            transform: rotate(90deg);
-        }
-
-        .arrow-group summary .label {
-            width: 30px;
-            font-size: 13px;
-            font-weight: 600;
-            color: var(--text-dark);
-            text-align: right;
-        }
-
-        .arrow-group summary .bar-container {
-            flex: 1;
-            height: 20px;
-            background: var(--bg-inset);
-            border-radius: 4px;
-            overflow: hidden;
-        }
-
-        .arrow-group summary .bar-fill {
-            height: 100%;
-            background: var(--success);
-            border-radius: 4px;
-            transition: width 0.3s ease;
-            min-width: 2px;
-        }
-
-        .arrow-group summary .count {
-            width: 50px;
-            font-size: 13px;
-            color: var(--text-light);
-        }
-
-        .arrow-group .sub-bars {
-            margin-left: 24px;
-            padding: 4px 0 8px 0;
-            display: flex;
-            flex-direction: column;
-            gap: 3px;
-        }
-
-        .arrow-group .sub-bars .class-bar {
-            opacity: 0.8;
-        }
-
-        .arrow-group .sub-bars .class-bar .bar-container {
-            height: 14px;
-        }
-
-        .arrow-group .sub-bars .class-bar .label {
-            font-size: 11px;
-            width: 30px;
-        }
-
-        .arrow-group .sub-bars .class-bar .count {
-            font-size: 11px;
-        }
-
-        .stats-summary {
-            margin-top: 12px;
-            padding-top: 12px;
-            border-top: 1px solid var(--border);
-            display: flex;
-            gap: 24px;
-            font-size: 14px;
-        }
-
-        .stats-summary .stat {
-            display: flex;
-            gap: 6px;
-        }
-
-        .stats-summary .stat-label {
-            color: var(--text-light);
-        }
-
-        .stats-summary .stat-value {
-            font-weight: 600;
-            color: var(--text-dark);
-        }
-
-        /* Training Form */
-        .form-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 16px;
-        }
-
-        .wm-field.full-width {
-            grid-column: 1 / -1;
-        }
-
-        /* Architecture combobox */
-        .arch-combobox {
-            position: relative;
-        }
-        .arch-dropdown {
-            display: none;
-            position: absolute;
-            top: 100%;
-            left: 0;
-            right: 0;
-            max-height: 560px;
-            overflow-y: auto;
-            background: var(--bg-surface);
-            border: 2px solid var(--primary);
-            border-top: none;
-            border-radius: 0 0 8px 8px;
-            z-index: 100;
-        }
-        .arch-dropdown.open {
-            display: block;
-        }
-        .arch-group-label {
-            padding: 6px 12px;
-            font-size: 11px;
-            font-weight: 700;
-            text-transform: uppercase;
-            color: var(--text-light);
-            background: var(--bg-alt);
-        }
-        .arch-option {
-            padding: 6px 12px;
-            cursor: pointer;
-            display: flex;
-            flex-direction: column;
-        }
-        .arch-option:hover {
-            background: var(--primary);
-            color: var(--text-on-primary);
-        }
-        .arch-option .arch-label {
-            font-size: 13px;
-        }
-        .arch-option .arch-sub {
-            font-size: 11px;
-            color: var(--text-light);
-        }
-        .arch-option:hover .arch-sub {
-            color: inherit;
-        }
-        .arch-search-info {
-            padding: 6px 12px;
-            font-size: 11px;
-            color: var(--text-light);
-            background: var(--bg-alt);
-            border-bottom: 1px solid var(--border);
-        }
-
-        .wm-field .hint {
-            font-size: 12px;
-            color: var(--text-light);
-        }
-
-        .form-actions {
-            margin-top: 16px;
-            display: flex;
-            flex-wrap: wrap;
-            gap: 12px;
-        }
-
-        /* Training Progress */
-        .progress-section {
-            display: none;
-        }
-
-        .progress-section.visible {
-            display: block;
-        }
-
-        .progress-header {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 16px;
-        }
-
-        .progress-status {
-            font-size: 14px;
-            color: var(--text-light);
-        }
-
-        .progress-status strong {
-            color: var(--text-dark);
-        }
-
-        .progress-bars {
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-            margin-bottom: 16px;
-        }
-
-        .progress-item {
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-
-        .progress-item .progress-label {
-            display: flex;
-            justify-content: space-between;
-            font-size: 13px;
-        }
-
-        .progress-item .progress-label .name {
-            color: var(--text-dark);
-            font-weight: 500;
-        }
-
-        .progress-item .progress-label .value {
-            color: var(--text-light);
-        }
-
-        .progress-bar-container {
-            height: 8px;
-            background: var(--bg-inset);
-            border-radius: 4px;
-            overflow: hidden;
-        }
-
-        .progress-bar-fill {
-            height: 100%;
-            background: var(--primary);
-            border-radius: 4px;
-            transition: width 0.3s ease;
-        }
-
-        .progress-metrics {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 24px;
-            margin-bottom: 16px;
-            padding: 12px;
-            background: var(--bg-light);
-            border-radius: 8px;
-        }
-
-        .metric {
-            display: flex;
-            flex-direction: column;
-        }
-
-        .metric .metric-label {
-            font-size: 12px;
-            color: var(--text-light);
-            text-transform: uppercase;
-        }
-
-        .metric .metric-value {
-            font-size: 18px;
-            font-weight: 600;
-            color: var(--text-dark);
-        }
-
-        .log-viewer {
-            background: var(--bg-inset);
-            border-radius: 8px;
-            padding: 12px;
-            max-height: 200px;
-            overflow-y: auto;
-            font-family: var(--font-mono);
-            font-size: 12px;
-            color: var(--text-dark);
-        }
-
-        .log-viewer .log-line {
-            padding: 2px 0;
-            white-space: pre-wrap;
-            word-break: break-all;
-        }
-
-        /* Model List */
-        .model-table-wrap {
-            overflow-x: auto;
-        }
-
-        .model-table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        .model-table th,
-        .model-table td {
-            padding: 10px 8px;
-            text-align: left;
-            border-bottom: 1px solid var(--border);
-        }
-
-        .model-table th {
-            font-size: 12px;
-            font-weight: 600;
-            color: var(--text-light);
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            cursor: pointer;
-            user-select: none;
-            white-space: nowrap;
-        }
-
-        .model-table th:last-child {
-            cursor: default;
-            width: 1%;
-            white-space: nowrap;
-        }
-
-        .model-table th .sort-icon {
-            font-size: 10px;
-            margin-left: 4px;
-            opacity: 0.75;
-        }
-
-        .model-table th.sorted .sort-icon {
-            opacity: 1;
-        }
-
-        .model-table td {
-            font-size: 14px;
-            color: var(--text-dark);
-        }
-
-        .model-table tr:last-child td {
-            border-bottom: none;
-        }
-
-        .model-table .model-name {
-            font-weight: 600;
-        }
-
-        .model-table .model-type {
-            display: inline-block;
-            padding: 2px 8px;
-            border-radius: 4px;
-            font-size: 11px;
-            font-weight: 600;
-            text-transform: uppercase;
-        }
-
-        .model-table .model-type.digits {
-            background: var(--success-bg);
-            color: var(--success-text);
-        }
-
-        .model-table .model-type.arrows {
-            background: var(--info-bg);
-            color: var(--info-text);
-        }
-
-        /* Log viewer modal */
-        .log-modal-overlay {
-            display: none;
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(0, 0, 0, 0.5);
-            z-index: 1000;
-            justify-content: center;
-            align-items: center;
-        }
-
-        .log-modal-overlay.visible {
-            display: flex;
-        }
-
-        .log-modal {
-            background: var(--bg-surface);
-            border-radius: 12px;
-            width: 90%;
-            max-width: 800px;
-            max-height: 80vh;
-            display: flex;
-            flex-direction: column;
-        }
-
-        .log-modal-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 16px 20px;
-            border-bottom: 1px solid var(--border);
-        }
-
-        .log-modal-header h3 {
-            margin: 0;
-            font-size: 16px;
-        }
-
-        .log-modal-body {
-            padding: 16px 20px;
-            overflow-y: auto;
-            flex: 1;
-            font-family: var(--font-mono);
-            font-size: 12px;
-            line-height: 1.6;
-            background: var(--bg-inset);
-            color: var(--text-dark);
-        }
-
-        .log-modal-body .log-line {
-            white-space: pre-wrap;
-            word-break: break-all;
-        }
-
-        .model-actions {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            min-width: 230px; /* two buttons side by side */
-        }
-
-        .model-actions button {
-            flex: 1 1 40%;
-            white-space: nowrap;
-        }
-
-        /* Benchmark Progress */
-        .benchmark-section {
-            display: none;
-        }
-
-        .benchmark-section.visible {
-            display: block;
-        }
-
-        .accuracy-cell {
-            font-weight: 700;
-        }
-
-        .accuracy-cell.good {
-            color: var(--success);
-        }
-
-        .accuracy-cell.warning {
-            color: var(--warning);
-        }
-
-        .accuracy-cell.bad {
-            color: var(--danger);
-        }
-
-        .accuracy-detail {
-            font-size: 0.78em;
-            font-weight: 400;
-            color: var(--text-light);
-            white-space: nowrap;
-        }
-
-        .empty-state {
-            text-align: center;
-            padding: 32px;
-            color: var(--text-light);
-        }
-
-        .empty-state p {
-            margin: 0;
-        }
-
-        /* Matrix Training Mode */
-        .mode-toggle {
-            display: flex;
-            gap: 16px;
-        }
-        .checkbox-group {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 12px;
-        }
-        .tag-list {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px;
-            margin-bottom: 8px;
-        }
-        .arch-tag {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            padding: 4px 8px;
-            background: var(--bg-alt);
-            border: 1px solid var(--border);
-            border-radius: 4px;
-            font-size: 12px;
-        }
-        .arch-tag-remove {
-            cursor: pointer;
-            color: var(--text-light);
-            font-weight: bold;
-        }
-        .arch-tag-remove:hover {
-            color: var(--text-dark);
-        }
-        .quick-add {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px;
-            margin-top: 6px;
-        }
-        .matrix-summary {
-            padding: 12px;
-            background: var(--bg-alt);
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            margin-top: 12px;
-            font-size: 14px;
-        }
-        .training-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-        }
-        .training-header h2 {
-            margin: 0;
-        }
-
-        /* Tabs for model types */
-        .tabs {
-            display: flex;
-            gap: 4px;
-            margin-bottom: 16px;
-            border-bottom: 2px solid var(--border);
-        }
-
-        .tab {
-            min-height: 44px;
-            padding: 10px 20px;
-            background: none;
-            border: none;
-            font-family: inherit;
-            font-size: 14px;
-            font-weight: 500;
-            color: var(--text-light);
-            cursor: pointer;
-            margin-bottom: -2px;
-            border-bottom: 2px solid transparent;
-            transition: all 0.2s;
-        }
-
-        .tab:hover {
-            color: var(--text-dark);
-        }
-
-        .tab.active {
-            color: var(--primary);
-            border-bottom-color: var(--primary);
-        }
-
-        /* Responsive - narrow/mobile */
-        @media (max-width: 900px) {
-            .training-content {
-                padding: 8px;
-                gap: 12px;
-                overflow-x: hidden;
-            }
-
-            .section {
-                padding: 12px;
-            }
-
-            .section h2 {
-                font-size: 16px;
-            }
-
-            .stats-grid {
-                grid-template-columns: 1fr;
-                gap: 16px;
-            }
-
-            .stats-summary {
-                flex-direction: column;
-                gap: 8px;
-            }
-
-            .form-grid {
-                grid-template-columns: 1fr;
-            }
-
-            .form-actions {
-                flex-direction: column;
-            }
-
-            .form-actions .wm-btn {
-                width: 100%;
-            }
-
-            .progress-metrics {
-                flex-wrap: wrap;
-                gap: 12px;
-                padding: 10px;
-            }
-
-            .metric .metric-value {
-                font-size: 16px;
-            }
-
-            .progress-header {
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 12px;
-            }
-
-            .progress-header .wm-btn {
-                width: 100%;
-            }
-
-            .log-viewer {
-                font-size: 11px;
-                max-height: 150px;
-            }
-
-            /* Model table -> card layout on mobile */
-            .model-table thead {
-                display: none;
-            }
-
-            .model-table,
-            .model-table tbody,
-            .model-table tr,
-            .model-table td {
-                display: block;
-                width: 100%;
-            }
-
-            .model-table tr {
-                background: var(--bg-light);
-                border-radius: 8px;
-                padding: 12px;
-                margin-bottom: 12px;
-                border-bottom: none;
-            }
-
-            .model-table td {
-                padding: 4px 0;
-                border-bottom: none;
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                font-size: 13px;
-                word-break: break-word;
-                overflow-wrap: anywhere;
-            }
-
-            .model-table td::before {
-                font-size: 11px;
-                font-weight: 600;
-                color: var(--text-light);
-                text-transform: uppercase;
-                letter-spacing: 0.5px;
-                flex-shrink: 0;
-                margin-right: 8px;
-            }
-
-            .model-table td:nth-child(1)::before { content: "Name"; }
-            .model-table td:nth-child(2)::before { content: "Type"; }
-            .model-table td:nth-child(3)::before { content: "Arch"; }
-            .model-table td:nth-child(4)::before { content: "Res"; }
-            .model-table td:nth-child(5)::before { content: "Samples"; }
-            .model-table td:nth-child(6)::before { content: "Accuracy"; }
-            .model-table td:nth-child(7)::before { content: "Inf. Time"; }
-            .model-table td:nth-child(8)::before { content: "Created"; }
-
-            .model-table td:nth-child(9) {
-                padding-top: 8px;
-            }
-
-            .model-table td:nth-child(9)::before {
-                display: none;
-            }
-
-            .model-actions {
-                width: 100%;
-                flex-direction: row;
-                flex-wrap: wrap;
-            }
-
-            .model-actions button {
-                min-width: 0;
-            }
-
-            .tabs {
-                overflow-x: auto;
-                -webkit-overflow-scrolling: touch;
-            }
-
-            .tab {
-                padding: 10px 16px;
-                white-space: nowrap;
-            }
-
-        }
-
-        .stats-actions {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            margin-top: 12px;
-            padding-top: 12px;
-            border-top: 1px solid var(--border);
-        }
-
-        .dedup-status {
-            font-size: 0.85rem;
-            color: var(--text-light);
-        }
-    </style>
 </head>
-<body>
+<body class="wm">
     {% include '_nav.html' %}
-    <div class="container">
-        <header>
-            <h1>Training</h1>
-            <div class="header-actions">
-                <span id="training-status-badge" class="badge badge-idle">Training: Idle</span>
+    <main class="wm-main training">
+        <h1>Training</h1>
+
+        {# Only while there are no labelled images; shown by training.js #}
+        <section id="introduction" class="group" aria-labelledby="introduction-title" hidden>
+            <h2 id="introduction-title">Getting started</h2>
+            <p>A model learns from labelled images. There are none yet. Images of your own meter give the best results:</p>
+            <ol>
+                <li>Set up the regions of your meter on the <a href="/roi-config">ROI page</a>.</li>
+                <li>Let the app read for a while. It collects images that it is unsure about.</li>
+                <li>Label them on the <a href="/label">Label page</a>.</li>
+                <li>Train a model on this page.</li>
+            </ol>
+            <p>To start faster, upload images of other meters or generate some below.</p>
+        </section>
+
+        <section id="stats-section" class="group" aria-labelledby="stats-title">
+            <h2 id="stats-title">Labelled images</h2>
+            <p id="stats-message" role="status">Counting the images</p>
+            <div id="stats" class="charts" hidden>
+                <div class="group">
+                    <h3>Digits</h3>
+                    <div id="digits-stats" class="group"></div>
+                </div>
+                <div class="group">
+                    <h3>Dials</h3>
+                    <div id="arrows-stats" class="group"></div>
+                </div>
             </div>
-        </header>
+            <p id="stats-minimum" class="wm-muted" hidden></p>
+            <p id="stats-totals" hidden><span id="total-labeled" class="wm-num"></span> labelled, <span id="total-unlabeled" class="wm-num"></span> waiting on the <a href="/label">Label page</a></p>
+            <div class="actions">
+                <a href="/training/explore" class="wm-btn">Explore images</a>
+                <button type="button" class="wm-btn" id="dedup-btn">Delete duplicates of waiting images</button>
+            </div>
+            <div id="dedup-status" role="status"></div>
+        </section>
 
-        <div id="message" class="wm-status wm-toast" role="status"></div>
-
-        <main class="training-content">
-            <!-- Getting Started Guide -->
-            <section class="section">
-                <h2>Getting Started</h2>
-                <details id="getting-started-details" open>
-                    <summary style="cursor: pointer; font-weight: 600; margin-bottom: 12px;">How to get training data</summary>
-                    <div class="getting-started-content">
-                        <h4 style="margin: 16px 0 8px 0; color: var(--primary);">Option A: Collect your own data (recommended)</h4>
-                        <p style="margin-bottom: 12px;">Connect your AI-on-the-edge (AIOTE) device, configure ROIs,
-                           and use the labeling interface to collect and label images.
-                           This produces the highest quality models for your specific meter.</p>
-                        <ol style="padding-left: 24px; margin-bottom: 16px;">
-                            <li style="margin-bottom: 6px;">Configure your meter in <a href="/roi-config" style="color: var(--primary);">ROI Config</a></li>
-                            <li style="margin-bottom: 6px;">Let the system collect low-confidence images automatically</li>
-                            <li style="margin-bottom: 6px;">Label images in the <a href="/label" style="color: var(--primary);">Labeling</a> interface</li>
-                            <li style="margin-bottom: 6px;">Train a model below</li>
-                        </ol>
-
-                        <h4 style="margin: 16px 0 8px 0; color: var(--primary);">Option B: Upload community reference data</h4>
-                        <p style="margin-bottom: 12px;">Download a ZIP of training images from one of these community repos,
-                           then upload it here:</p>
-                        <ul class="repo-links">
-                            <li><strong>Digits (0-9):</strong>
-                                <a href="https://github.com/jomjol/neural-network-digital-counter-readout/archive/refs/heads/master.zip"
-                                   target="_blank" rel="noopener" style="color: var(--primary);">Download ZIP</a>
-                                (9.6 MB, ~1162 images)
-                                &mdash; <a href="https://github.com/jomjol/neural-network-digital-counter-readout"
-                                     target="_blank" rel="noopener" style="color: var(--text-light);">Repository</a>
-                            </li>
-                            <li><strong>Analog dials (0.0-9.9):</strong>
-                                <a href="https://github.com/jomjol/neural-network-analog-needle-readout/archive/refs/heads/main.zip"
-                                   target="_blank" rel="noopener" style="color: var(--primary);">Download ZIP</a>
-                                (127 MB, ~2493 images)
-                                &mdash; <a href="https://github.com/jomjol/neural-network-analog-needle-readout"
-                                     target="_blank" rel="noopener" style="color: var(--text-light);">Repository</a>
-                            </li>
-                        </ul>
-
-                        <div class="upload-area">
-                            <label for="data-type-select">Upload as:</label>
+        <details id="add-data">
+            <summary><h2>Add data</h2></summary>
+            <div class="group">
+                <h3>Upload a ZIP file</h3>
+                <p>It holds one folder per class, or files that start with their class, such as <code>3_image.jpg</code> or <code>5.7_image.jpg</code>. The makers of AI-on-the-edge share two collections:</p>
+                <ul>
+                    <li>Digits, 9.6 MB, about 1160 images:
+                        <a href="https://github.com/jomjol/neural-network-digital-counter-readout/archive/refs/heads/master.zip" target="_blank" rel="noopener">download digits</a>,
+                        <a href="https://github.com/jomjol/neural-network-digital-counter-readout" target="_blank" rel="noopener">about the digits</a></li>
+                    <li>Dials, 127 MB, about 2490 images:
+                        <a href="https://github.com/jomjol/neural-network-analog-needle-readout/archive/refs/heads/main.zip" target="_blank" rel="noopener">download dials</a>,
+                        <a href="https://github.com/jomjol/neural-network-analog-needle-readout" target="_blank" rel="noopener">about the dials</a></li>
+                </ul>
+                <p class="wm-muted">These collections have no explicit licence. Use them only for yourself; see the
+                    <a href="https://github.com/jomjol/AI-on-the-edge-device/issues/4041" target="_blank" rel="noopener">question about the licence</a>.</p>
+                <form id="upload-form" class="group">
+                    <div class="fields">
+                        <div class="wm-field">
+                            <label for="data-type-select">Images show</label>
                             <select id="data-type-select" class="wm-input">
                                 <option value="digits">Digits</option>
-                                <option value="arrows">Analog / Arrows</option>
-                            </select>
-                            <input type="file" id="training-data-zip" accept=".zip" aria-label="ZIP file" class="wm-file">
-                            <button id="upload-data-btn" class="wm-btn"
-                                    onclick="uploadTrainingData()">Upload ZIP</button>
-                        </div>
-                        <div id="upload-status" role="status"></div>
-                        <div id="upload-progress" style="display:none">
-                            <progress id="upload-progress-bar" max="100" value="0"></progress>
-                            <span id="upload-progress-text"></span>
-                        </div>
-
-                        <p class="license-notice"><strong>Note:</strong> The community repos above have
-                           no explicit license. Use for personal/local training only.
-                           <a href="https://github.com/jomjol/AI-on-the-edge-device/issues/4041"
-                              target="_blank" rel="noopener" style="color: var(--text-dark);">License tracking issue</a></p>
-
-                        <h4 style="margin: 16px 0 8px 0; color: var(--primary);">Option C: Generate synthetic data</h4>
-                        <p style="margin-bottom: 12px;">Generate license-free synthetic training images with realistic transforms.
-                           Good as a starting point — combine with real photos for best results.</p>
-                        <form id="synthetic-form" onsubmit="startSyntheticGeneration(event)">
-                            <div class="form-grid">
-                                <div class="wm-field">
-                                    <label for="synth-type">Type</label>
-                                    <select id="synth-type" class="wm-input">
-                                        <option value="digits">Digits</option>
-                                        <option value="arrows">Arrows</option>
-                                        <option value="both" selected>Both</option>
-                                    </select>
-                                </div>
-                                <div class="wm-field">
-                                    <label for="synth-count">Images per Class</label>
-                                    <input type="number" id="synth-count" value="500" min="1" max="10000" step="1" class="wm-input">
-                                </div>
-                                <div class="wm-field">
-                                    <label for="synth-seed">Seed</label>
-                                    <input type="number" id="synth-seed" value="42" min="0" step="1" class="wm-input">
-                                </div>
-                            </div>
-                            <div class="form-actions">
-                                <button type="submit" class="wm-btn" id="synth-generate-btn">Generate</button>
-                                <button type="button" class="wm-btn" id="synth-delete-btn"
-                                        onclick="deleteSyntheticData()">Delete Synthetic Data</button>
-                            </div>
-                        </form>
-                        <div id="synth-progress-section" class="progress-section">
-                            <div class="progress-item">
-                                <div class="progress-label">
-                                    <span class="name" id="synth-progress-message">Generating...</span>
-                                    <span class="value" id="synth-progress-text">0%</span>
-                                </div>
-                                <div class="progress-bar-container">
-                                    <div class="progress-bar-fill" id="synth-progress-bar" style="width: 0%"></div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <h4 style="margin: 16px 0 8px 0; color: var(--primary);">Option D: Import a pre-trained model</h4>
-                        <p style="margin-bottom: 12px;">If someone shares an exported model (.xml + .bin + metadata.json),
-                           place the files in <code style="background: var(--bg-light); padding: 2px 6px; border-radius: 3px; font-family: var(--font-mono);">/app/models/digits/&lt;model_id&gt;/</code> or
-                           <code style="background: var(--bg-light); padding: 2px 6px; border-radius: 3px; font-family: var(--font-mono);">/app/models/arrows/&lt;model_id&gt;/</code> and activate it
-                           in the Models section below.</p>
-                    </div>
-                </details>
-            </section>
-
-            <!-- Training Data Stats -->
-            <section class="section section-compact" id="stats-section">
-                <h2>Training Data</h2>
-                <div class="stats-grid">
-                    <div class="stats-column">
-                        <h3>Digits (0-9, NAN)</h3>
-                        <div id="digits-stats" class="class-bars">
-                            <div class="empty-state"><p>Loading...</p></div>
-                        </div>
-                    </div>
-                    <div class="stats-column">
-                        <h3>Arrows (0.0-9.9)</h3>
-                        <div id="arrows-stats" class="class-bars">
-                            <div class="empty-state"><p>Loading...</p></div>
-                        </div>
-                    </div>
-                </div>
-                <div class="stats-summary">
-                    <div class="stat">
-                        <span class="stat-label">Total Labeled:</span>
-                        <span class="stat-value" id="total-labeled">-</span>
-                    </div>
-                    <div class="stat">
-                        <span class="stat-label">Unlabeled:</span>
-                        <span class="stat-value" id="total-unlabeled">-</span>
-                    </div>
-                </div>
-                <div class="stats-actions">
-                    <a href="/training/explore" class="wm-btn">Explore &amp; Tune</a>
-                    <button class="wm-btn" id="dedup-btn" onclick="runDedup()" title="Remove near-duplicate images from the input queue">
-                        Deduplicate Input Queue
-                    </button>
-                    <span id="dedup-status" class="dedup-status"></span>
-                </div>
-            </section>
-
-            <!-- Training Configuration -->
-            <section class="section" id="training-form-section">
-                <div class="training-header">
-                    <h2>Start Training</h2>
-                    <div class="mode-toggle">
-                        <label class="wm-check"><input type="radio" name="training-mode-select" value="single" checked onchange="onTrainingModeToggle(this.value)"> Single</label>
-                        <label class="wm-check"><input type="radio" name="training-mode-select" value="matrix" onchange="onTrainingModeToggle(this.value)"> Matrix</label>
-                    </div>
-                </div>
-                <form id="training-form" onsubmit="startTraining(event)">
-                    <div class="form-grid">
-                        <!-- Single mode: Model Type -->
-                        <div class="wm-field single-only">
-                            <label for="model-type">Model Type</label>
-                            <select id="model-type" required onchange="onModelTypeChange()" class="wm-input">
-                                <option value="digits">Digits</option>
-                                <option value="arrows">Arrows</option>
+                                <option value="arrows">Dials</option>
                             </select>
                         </div>
-                        <!-- Single mode: Architecture -->
-                        <div class="wm-field single-only">
-                            <label for="arch-search">Architecture</label>
-                            <input type="hidden" id="architecture" value="resnet18">
-                            <div class="arch-combobox">
-                                <input type="text" id="arch-search" placeholder="Search timm models..." value="ResNet-18" autocomplete="off" class="wm-input">
-                                <div class="arch-dropdown" id="arch-dropdown"></div>
-                            </div>
-                        </div>
-                        <!-- Single mode: Resolution -->
-                        <div class="wm-field single-only">
-                            <label for="resolution">Resolution</label>
-                            <select id="resolution" required class="wm-input">
-                                <option value="128" selected>128px</option>
-                                <option value="160">160px</option>
-                                <option value="192">192px</option>
-                                <option value="224">224px</option>
-                            </select>
-                        </div>
-
-                        <!-- Matrix mode: Model Types (checkboxes) -->
-                        <div class="wm-field matrix-only" id="matrix-model-types" style="display:none">
-                            <label>Model Types</label>
-                            <div class="checkbox-group">
-                                <label class="wm-check"><input type="checkbox" value="digits" checked onchange="onMatrixModelTypeChange(); updateMatrixSummary()"> Digits</label>
-                                <label class="wm-check"><input type="checkbox" value="arrows" onchange="onMatrixModelTypeChange(); updateMatrixSummary()"> Arrows</label>
-                            </div>
-                        </div>
-                        <!-- Matrix mode: Architectures (tags) -->
-                        <div class="wm-field full-width matrix-only" id="matrix-architectures" style="display:none">
-                            <label>Architectures</label>
-                            <div id="matrix-arch-tags" class="tag-list"></div>
-                            <div class="arch-combobox" id="matrix-arch-combobox">
-                                <input type="text" id="matrix-arch-search" placeholder="Search and add models..." autocomplete="off" class="wm-input">
-                                <div class="arch-dropdown" id="matrix-arch-dropdown"></div>
-                            </div>
-                            <div class="quick-add">
-                                <button type="button" class="wm-btn small" onclick="matrixAddGroup('Lightweight')">+ Lightweight</button>
-                                <button type="button" class="wm-btn small" onclick="matrixAddGroup('Medium')">+ Medium</button>
-                                <button type="button" class="wm-btn small" onclick="matrixAddGroup('Heavy')">+ Heavy</button>
-                                <button type="button" class="wm-btn small" onclick="matrixAddGroup('all')">+ All Curated</button>
-                            </div>
-                        </div>
-                        <!-- Matrix mode: Resolutions (checkboxes) -->
-                        <div class="wm-field matrix-only" id="matrix-resolutions" style="display:none">
-                            <label>Resolutions</label>
-                            <div class="checkbox-group">
-                                <label class="wm-check"><input type="checkbox" value="128" checked onchange="updateMatrixSummary()"> 128</label>
-                                <label class="wm-check"><input type="checkbox" value="160" onchange="updateMatrixSummary()"> 160</label>
-                                <label class="wm-check"><input type="checkbox" value="192" onchange="updateMatrixSummary()"> 192</label>
-                                <label class="wm-check"><input type="checkbox" value="224" onchange="updateMatrixSummary()"> 224</label>
-                            </div>
-                        </div>
-
-                        <!-- Shared params (both modes) -->
-                        <div class="wm-field">
-                            <label for="seeds">Seeds</label>
-                            <input type="text" id="seeds" value="42" required placeholder="42, 67, 69" oninput="updateMatrixSummary()" class="wm-input">
-                            <span class="hint">Comma-separated (e.g., 42, 67, 69)</span>
-                        </div>
-                        <div class="wm-field">
-                            <label for="epochs">Epochs</label>
-                            <input type="number" id="epochs" value="20" min="1" max="100" required class="wm-input">
-                        </div>
-                        <div class="wm-field">
-                            <label for="learning-rate">Learning Rate</label>
-                            <input type="number" id="learning-rate" value="0.0003" min="0.000001" max="1.0" step="any" class="wm-input">
-                            <span class="hint">Default: 3e-4 (good for fine-tuning)</span>
-                        </div>
-                        <div class="wm-field" id="training-mode-group" style="display: none;">
-                            <label for="training-mode">Training Mode</label>
-                            <select id="training-mode" onchange="onTrainingModeChange()" class="wm-input">
-                                <option value="continuous">Regression (Sigmoid)</option>
-                                <option value="discrete">Klassifikation (100 Klassen)</option>
-                            </select>
-                        </div>
-                        <div class="wm-field" id="step-size-group" style="display: none;">
-                            <label for="step-size">Step Size</label>
-                            <select id="step-size" class="wm-input">
-                                <option value="1.0">1.0</option>
-                                <option value="0.5">0.5</option>
-                                <option value="0.2">0.2</option>
-                                <option value="0.1">0.1</option>
-                            </select>
-                        </div>
-                        <div class="wm-field full-width">
-                            <label for="notes">Notes (optional)</label>
-                            <textarea id="notes" placeholder="Training notes..." class="wm-input"></textarea>
+                        <div class="wm-field wide">
+                            <label for="training-data-zip">ZIP file</label>
+                            <input type="file" id="training-data-zip" accept=".zip" class="wm-file">
                         </div>
                     </div>
-
-                    <!-- Matrix Summary -->
-                    <div class="matrix-summary" id="matrix-summary" style="display:none">
-                        <strong>Matrix:</strong> <span id="matrix-count">0</span> jobs
-                        (<span id="matrix-detail">0 types × 0 arch × 0 res</span>)
-                        × <span id="matrix-seeds">0</span> seeds each
-                        <span id="matrix-limit-note"></span>
+                    <div class="actions"><button type="submit" id="upload-data-btn" class="wm-btn">Upload ZIP</button></div>
+                    <div id="upload-progress" class="progress" hidden>
+                        <label for="upload-progress-bar">Upload</label><span id="upload-progress-text" class="wm-num"></span>
+                        <progress id="upload-progress-bar" max="100" value="0"></progress>
                     </div>
-
-                    <div class="form-actions">
-                        <button type="submit" id="start-training-btn" class="wm-btn primary">
-                            Start Training
-                        </button>
-                        <label class="wm-check single-only">
-                            <input type="checkbox" id="auto-benchmark" checked>
-                            Auto-benchmark after training
-                        </label>
-                    </div>
+                    <div id="upload-status" role="status"></div>
                 </form>
-            </section>
-
-            <!-- Training Queue -->
-            <section class="section" id="queue-section" style="display: none;">
-                <h2>Training Queue <span class="badge badge-idle" id="queue-count-badge">0</span></h2>
-                <div id="queue-container"></div>
-                <div style="margin-top: 12px;">
-                    <button class="wm-btn" onclick="clearQueue()" id="clear-queue-btn">
-                        Clear Queue
-                    </button>
-                </div>
-            </section>
-
-            <!-- Training Progress -->
-            <section class="section progress-section" id="progress-section">
-                <h2>
-                    Training Progress
-                    <span id="progress-status-badge" class="badge badge-running">Running</span>
-                </h2>
-                <div class="progress-header">
-                    <div class="progress-status" id="progress-model-info"></div>
-                    <button id="cancel-training-btn" class="wm-btn" onclick="cancelTraining()">
-                        Cancel
-                    </button>
-                </div>
-                <div class="progress-bars">
-                    <div class="progress-item">
-                        <div class="progress-label">
-                            <span class="name">Epoch</span>
-                            <span class="value" id="epoch-progress-text">0 / 20</span>
-                        </div>
-                        <div class="progress-bar-container">
-                            <div class="progress-bar-fill" id="epoch-progress-bar" style="width: 0%"></div>
-                        </div>
-                    </div>
-                    <div class="progress-item">
-                        <div class="progress-label">
-                            <span class="name">Configuration</span>
-                            <span class="value" id="config-progress-text">1 / 1</span>
-                        </div>
-                        <div class="progress-bar-container">
-                            <div class="progress-bar-fill" id="config-progress-bar" style="width: 0%"></div>
-                        </div>
-                    </div>
-                </div>
-                <div class="progress-metrics">
-                    <div class="metric">
-                        <span class="metric-label">Train Loss</span>
-                        <span class="metric-value" id="metric-loss">-</span>
-                    </div>
-                    <div class="metric">
-                        <span class="metric-label">Val Accuracy</span>
-                        <span class="metric-value" id="metric-accuracy">-</span>
-                    </div>
-                    <div class="metric">
-                        <span class="metric-label">Epoch Duration</span>
-                        <span class="metric-value" id="metric-epoch-duration">-</span>
-                    </div>
-                    <div class="metric">
-                        <span class="metric-label">ETA</span>
-                        <span class="metric-value" id="metric-eta">-</span>
-                    </div>
-                    <div class="metric">
-                        <span class="metric-label">Learning Rate</span>
-                        <span class="metric-value" id="metric-lr">-</span>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Benchmark Progress -->
-            <section class="section benchmark-section" id="benchmark-section">
-                <h2>
-                    Benchmark Progress
-                    <span id="benchmark-status-badge" class="badge badge-running">Running</span>
-                </h2>
-                <div class="progress-header">
-                    <div class="progress-status">
-                        <span id="benchmark-message">Initializing...</span>
-                    </div>
-                    <button id="cancel-benchmark-btn" class="wm-btn" onclick="cancelBenchmark()">
-                        Cancel
-                    </button>
-                </div>
-                <div class="progress-bars">
-                    <div class="progress-item">
-                        <div class="progress-label">
-                            <span class="name">Class</span>
-                            <span class="value" id="benchmark-class-text">0 / 0</span>
-                        </div>
-                        <div class="progress-bar-container">
-                            <div class="progress-bar-fill" id="benchmark-class-bar" style="width: 0%"></div>
-                        </div>
-                    </div>
-                    <div class="progress-item">
-                        <div class="progress-label">
-                            <span class="name">Images</span>
-                            <span class="value" id="benchmark-images-text">0 / 0</span>
-                        </div>
-                        <div class="progress-bar-container">
-                            <div class="progress-bar-fill" id="benchmark-images-bar" style="width: 0%"></div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Model List -->
-            <section class="section" id="models-section">
-                <div class="training-header">
-                    <h2>Models</h2>
-                    <button class="wm-btn" id="benchmark-all-btn" onclick="startBenchmarkAll()">Benchmark All</button>
-                </div>
-                <div class="tabs">
-                    <button class="tab active" data-type="all" onclick="filterModels('all')">All</button>
-                    <button class="tab" data-type="digits" onclick="filterModels('digits')">Digits</button>
-                    <button class="tab" data-type="arrows" onclick="filterModels('arrows')">Arrows</button>
-                </div>
-                <div id="models-container">
-                    <div class="empty-state"><p>Loading models...</p></div>
-                </div>
-            </section>
-
-            <!-- Log Output -->
-            <section class="section log-section" id="log-section">
-                <h2>Log Output</h2>
-                <div class="log-viewer" id="log-viewer">
-                    <div class="log-line">No active job.</div>
-                </div>
-            </section>
-        </main>
-    </div>
-
-    <!-- Log Viewer Modal -->
-    <div class="log-modal-overlay" id="log-modal-overlay" onclick="closeLogModal(event)">
-        <div class="log-modal" onclick="event.stopPropagation()">
-            <div class="log-modal-header">
-                <h3 id="log-modal-title">Training Log</h3>
-                <button class="wm-btn small" onclick="closeLogModal()" aria-label="Close">{{ icons.icon('x') }}</button>
             </div>
-            <div class="log-modal-body" id="log-modal-body">
-                <div class="log-line">Loading...</div>
-            </div>
-        </div>
-    </div>
 
+            <div class="group">
+                <h3>Generate images</h3>
+                <p>Drawn images without any licence limits. They are a start; mix them with photos of your meter for good results.</p>
+                <form id="synthetic-form" class="group">
+                    <div class="fields">
+                        <div class="wm-field">
+                            <label for="synth-type">Images show</label>
+                            <select id="synth-type" class="wm-input">
+                                <option value="digits">Digits</option>
+                                <option value="arrows">Dials</option>
+                                <option value="both" selected>Digits and dials</option>
+                            </select>
+                        </div>
+                        <div class="wm-field">
+                            <label for="synth-count">Images per class</label>
+                            <input type="number" id="synth-count" value="500" min="1" max="10000" step="1" required class="wm-input">
+                        </div>
+                        <div class="wm-field">
+                            <label for="synth-seed">Seed</label>
+                            <input type="number" id="synth-seed" value="42" min="0" step="1" required class="wm-input">
+                        </div>
+                    </div>
+                    <div class="actions">
+                        <button type="submit" class="wm-btn" id="synth-generate-btn">Generate images</button>
+                        <button type="button" class="wm-btn" id="synth-delete-btn">Delete generated images</button>
+                    </div>
+                    <div id="synth-progress-section" class="progress" hidden>
+                        <label for="synth-progress-bar" id="synth-progress-message">Generating</label><span id="synth-progress-text" class="wm-num"></span>
+                        <progress id="synth-progress-bar" max="100" value="0"></progress>
+                    </div>
+                    <div id="synth-status" role="status"></div>
+                </form>
+            </div>
+
+            <div class="group">
+                <h3>Import a trained model</h3>
+                <p>A shared model consists of an <code>.xml</code>, a <code>.bin</code> and a <code>metadata.json</code> file. Copy them to
+                    <code>/app/models/digits/&lt;model name&gt;/</code> or <code>/app/models/arrows/&lt;model name&gt;/</code> in the container,
+                    reload this page and activate the model in the list of models.</p>
+            </div>
+        </details>
+
+        <section id="training-form-section" class="group" aria-labelledby="start-title">
+            <h2 id="start-title">Train</h2>
+            <form id="training-form" class="group">
+                <div class="wm-choices" role="radiogroup" aria-label="Number of models">
+                    <label class="wm-check"><input type="radio" name="training-mode-select" value="single" checked> One model</label>
+                    <label class="wm-check"><input type="radio" name="training-mode-select" value="matrix"> Matrix of models</label>
+                </div>
+
+                <div class="fields single-only">
+                    <div class="wm-field">
+                        <label for="model-type">Reads</label>
+                        <select id="model-type" class="wm-input">
+                            <option value="digits">Digits</option>
+                            <option value="arrows">Dials</option>
+                        </select>
+                    </div>
+                    <div class="wm-field combobox">
+                        <label for="arch-search">Architecture</label>
+                        <input type="text" id="arch-search" value="ResNet-18" placeholder="Search timm models" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="arch-list" class="wm-input">
+                        <div id="arch-list" class="options" role="listbox" aria-label="Architectures" hidden></div>
+                    </div>
+                    <div class="wm-field">
+                        <label for="resolution">Resolution</label>
+                        <select id="resolution" class="wm-input">
+                            <option value="128" selected>128 px</option>
+                            <option value="160">160 px</option>
+                            <option value="192">192 px</option>
+                            <option value="224">224 px</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="group matrix-only" hidden>
+                    <div class="fields">
+                        <fieldset id="matrix-model-types">
+                            <legend>Reads</legend>
+                            <label class="wm-check"><input type="checkbox" value="digits" checked> Digits</label>
+                            <label class="wm-check"><input type="checkbox" value="arrows"> Dials</label>
+                        </fieldset>
+                        <fieldset id="matrix-resolutions" class="wide">
+                            <legend>Resolutions</legend>
+                            <label class="wm-check"><input type="checkbox" value="128" checked> 128 px</label>
+                            <label class="wm-check"><input type="checkbox" value="160"> 160 px</label>
+                            <label class="wm-check"><input type="checkbox" value="192"> 192 px</label>
+                            <label class="wm-check"><input type="checkbox" value="224"> 224 px</label>
+                        </fieldset>
+                    </div>
+                    <fieldset>
+                        <legend>Architectures</legend>
+                        <ul id="matrix-arch-tags" class="tags" aria-label="Chosen architectures"></ul>
+                        <div class="wm-field combobox">
+                            <label for="matrix-arch-search">Add an architecture</label>
+                            <input type="text" id="matrix-arch-search" placeholder="Search timm models" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="matrix-arch-list" class="wm-input">
+                            <div id="matrix-arch-list" class="options" role="listbox" aria-label="Architectures" hidden></div>
+                        </div>
+                        <div id="matrix-groups" class="actions">
+                            <button type="button" class="wm-btn small" data-group="Lightweight">Add lightweight</button>
+                            <button type="button" class="wm-btn small" data-group="Medium">Add medium</button>
+                            <button type="button" class="wm-btn small" data-group="Heavy">Add heavy</button>
+                            <button type="button" class="wm-btn small" data-group="all">Add all three groups</button>
+                        </div>
+                    </fieldset>
+                </div>
+
+                <div class="fields">
+                    <div class="wm-field" id="training-mode-group" hidden>
+                        <label for="training-mode">Dials are learned as</label>
+                        <select id="training-mode" class="wm-input">
+                            <option value="continuous">A number (regression)</option>
+                            <option value="discrete">Classes (classification)</option>
+                        </select>
+                    </div>
+                    <div class="wm-field" id="step-size-group" hidden>
+                        <label for="step-size">Step between classes</label>
+                        <select id="step-size" class="wm-input">
+                            <option value="1.0">1.0</option>
+                            <option value="0.5">0.5</option>
+                            <option value="0.2">0.2</option>
+                            <option value="0.1">0.1</option>
+                        </select>
+                    </div>
+                    <div class="wm-field">
+                        <label for="seeds">Seeds</label>
+                        <input type="text" id="seeds" value="42" autocomplete="off" aria-describedby="seeds-hint" class="wm-input">
+                        <span id="seeds-hint" class="wm-muted">One model per seed, for example 42, 67, 69</span>
+                    </div>
+                    <div class="wm-field">
+                        <label for="epochs">Epochs</label>
+                        <input type="number" id="epochs" value="20" min="1" max="100" step="1" required class="wm-input">
+                    </div>
+                    <div class="wm-field">
+                        <label for="learning-rate">Learning rate</label>
+                        <input type="text" inputmode="decimal" id="learning-rate" value="0.0003" autocomplete="off" aria-describedby="learning-rate-hint" class="wm-input">
+                        <span id="learning-rate-hint" class="wm-muted">Default 0.0003, good for fine-tuning</span>
+                    </div>
+                </div>
+                <div class="wm-field">
+                    <label for="notes">Notes (optional)</label>
+                    <textarea id="notes" class="wm-input"></textarea>
+                </div>
+
+                <label class="wm-check single-only"><input type="checkbox" id="auto-benchmark" checked> Benchmark the model after the training</label>
+                <div id="matrix-summary" class="matrix-only" hidden>
+                    <p id="matrix-count"></p>
+                    <p id="matrix-limit-note" hidden></p>
+                    <p class="wm-muted">Only the last job is benchmarked by itself. "Benchmark all" below tests the others.</p>
+                </div>
+
+                <div class="start">
+                    <button type="submit" id="start-training-btn" class="wm-btn primary">Start training</button>
+                    {# One status only. What it says is announced below, and only when it changes #}
+                    <div id="training-state" class="wm-status"></div>
+                </div>
+                <p id="training-announcer" class="visually-hidden" role="status"></p>
+            </form>
+        </section>
+
+        <section id="progress-section" class="group" aria-labelledby="progress-title" hidden>
+            <div class="wm-head">
+                <h2 id="progress-title">Running training</h2>
+                <button type="button" id="cancel-training-btn" class="wm-btn">Cancel training</button>
+            </div>
+            <p id="progress-model-info"></p>
+            <div class="progress">
+                <label for="epoch-progress-bar">Epoch</label><span id="epoch-progress-text" class="wm-num"></span>
+                <progress id="epoch-progress-bar" max="1" value="0"></progress>
+            </div>
+            <div id="seed-progress" class="progress">
+                <label for="config-progress-bar">Seed</label><span id="config-progress-text" class="wm-num"></span>
+                <progress id="config-progress-bar" max="1" value="0"></progress>
+            </div>
+            <dl>
+                <div><dt>Training loss</dt><dd id="metric-loss" class="wm-num"></dd></div>
+                <div><dt>Accuracy in validation</dt><dd id="metric-accuracy" class="wm-num"></dd></div>
+                <div><dt>Learning rate</dt><dd id="metric-lr" class="wm-num"></dd></div>
+                <div><dt>Time per epoch</dt><dd id="metric-epoch-duration" class="wm-num"></dd></div>
+                <div><dt>Time left</dt><dd id="metric-eta" class="wm-num"></dd></div>
+            </dl>
+        </section>
+
+        <section id="queue-section" class="group" aria-labelledby="queue-title" hidden>
+            <div class="wm-head">
+                <h2 id="queue-title" tabindex="-1">Waiting jobs</h2>
+                <button type="button" class="wm-btn" id="clear-queue-btn">Clear the queue</button>
+            </div>
+            <ol id="queue-container" class="scroll" tabindex="0" aria-labelledby="queue-title"></ol>
+        </section>
+
+        <section id="benchmark-section" class="group" aria-labelledby="benchmark-title" hidden>
+            <div class="wm-head">
+                <h2 id="benchmark-title">Running benchmark</h2>
+                <button type="button" id="cancel-benchmark-btn" class="wm-btn">Cancel benchmark</button>
+            </div>
+            <p id="benchmark-message"></p>
+            <div class="progress">
+                <label for="benchmark-class-bar">Class</label><span id="benchmark-class-text" class="wm-num"></span>
+                <progress id="benchmark-class-bar" max="1" value="0"></progress>
+            </div>
+            <div class="progress">
+                <label for="benchmark-images-bar">Images</label><span id="benchmark-images-text" class="wm-num"></span>
+                <progress id="benchmark-images-bar" max="1" value="0"></progress>
+            </div>
+        </section>
+
+        <section id="log-section" class="group" aria-labelledby="log-title" hidden>
+            <h2 id="log-title">Log</h2>
+            <pre id="log-viewer" class="log" tabindex="0" aria-labelledby="log-title"></pre>
+        </section>
+
+        <section id="models-section" class="group" aria-labelledby="models-title">
+            <div class="wm-head">
+                <h2 id="models-title" tabindex="-1">Models</h2>
+                <button type="button" class="wm-btn" id="benchmark-all-btn">Benchmark all</button>
+            </div>
+            <p id="active-models"></p>
+            <div id="benchmark-problem" role="status"></div>
+            <div id="model-filter" class="wm-choices" role="radiogroup" aria-label="Models to show">
+                <label class="wm-check"><input type="radio" name="model-filter" value="all" checked> All</label>
+                <label class="wm-check"><input type="radio" name="model-filter" value="digits"> Digits</label>
+                <label class="wm-check"><input type="radio" name="model-filter" value="arrows"> Dials</label>
+            </div>
+            <div id="models-container"><p class="wm-muted">Loading the models</p></div>
+            <div class="actions"><button type="button" id="show-all-models" class="wm-btn" hidden></button></div>
+        </section>
+    </main>
+
+    <div id="message" class="wm-status wm-toast" role="status"></div>
+
+    <dialog id="log-dialog" class="wm-dialog" aria-labelledby="log-dialog-title">
+        <h2 id="log-dialog-title"></h2>
+        <pre id="log-dialog-text" class="log" tabindex="0" aria-labelledby="log-dialog-title"></pre>
+        <div class="actions"><button type="button" id="log-dialog-close" class="wm-btn">Close</button></div>
+    </dialog>
+
+    <dialog id="cancel-dialog" class="wm-dialog" aria-labelledby="cancel-dialog-title">
+        <h2 id="cancel-dialog-title">Cancel the training?</h2>
+        <p id="cancel-dialog-text"></p>
+        <form method="dialog" class="actions">
+            <button value="one" class="wm-btn">Cancel this training only</button>
+            <button value="all" id="cancel-all-btn" class="wm-btn"></button>
+            <button value="" class="wm-btn">Keep training</button>
+        </form>
+    </dialog>
+
+    <template id="icon-x">{{ icons.icon('x') }}</template>
+
+    <script src="/static/training-common.js?v={{ build_id() }}"></script>
+    <script src="/static/training-view.js?v={{ build_id() }}"></script>
     <script src="/static/training.js?v={{ build_id() }}"></script>
 </body>
 </html>

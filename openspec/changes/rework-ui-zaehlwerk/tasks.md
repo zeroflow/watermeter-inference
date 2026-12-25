@@ -41,11 +41,11 @@ Start after `harden-behind-auth` is finished. Order follows the style guide.
 
 ## 5. Training and Explore
 
-- [ ] 5.1 Render both charts with the shared bars, NAN separate and small classes marked (D12); verify in a browser with an empty, a small and a large data set
-- [ ] 5.2 Split "Getting started" into introduction and "Add data", and order the page as data, parameters, run; verify that upload, generator and import work with and without data
-- [ ] 5.3 Show the training state beside the start button; verify idle, running, queued, failed and refused
-- [ ] 5.4 Convert models table, queue, logs and the Explore page, and move their styles to `pages.css`; verify every action once in a browser
-- [ ] 5.5 Close BL-65 as far as it is covered; verify the backlog entry names what remains
+- [x] 5.1 Render both charts with the shared bars, NAN separate and small classes marked (D12); verify in a browser with an empty, a small and a large data set
+- [x] 5.2 Split "Getting started" into introduction and "Add data", and order the page as data, parameters, run; verify that upload, generator and import work with and without data
+- [x] 5.3 Show the training state beside the start button; verify idle, running, queued, failed and refused
+- [x] 5.4 Convert models table, queue, logs and the Explore page, and move their styles to `pages.css`; verify every action once in a browser
+- [x] 5.5 Close BL-65 as far as it is covered; verify the backlog entry names what remains
 
 ## 6. ROI, Calibration and Config
 
