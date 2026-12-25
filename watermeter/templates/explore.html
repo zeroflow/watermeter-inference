@@ -1,335 +1,75 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="auto">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Explore & Tune - AI Water Meter</title>
+    <title>Explore images - Watermeter</title>
     {% include '_theme.html' %}
-    <style>
-        /* --- Layout --- */
-        .explore-header {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 16px;
-            margin-bottom: 20px;
-        }
-
-        .back-link {
-            color: var(--primary);
-            text-decoration: none;
-            font-size: 0.9rem;
-        }
-
-        .back-link:hover { text-decoration: underline; }
-
-        .explore-type-select {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .explore-layout {
-            display: grid;
-            grid-template-columns: 180px 1fr;
-            gap: 20px;
-            min-height: 500px;
-        }
-
-        /* --- Class Sidebar --- */
-        .class-sidebar {
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            overflow-y: auto;
-            max-height: 600px;
-        }
-
-        .class-item {
-            display: flex;
-            justify-content: space-between;
-            padding: 8px 12px;
-            cursor: pointer;
-            border-bottom: 1px solid var(--border);
-            font-size: 0.9rem;
-            transition: background 0.1s;
-        }
-
-        .class-item:last-child { border-bottom: none; }
-        .class-item:hover { background: var(--bg-alt); }
-
-        .class-item.active {
-            background: var(--info-bg);
-            font-weight: 600;
-            border-left: 3px solid var(--primary);
-        }
-
-        .class-item .class-count {
-            color: var(--text-light);
-            font-size: 0.8rem;
-        }
-
-        /* --- Image Grid --- */
-        .image-panel {
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 16px;
-        }
-
-        .image-panel-header {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 12px;
-        }
-
-        .image-panel-header h3 { margin: 0; font-size: 1rem; }
-
-        .image-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-            gap: 8px;
-            margin-bottom: 16px;
-        }
-
-        .image-grid img {
-            width: 100%;
-            height: 100px;
-            object-fit: contain;
-            border-radius: 4px;
-            background: var(--bg-inset);
-            border: 1px solid var(--border);
-            cursor: pointer;
-            transition: border-color 0.15s;
-        }
-
-        .image-grid img:hover {
-            border-color: var(--primary);
-        }
-
-        /* --- Image Selection --- */
-        .image-grid .img-wrapper {
-            position: relative;
-            cursor: pointer;
-        }
-
-        .image-grid .img-wrapper img {
-            cursor: pointer;
-        }
-
-        .image-grid .img-wrapper.selected img {
-            border-color: var(--primary);
-            border-width: 2px;
-        }
-
-        .image-grid .img-wrapper.selected::after {
-            content: '\2713';
-            position: absolute;
-            top: 2px;
-            right: 4px;
-            background: var(--primary);
-            color: var(--text-on-primary);
-            font-size: 0.7rem;
-            width: 16px;
-            height: 16px;
-            line-height: 16px;
-            text-align: center;
-            border-radius: 50%;
-            pointer-events: none;
-        }
-
-        /* --- Bulk Action Bar --- */
-        .bulk-actions {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 8px;
-            font-size: 0.85rem;
-        }
-
-        .load-more-row {
-            text-align: center;
-            margin-bottom: 16px;
-        }
-
-        .empty-state {
-            text-align: center;
-            color: var(--text-light);
-            padding: 40px;
-        }
-
-        /* --- Tools Bar --- */
-        .tools-bar {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 12px;
-            padding: 16px;
-            margin-top: 20px;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            background: var(--bg-surface);
-        }
-
-        .tools-bar .tools-label {
-            font-weight: 600;
-            font-size: 0.9rem;
-            color: var(--text-light);
-        }
-
-        /* --- Tool Results (mislabel/prune) --- */
-        .tool-results {
-            margin-top: 16px;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 16px;
-        }
-
-        .tool-status { margin-bottom: 12px; }
-
-        /* Reuse mislabel card styles */
-        .mislabel-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-            gap: 10px;
-            margin-bottom: 12px;
-            max-height: 400px;
-            overflow-y: auto;
-        }
-
-        .mislabel-card {
-            border: 2px solid var(--border);
-            border-radius: 8px;
-            padding: 6px;
-            cursor: pointer;
-            text-align: center;
-            transition: border-color 0.15s, background 0.15s;
-        }
-
-        .mislabel-card:hover { border-color: var(--primary); }
-        .mislabel-card.selected { border-color: var(--primary); background: var(--info-bg); }
-        .mislabel-card img { width: 100%; height: 90px; object-fit: contain; border-radius: 4px; background: var(--bg-inset); margin-bottom: 4px; }
-        .mislabel-card .mislabel-labels { font-size: 0.75rem; line-height: 1.3; }
-        .mislabel-card .label-current { color: var(--danger); text-decoration: line-through; }
-        .mislabel-card .label-predicted { color: var(--success); font-weight: 600; }
-
-        /* Prune results */
-        .prune-class-list {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-            gap: 6px;
-            margin-bottom: 12px;
-            max-height: 250px;
-            overflow-y: auto;
-        }
-
-        .prune-class-item {
-            display: flex;
-            justify-content: space-between;
-            padding: 4px 10px;
-            border-radius: 4px;
-            background: var(--bg-surface);
-            border: 1px solid var(--border);
-            font-size: 0.8rem;
-        }
-
-        .prune-removable { color: var(--danger); font-weight: 600; }
-
-        .tool-actions {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-        }
-
-        @media (max-width: 768px) {
-            .explore-layout { grid-template-columns: minmax(0, 1fr); }
-            .class-sidebar { max-height: 200px; }
-        }
-    </style>
 </head>
-<body>
+<body class="wm">
     {% include '_nav.html' %}
-    <div class="container">
-        <div id="message" class="wm-status wm-toast" role="status"></div>
-
-        <div class="explore-header">
-            <a href="/training" class="back-link">&larr; Back to Training</a>
-            <h1>Explore &amp; Tune</h1>
-            <div class="explore-type-select">
-                <label for="explore-type">Type:</label>
-                <select id="explore-type" onchange="onTypeChange()" class="wm-input">
-                    <option value="digits">Digits</option>
-                    <option value="arrows">Arrows</option>
-                </select>
+    <main class="wm-main training">
+        <div class="wm-head">
+            <h1>Explore images</h1>
+            <div id="explore-type" class="wm-choices" role="radiogroup" aria-label="Images to show">
+                <label class="wm-check"><input type="radio" name="explore-type" value="digits" checked> Digits</label>
+                <label class="wm-check"><input type="radio" name="explore-type" value="arrows"> Dials</label>
             </div>
+            <a href="/training" class="wm-btn">Back to Training</a>
         </div>
 
-        <div class="explore-layout">
-            <div class="class-sidebar" id="class-sidebar">
-                <div class="empty-state">Loading...</div>
+        <section class="group" aria-labelledby="tools-title">
+            <h2 id="tools-title" tabindex="-1">Find problems</h2>
+            <p>Both searches look at all labelled images of the chosen type. Nothing changes before you confirm.</p>
+            <div class="actions">
+                <button type="button" class="wm-btn" id="mislabel-scan-btn">Find wrong labels</button>
+                <button type="button" class="wm-btn" id="prune-preview-btn">Find near-duplicates</button>
             </div>
 
-            <div class="image-panel" id="image-panel">
-                <div class="image-panel-header">
-                    <h3 id="image-panel-title">Select a class</h3>
-                    <div class="bulk-actions" id="bulk-actions" style="display:none">
-                        <button class="wm-btn small" onclick="bulkSelectAll()">Select All</button>
-                        <button class="wm-btn small" onclick="bulkDeselectAll()">Deselect All</button>
-                        <button class="wm-btn small" id="btn-bulk-move" disabled onclick="bulkMoveToInput()">Send to Labeling</button>
-                        <button class="wm-btn small" id="btn-bulk-delete" disabled onclick="bulkDelete()">Delete</button>
-                    </div>
-                    <span id="image-panel-page" style="font-size:0.85rem;color:var(--text-light)"></span>
+            <div id="mislabel-status" role="status"></div>
+            <div id="mislabel-results" class="group" hidden>
+                <p>Send images with a wrong label back to the Label page. The model can be wrong too, so look at each one.</p>
+                <div class="actions">
+                    <button type="button" class="wm-btn small" id="mislabel-select-all">Select all</button>
+                    <button type="button" class="wm-btn small" id="mislabel-select-none">Select none</button>
                 </div>
-                <div id="image-grid" class="image-grid"></div>
-                <div id="load-more-row" class="load-more-row" style="display:none">
-                    <button class="wm-btn small" onclick="loadMoreImages()">Load More</button>
-                </div>
-                <div id="image-empty" class="empty-state">Click a class to browse its images.</div>
+                <div id="mislabel-grid" class="images scroll" role="group" aria-label="Images with a doubtful label"></div>
+                <div class="actions"><button type="button" class="wm-btn" id="mislabel-confirm-btn">Send to labelling</button></div>
             </div>
-        </div>
 
-        <!-- Tools Bar -->
-        <div class="tools-bar">
-            <span class="tools-label">Tools:</span>
-            <button class="wm-btn" id="mislabel-scan-btn" onclick="startMislabelScan()">Scan for Mislabels</button>
-            <button class="wm-btn" id="prune-preview-btn" onclick="startPrunePreview()">Preview Pruning</button>
-        </div>
-
-        <!-- Mislabel Results -->
-        <div id="mislabel-results-section" class="tool-results" style="display:none">
-            <div id="mislabel-status" class="wm-status tool-status" role="status"></div>
-            <div id="mislabel-results" style="display:none">
-                <div class="tool-actions">
-                    <span id="mislabel-count"></span>
-                    <div>
-                        <button class="wm-btn small" onclick="toggleAllMislabels(true)">Select All</button>
-                        <button class="wm-btn small" onclick="toggleAllMislabels(false)">Deselect All</button>
-                    </div>
-                </div>
-                <div id="mislabel-grid" class="mislabel-grid"></div>
-                <div class="tool-actions">
-                    <div></div>
-                    <button class="wm-btn primary" id="mislabel-confirm-btn" onclick="confirmMislabels()">Move Selected to Input Queue</button>
-                </div>
+            <div id="prune-status" role="status"></div>
+            <div id="prune-results" class="group" hidden>
+                <ul id="prune-class-list" class="scroll" tabindex="0" aria-label="Near-duplicates per class"></ul>
+                <div class="actions"><button type="button" class="wm-btn" id="prune-confirm-btn">Delete near-duplicates</button></div>
             </div>
-        </div>
+        </section>
 
-        <!-- Prune Results -->
-        <div id="prune-results-section" class="tool-results" style="display:none">
-            <div id="prune-status" class="wm-status tool-status" role="status"></div>
-            <div id="prune-results" style="display:none">
-                <div id="prune-summary" style="font-weight:600;margin-bottom:8px"></div>
-                <div id="prune-class-list" class="prune-class-list"></div>
-                <div class="tool-actions">
-                    <div></div>
-                    <button class="wm-btn" id="prune-confirm-btn" onclick="confirmPrune()">Confirm &amp; Delete</button>
-                </div>
+        <section class="group" aria-labelledby="classes-title">
+            <h2 id="classes-title">Classes</h2>
+            <p id="class-message" role="status">Counting the images</p>
+            <div id="class-list" class="classes scroll" role="group" aria-labelledby="classes-title"></div>
+        </section>
+
+        <section class="group" id="image-panel" aria-labelledby="image-panel-title" hidden>
+            <div>
+                <h2 id="image-panel-title" tabindex="-1"></h2>
+                <p id="image-panel-page" class="wm-muted" role="status"></p>
             </div>
-        </div>
-    </div>
+            <div class="actions" id="bulk-actions">
+                <button type="button" class="wm-btn small" id="select-all">Select all shown</button>
+                <button type="button" class="wm-btn small" id="select-none">Select none</button>
+                <button type="button" class="wm-btn small" id="btn-bulk-move" disabled>Send to labelling</button>
+                <button type="button" class="wm-btn small" id="btn-bulk-delete" disabled>Delete</button>
+            </div>
+            <div id="image-grid" class="images" role="group" aria-labelledby="image-panel-title"></div>
+            <div class="actions"><button type="button" class="wm-btn" id="load-more" hidden>Load more</button></div>
+        </section>
+    </main>
 
+    <div id="message" class="wm-status wm-toast" role="status"></div>
+
+    <script src="/static/training-common.js?v={{ build_id() }}"></script>
+    <script src="/static/training-view.js?v={{ build_id() }}"></script>
     <script src="/static/explore.js?v={{ build_id() }}"></script>
 </body>
 </html>

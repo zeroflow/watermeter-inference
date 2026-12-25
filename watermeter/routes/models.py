@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import shutil
+from datetime import datetime
 from pathlib import Path
 
 import timm
@@ -22,6 +23,15 @@ from ..training_manager import get_training_manager
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def _with_zone(model: dict) -> dict:
+    """The model with ``created_at_zoned``: created_at with an offset. Without one it is in the zone of the server."""
+    try:
+        created = datetime.fromisoformat(str(model.get("created_at")).replace("Z", "+00:00")).astimezone()
+    except (ValueError, OverflowError, OSError):
+        return model
+    return {**model, "created_at_zoned": created.isoformat(timespec="seconds")}
 
 
 class _NotActivated(Exception):
@@ -56,12 +66,12 @@ async def list_models(model_type: str = None):
         model_mgr = get_model_manager()
 
         if model_type:
-            models = model_mgr.list_models(model_type)
+            models = [_with_zone(model) for model in model_mgr.list_models(model_type)]
             return JSONResponse({"success": True, "models": models})
         else:
             # Get both types
-            digits_models = model_mgr.list_models("digits")
-            arrows_models = model_mgr.list_models("arrows")
+            digits_models = [_with_zone(model) for model in model_mgr.list_models("digits")]
+            arrows_models = [_with_zone(model) for model in model_mgr.list_models("arrows")]
 
             # Determine active models from config
             service = watermeter_service.get_service()

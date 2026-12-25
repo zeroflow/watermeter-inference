@@ -1,71 +1,234 @@
-// HTML escaping to prevent XSS when inserting dynamic text
-function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
+/*
+ * Training page: images per class, more data, training runs and models.
+ * Helpers are in training-common.js, the wording of states and results in training-view.js.
+ */
+'use strict';
+
+const POLL_EVERY_MS = 2000;
+const POLL_TIMEOUT_MS = 10000;
+const MODELS_SHOWN = 15; // the rest of a long list needs a click
+
+// ============================================================================
+// Images per class
+// ============================================================================
+
+let labelledImages = {}; // per type; the model list compares it with the images of a training
+let statsLoaded = false;
+
+function barCells(row) {
+    const bar = el('i');
+    bar.style.width = (row.share * 100).toFixed(1) + '%';
+    return [
+        el('span', { textContent: row.name }),
+        el('span', { className: 'track' }, bar),
+        el('span', { textContent: row.count + (row.low ? ' few' : '') }),
+    ];
 }
 
-// State
-let currentJobId = null;
-let trainingPlacesFree = Infinity; // jobs that can still be started or queued, from the last status poll
-let currentBenchmarkJobId = null;
-let pollingInterval = null;
-let allModels = { digits: [], arrows: [] };
-let activeModels = { digits: null, arrows: null };
-let currentFilter = 'all';
-let sortColumn = localStorage.getItem('modelSortCol') || 'accuracy';
-let sortAsc = localStorage.getItem('modelSortAsc') === 'true';
-let cachedTrainingStats = null;
+function barRow(row) {
+    return el('div', { className: row.low ? 'low' : '' }, ...barCells(row));
+}
 
-// Initialize
-window.addEventListener('load', function() {
-    loadTrainingStats();
-    loadModels();
-    pollTrainingStatus();
+function dialGroup(row) {
+    return el('details', {},
+        el('summary', { className: row.low ? 'low' : '' }, ...barCells(row)),
+        el('div', { className: 'tenths' }, ...row.tenths.map(barRow)));
+}
 
-    // Start polling (only when tab is visible)
-    pollingInterval = setInterval(pollTrainingStatus, 2000);
+function showStats(data) {
+    const digits = digitBars(data.ground_truth.digits || {});
+    const dials = dialBars(data.ground_truth.arrows || {});
+    const total = digits.total + dials.total;
+    labelledImages = { digits: digits.total, arrows: dials.total };
 
-    document.addEventListener('visibilitychange', function() {
-        if (document.hidden) {
-            clearInterval(pollingInterval);
-            pollingInterval = null;
+    const none = (page) => el('p', { textContent: 'No labelled images of ' + page + ' yet.' });
+    byId('digits-stats').replaceChildren(...(digits.total ? [
+        el('div', { className: 'wm-bars' }, ...digits.rows.map(barRow)),
+        el('p', { className: digits.nan.low ? 'few' : '' },
+            'NAN, not on this scale: ',
+            el('span', { className: 'wm-num', textContent: digits.nan.count + (digits.nan.low ? ' few' : '') })),
+    ] : [none('digits')]));
+    const open = [...document.querySelectorAll('#arrows-stats details')].map((group) => group.open);
+    byId('arrows-stats').replaceChildren(dials.total
+        ? el('div', { className: 'wm-bars' }, ...dials.rows.map(dialGroup)) : none('dials'));
+    document.querySelectorAll('#arrows-stats details').forEach((group, i) => { group.open = Boolean(open[i]); });
+
+    byId('stats-minimum').textContent = '"few" marks a class with fewer than ' + MIN_IMAGES
+        + ' images. For dials it counts all images of a whole number.';
+    byId('total-labeled').textContent = total;
+    byId('total-unlabeled').textContent = (data.unlabeled.digits || 0) + (data.unlabeled.arrows || 0);
+    byId('stats-message').hidden = true;
+    byId('stats').hidden = total === 0;
+    byId('stats-minimum').hidden = total === 0;
+    byId('stats-totals').hidden = false;
+    byId('introduction').hidden = total > 0;
+    if (!statsLoaded) byId('add-data').open = total === 0; // later it stays as the user left it
+    statsLoaded = true;
+}
+
+async function loadTrainingStats() {
+    const answer = await api('/api/training-data/stats');
+    if (answer.ok) {
+        showStats(answer.data);
+        renderModels(); // compares with the number of images
+        return;
+    }
+    byId('stats-message').textContent = 'The images could not be counted. ' + answer.problem + ' Reload the page to try again.';
+    byId('stats-message').hidden = false;
+}
+
+async function deleteDuplicates() {
+    if (!confirm('Delete near-duplicates of the images that wait to be labelled?\n\n'
+        + 'One image of each group stays. Labelled images are not touched. This cannot be undone.')) return;
+    await whileBusy(byId('dedup-btn'), 'Looking for duplicates', async () => {
+        const status = byId('dedup-status');
+        const answer = await postJson('/api/training-data/dedup', {});
+        if (!answer.ok) {
+            showStatus(status, 'fault', 'The search for duplicates failed', answer.problem);
+            return;
+        }
+        const { digits, arrows } = answer.data.results;
+        const removed = digits.removed + arrows.removed;
+        const errors = digits.errors + arrows.errors;
+        if (removed || errors) {
+            showStatus(status, errors ? 'check' : '', plural(removed, 'duplicate') + ' deleted',
+                digits.removed + ' of digits, ' + arrows.removed + ' of dials.',
+                errors ? plural(errors, 'image') + ' could not be checked or deleted. The container log says why.' : '');
+            loadTrainingStats();
         } else {
-            pollTrainingStatus();
-            pollingInterval = setInterval(pollTrainingStatus, 2000);
+            showStatus(status, '', 'No duplicates found');
         }
     });
-});
-
-// Show message
-function showMessage(text, type) {
-    const message = document.getElementById('message');
-    message.textContent = text;
-    message.className = 'wm-status wm-toast' + (type === 'error' ? ' fault' : '');
-
-    setTimeout(() => {
-        message.textContent = '';
-    }, 5000);
 }
 
-// Model type change handler
-function onModelTypeChange() {
-    const modelType = document.getElementById('model-type').value;
-    const trainingModeGroup = document.getElementById('training-mode-group');
-    trainingModeGroup.style.display = modelType === 'arrows' ? '' : 'none';
-    if (modelType !== 'arrows') {
-        document.getElementById('step-size-group').style.display = 'none';
-    } else {
-        onTrainingModeChange();
+// ============================================================================
+// Add data: upload
+// ============================================================================
+
+function uploadTrainingData(event) {
+    event.preventDefault();
+    const input = byId('training-data-zip');
+    const status = byId('upload-status');
+    const button = byId('upload-data-btn');
+    const bar = byId('upload-progress-bar');
+    const file = input.files[0];
+    if (!file || !/\.zip$/i.test(file.name)) {
+        showStatus(status, 'fault', file ? file.name + ' is not a ZIP file' : 'No file chosen', 'Choose a ZIP file first.');
+        input.focus();
+        return;
+    }
+    const form = new FormData();
+    form.append('file', file);
+    form.append('type', byId('data-type-select').value);
+
+    const showProgress = (percent) => {
+        bar.value = percent;
+        byId('upload-progress-text').textContent = percent < 100 ? percent + ' %' : 'Sorting the images';
+    };
+    const finish = () => {
+        byId('upload-progress').hidden = true;
+        button.disabled = false;
+        button.textContent = 'Upload ZIP';
+    };
+    button.disabled = true;
+    button.textContent = 'Uploading';
+    clearStatus(status);
+    showProgress(0);
+    byId('upload-progress').hidden = false;
+
+    const xhr = new XMLHttpRequest(); // fetch() does not report the progress of an upload
+    xhr.open('POST', '/api/training-data/upload');
+    xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable) showProgress(Math.round(evt.loaded / evt.total * 100));
+    };
+    xhr.onload = () => {
+        finish();
+        let data = null;
+        try {
+            data = JSON.parse(xhr.responseText);
+        } catch (error) {} // not JSON: problemOf names the status
+        if (xhr.status === 200 && data) {
+            showStatus(status, '', 'Upload finished', data.message + '.');
+            input.value = '';
+            loadTrainingStats();
+        } else {
+            showStatus(status, 'fault', 'The upload failed', problemOf(data, xhr.status));
+        }
+    };
+    xhr.onerror = () => {
+        finish();
+        showStatus(status, 'fault', 'The upload failed', 'The connection was lost. Nothing is known about the images; check the counts above.');
+    };
+    xhr.send(form);
+}
+
+// ============================================================================
+// Add data: generated images
+// ============================================================================
+
+let generationTimer = null;
+
+async function startGeneration(event) {
+    event.preventDefault();
+    const answer = await postJson('/api/synthetic/generate', {
+        type: byId('synth-type').value,
+        count_per_class: Number(byId('synth-count').value),
+        seed: Number(byId('synth-seed').value),
+    });
+    if (!answer.ok) {
+        showStatus(byId('synth-status'), 'fault', 'No images are generated', answer.problem);
+        return;
+    }
+    clearStatus(byId('synth-status'));
+    followGeneration(true);
+}
+
+/** Shows a generation until it ends. Also called once at the start: one may run since before the page was loaded. */
+async function followGeneration(started) {
+    clearTimeout(generationTimer);
+    const answer = await api('/api/synthetic/status');
+    if (!answer.ok) { // the generation goes on without the page
+        if (started) generationTimer = setTimeout(followGeneration, POLL_EVERY_MS, true);
+        return;
+    }
+    const { running, progress, total, message } = answer.data;
+    // After a reload the closed section would hide the progress
+    if (running && byId('synth-progress-section').hidden) byId('add-data').open = true;
+    byId('synth-progress-section').hidden = !running;
+    byId('synth-generate-btn').disabled = running;
+    byId('synth-delete-btn').disabled = running;
+    if (running) {
+        const percent = total > 0 ? Math.round(progress / total * 100) : 0;
+        byId('synth-progress-bar').value = percent;
+        byId('synth-progress-text').textContent = percent + ' %';
+        generationTimer = setTimeout(followGeneration, 1000, true);
+    } else if (started) {
+        const failed = String(message).startsWith('Error');
+        if (failed) showStatus(byId('synth-status'), 'fault', 'The images could not be generated', message.replace(/^Error: /, ''));
+        else showStatus(byId('synth-status'), '', 'The images are generated', 'The counts above include them.');
+        loadTrainingStats();
     }
 }
 
-function onTrainingModeChange() {
-    const trainingMode = document.getElementById('training-mode').value;
-    document.getElementById('step-size-group').style.display = trainingMode === 'discrete' ? '' : 'none';
+async function deleteGenerated() {
+    const type = byId('synth-type').value;
+    const name = { digits: 'digits', arrows: 'dials', both: 'digits and dials' }[type];
+    if (!confirm('Delete all generated images of ' + name + '?\n\nPhotos and uploaded images stay. This cannot be undone.')) return;
+    await whileBusy(byId('synth-delete-btn'), 'Deleting', async () => {
+        const answer = await api('/api/synthetic/' + type, { method: 'DELETE' });
+        if (answer.ok) {
+            showStatus(byId('synth-status'), '', plural(answer.data.deleted, 'generated image') + ' deleted');
+            loadTrainingStats();
+        } else {
+            showStatus(byId('synth-status'), 'fault', 'The images were not deleted', answer.problem);
+        }
+    });
 }
 
-// Architecture combobox
+// ============================================================================
+// Architectures
+// ============================================================================
+
 const CURATED_MODELS = [
     { group: 'Lightweight', models: [
         { value: 'resnet18', label: 'ResNet-18', params: '12M' },
@@ -141,1635 +304,781 @@ function prettifyModelName(timmName) {
     return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
-function initArchCombobox() {
-    const input = document.getElementById('arch-search');
-    const hidden = document.getElementById('architecture');
-    const dropdown = document.getElementById('arch-dropdown');
-    let debounceTimer = null;
+/**
+ * A text field with a list of architectures: the curated groups, and matches from timm while typing.
+ * Up, Down, Enter and Escape work as in a select box; the focus stays in the field.
+ */
+function initCombobox(input, list, { onPick, restingText }) {
+    let searchTimer = null;
+    let active = -1;
 
-    function showCurated(filter = '') {
-        let html = '';
-        const lf = filter.toLowerCase();
-        CURATED_MODELS.forEach(group => {
-            const filtered = lf
-                ? group.models.filter(m => m.label.toLowerCase().includes(lf) || m.value.includes(lf))
-                : group.models;
-            if (filtered.length === 0) return;
-            html += `<div class="arch-group-label">${group.group}</div>`;
-            filtered.forEach(m => {
-                const sub = m.params ? `${m.params} · ${m.value}` : m.value;
-                html += `<div class="arch-option" data-value="${m.value}" data-label="${m.label}"><span class="arch-label">${m.label}</span><span class="arch-sub">${sub}</span></div>`;
-            });
+    const options = () => [...list.querySelectorAll('[role="option"]')];
+
+    function close() {
+        clearTimeout(searchTimer);
+        list.hidden = true;
+        active = -1;
+        input.setAttribute('aria-expanded', 'false');
+        input.removeAttribute('aria-activedescendant');
+    }
+
+    function setActive(index) {
+        const all = options();
+        if (!all.length) return;
+        active = (index + all.length) % all.length;
+        all.forEach((option, i) => option.setAttribute('aria-selected', String(i === active)));
+        all[active].scrollIntoView({ block: 'nearest' });
+        input.setAttribute('aria-activedescendant', all[active].id);
+    }
+
+    function option(value, label, hint) {
+        return el('div', { data: { value, label }, attr: { role: 'option', 'aria-selected': 'false' } },
+            el('span', { textContent: label }), el('span', { className: 'wm-muted', textContent: hint }));
+    }
+
+    function open(query, found) {
+        const text = query.toLowerCase();
+        const nodes = [];
+        CURATED_MODELS.forEach((group) => {
+            const matches = group.models.filter((m) => m.label.toLowerCase().includes(text) || m.value.includes(text));
+            if (!matches.length) return;
+            nodes.push(el('div', { className: 'heading', textContent: group.group, attr: { role: 'presentation' } }));
+            matches.forEach((m) => nodes.push(option(m.value, m.label, m.params + ' parameters, ' + m.value)));
         });
-        if (!html && lf) return false; // no curated matches
-        dropdown.innerHTML = html;
-        dropdown.classList.add('open');
-        return true;
+        const others = (found || []).filter((value) => !CURATED_LABELS[value]);
+        if (others.length) {
+            const heading = found.length >= 50 ? 'timm, the first 50 matches' : 'timm';
+            nodes.push(el('div', { className: 'heading', textContent: heading, attr: { role: 'presentation' } }));
+            others.forEach((value) => nodes.push(option(value, prettifyModelName(value), value)));
+        }
+        if (!nodes.length) {
+            const text = found ? 'No architecture found' : 'Searching';
+            nodes.push(el('div', { className: 'heading', textContent: text, attr: { role: 'presentation' } }));
+        }
+        list.replaceChildren(...nodes);
+        options().forEach((node, i) => { node.id = list.id + '-' + i; });
+        active = -1;
+        input.removeAttribute('aria-activedescendant');
+        list.hidden = false;
+        input.setAttribute('aria-expanded', 'true');
     }
 
-    async function searchTimm(query) {
-        try {
-            const resp = await fetch(`/api/models/architectures?q=${encodeURIComponent(query)}`);
-            const models = await resp.json();
-            if (input.value !== query) return; // stale response
-            let html = '';
-            // Show curated matches first
-            const lf = query.toLowerCase();
-            let curatedHtml = '';
-            CURATED_MODELS.forEach(group => {
-                const filtered = group.models.filter(m => m.label.toLowerCase().includes(lf) || m.value.includes(lf));
-                if (filtered.length === 0) return;
-                curatedHtml += `<div class="arch-group-label">${group.group}</div>`;
-                filtered.forEach(m => {
-                    const sub = m.params ? `${m.params} · ${m.value}` : m.value;
-                    curatedHtml += `<div class="arch-option" data-value="${m.value}" data-label="${m.label}"><span class="arch-label">${m.label}</span><span class="arch-sub">${sub}</span></div>`;
-                });
-            });
-            if (curatedHtml) html += curatedHtml;
-            // Then show timm results (excluding curated ones)
-            const curatedValues = new Set(Object.keys(CURATED_LABELS));
-            const timmOnly = models.filter(m => !curatedValues.has(m));
-            if (timmOnly.length > 0) {
-                html += `<div class="arch-search-info">${models.length} timm models found${models.length >= 50 ? ' (showing first 50)' : ''}</div>`;
-                timmOnly.forEach(m => {
-                    const pretty = prettifyModelName(m);
-                    html += `<div class="arch-option" data-value="${m}" data-label="${pretty}"><span class="arch-label">${pretty}</span><span class="arch-sub">${m}</span></div>`;
-                });
-            }
-            if (!html) html = `<div class="arch-search-info">No models found</div>`;
-            dropdown.innerHTML = html;
-            dropdown.classList.add('open');
-        } catch(e) {
-            console.error('Architecture search failed:', e);
-        }
+    async function search(query) {
+        const answer = await api('/api/models/architectures?q=' + encodeURIComponent(query));
+        if (list.hidden || input.value.trim() !== query) return; // an older question
+        open(query, Array.isArray(answer.data) ? answer.data : []);
     }
 
-    input.addEventListener('focus', () => {
-        if (!input.value || input.value === (CURATED_LABELS[hidden.value] || prettifyModelName(hidden.value))) {
-            input.select();
-            showCurated();
-        } else {
-            showCurated(input.value);
-        }
-    });
-
-    input.addEventListener('input', () => {
-        clearTimeout(debounceTimer);
-        const val = input.value.trim();
-        // If text matches current selection label, show all curated (not filtered)
-        const currentLabel = CURATED_LABELS[hidden.value] || prettifyModelName(hidden.value);
-        if (!val || val === currentLabel) {
-            showCurated();
-            return;
-        }
-        // Filter curated immediately
-        const hasCurated = showCurated(val);
-        // Also search timm after debounce
-        if (val.length >= 2) {
-            debounceTimer = setTimeout(() => searchTimm(val), 300);
-        }
-    });
-
-    dropdown.addEventListener('click', (e) => {
-        const opt = e.target.closest('.arch-option');
-        if (!opt) return;
-        hidden.value = opt.dataset.value;
-        input.value = opt.dataset.label;
-        dropdown.classList.remove('open');
-    });
-
-    const closeOutside = (e) => {
-        if (!e.target.closest('.arch-combobox')) {
-            dropdown.classList.remove('open');
-            // Reset display if value was not changed
-            if (hidden.value) {
-                input.value = CURATED_LABELS[hidden.value] || prettifyModelName(hidden.value);
-            }
-        }
-    };
-    document.addEventListener('click', closeOutside);
-    document.addEventListener('focusin', closeOutside); // Tab leaves the field too, and the list covers the next ones
-}
-
-initArchCombobox();
-
-// ============================================================================
-// Matrix Training Mode
-// ============================================================================
-
-let matrixArchitectures = []; // [{value: 'resnet18', label: 'ResNet-18'}, ...]
-
-function onTrainingModeToggle(mode) {
-    const isSingle = mode === 'single';
-    // Show/hide single-mode elements
-    document.querySelectorAll('.single-only').forEach(el => el.style.display = isSingle ? '' : 'none');
-    // Show/hide matrix-mode elements
-    document.querySelectorAll('.matrix-only').forEach(el => el.style.display = isSingle ? 'none' : '');
-    // Show/hide matrix summary
-    document.getElementById('matrix-summary').style.display = isSingle ? 'none' : '';
-    // Update arrows-specific fields visibility for matrix mode
-    if (!isSingle) {
-        onMatrixModelTypeChange();
-        updateMatrixSummary();
-    } else {
-        // Restore single-mode arrows field visibility
-        onModelTypeChange();
-    }
-}
-
-function onMatrixModelTypeChange() {
-    const arrowsChecked = document.querySelector('#matrix-model-types input[value="arrows"]').checked;
-    const trainingModeGroup = document.getElementById('training-mode-group');
-    const mode = document.querySelector('input[name="training-mode-select"]:checked').value;
-    if (mode === 'matrix') {
-        trainingModeGroup.style.display = arrowsChecked ? '' : 'none';
-        if (!arrowsChecked) {
-            document.getElementById('step-size-group').style.display = 'none';
-        } else {
-            onTrainingModeChange();
-        }
-    }
-}
-
-function matrixAddArch(value, label) {
-    if (matrixArchitectures.find(a => a.value === value)) return; // no dupes
-    matrixArchitectures.push({value, label});
-    renderMatrixArchTags();
-    updateMatrixSummary();
-}
-
-function matrixRemoveArch(value) {
-    matrixArchitectures = matrixArchitectures.filter(a => a.value !== value);
-    renderMatrixArchTags();
-    updateMatrixSummary();
-}
-
-function matrixAddGroup(group) {
-    const groups = group === 'all' ? CURATED_MODELS : CURATED_MODELS.filter(g => g.group === group);
-    groups.forEach(g => g.models.forEach(m => matrixAddArch(m.value, m.label)));
-}
-
-function renderMatrixArchTags() {
-    const container = document.getElementById('matrix-arch-tags');
-    const tags = matrixArchitectures.map(a => {
-        const tag = document.createElement('span');
-        tag.className = 'arch-tag';
-        tag.textContent = a.label + ' ';
-        const removeBtn = document.createElement('span');
-        removeBtn.className = 'arch-tag-remove';
-        removeBtn.textContent = '\u00d7';
-        removeBtn.addEventListener('click', () => matrixRemoveArch(a.value));
-        tag.appendChild(removeBtn);
-        return tag;
-    });
-    container.replaceChildren(...tags);
-}
-
-function updateMatrixSummary() {
-    const mode = document.querySelector('input[name="training-mode-select"]:checked').value;
-    if (mode !== 'matrix') return;
-
-    const types = [...document.querySelectorAll('#matrix-model-types input:checked')].map(i => i.value);
-    const resolutions = [...document.querySelectorAll('#matrix-resolutions input:checked')].map(i => parseInt(i.value));
-    const archs = matrixArchitectures.length;
-    const seedsStr = document.getElementById('seeds').value;
-    const seeds = seedsStr.split(',').map(s => parseInt(s.trim())).filter(n => !isNaN(n));
-
-    const jobCount = types.length * archs * resolutions.length;
-    document.getElementById('matrix-count').textContent = jobCount;
-    document.getElementById('matrix-detail').textContent =
-        types.length + ' types \u00d7 ' + archs + ' arch \u00d7 ' + resolutions.length + ' res';
-    document.getElementById('matrix-seeds').textContent = seeds.length;
-    document.getElementById('matrix-limit-note').textContent = jobCount > trainingPlacesFree
-        ? '\u2013 only ' + trainingPlacesFree + ' of them fit into the training queue'
-        : '';
-}
-
-function initMatrixArchCombobox() {
-    const input = document.getElementById('matrix-arch-search');
-    const dropdown = document.getElementById('matrix-arch-dropdown');
-    let debounceTimer = null;
-
-    function showCurated(filter) {
-        const lf = (filter || '').toLowerCase();
-        dropdown.replaceChildren();
-        CURATED_MODELS.forEach(group => {
-            const filtered = lf
-                ? group.models.filter(m => m.label.toLowerCase().includes(lf) || m.value.includes(lf))
-                : group.models;
-            if (filtered.length === 0) return;
-            const groupLabel = document.createElement('div');
-            groupLabel.className = 'arch-group-label';
-            groupLabel.textContent = group.group;
-            dropdown.appendChild(groupLabel);
-            filtered.forEach(m => {
-                const opt = document.createElement('div');
-                opt.className = 'arch-option';
-                opt.dataset.value = m.value;
-                opt.dataset.label = m.label;
-                const labelSpan = document.createElement('span');
-                labelSpan.className = 'arch-label';
-                labelSpan.textContent = m.label;
-                const subSpan = document.createElement('span');
-                subSpan.className = 'arch-sub';
-                subSpan.textContent = m.params ? (m.params + ' \u00b7 ' + m.value) : m.value;
-                opt.appendChild(labelSpan);
-                opt.appendChild(subSpan);
-                dropdown.appendChild(opt);
-            });
-        });
-        if (dropdown.children.length === 0 && lf) return false;
-        dropdown.classList.add('open');
-        return true;
+    function pick(node) {
+        close();
+        onPick(node.dataset.value, node.dataset.label);
+        input.value = restingText();
     }
 
-    async function searchTimm(query) {
-        try {
-            const resp = await fetch('/api/models/architectures?q=' + encodeURIComponent(query));
-            const models = await resp.json();
-            if (input.value !== query) return;
-            dropdown.replaceChildren();
-            const lf = query.toLowerCase();
-            // Curated matches first
-            CURATED_MODELS.forEach(group => {
-                const filtered = group.models.filter(m => m.label.toLowerCase().includes(lf) || m.value.includes(lf));
-                if (filtered.length === 0) return;
-                const groupLabel = document.createElement('div');
-                groupLabel.className = 'arch-group-label';
-                groupLabel.textContent = group.group;
-                dropdown.appendChild(groupLabel);
-                filtered.forEach(m => {
-                    const opt = document.createElement('div');
-                    opt.className = 'arch-option';
-                    opt.dataset.value = m.value;
-                    opt.dataset.label = m.label;
-                    const labelSpan = document.createElement('span');
-                    labelSpan.className = 'arch-label';
-                    labelSpan.textContent = m.label;
-                    const subSpan = document.createElement('span');
-                    subSpan.className = 'arch-sub';
-                    subSpan.textContent = m.params ? (m.params + ' \u00b7 ' + m.value) : m.value;
-                    opt.appendChild(labelSpan);
-                    opt.appendChild(subSpan);
-                    dropdown.appendChild(opt);
-                });
-            });
-            // Then timm results
-            const curatedValues = new Set(Object.keys(CURATED_LABELS));
-            const timmOnly = models.filter(m => !curatedValues.has(m));
-            if (timmOnly.length > 0) {
-                const info = document.createElement('div');
-                info.className = 'arch-search-info';
-                info.textContent = models.length + ' timm models found' + (models.length >= 50 ? ' (showing first 50)' : '');
-                dropdown.appendChild(info);
-                timmOnly.forEach(m => {
-                    const pretty = prettifyModelName(m);
-                    const opt = document.createElement('div');
-                    opt.className = 'arch-option';
-                    opt.dataset.value = m;
-                    opt.dataset.label = pretty;
-                    const labelSpan = document.createElement('span');
-                    labelSpan.className = 'arch-label';
-                    labelSpan.textContent = pretty;
-                    const subSpan = document.createElement('span');
-                    subSpan.className = 'arch-sub';
-                    subSpan.textContent = m;
-                    opt.appendChild(labelSpan);
-                    opt.appendChild(subSpan);
-                    dropdown.appendChild(opt);
-                });
-            }
-            if (dropdown.children.length === 0) {
-                const info = document.createElement('div');
-                info.className = 'arch-search-info';
-                info.textContent = 'No models found';
-                dropdown.appendChild(info);
-            }
-            dropdown.classList.add('open');
-        } catch(e) {
-            console.error('Matrix architecture search failed:', e);
-        }
-    }
-
-    input.addEventListener('focus', () => {
+    function showCurated() {
         input.select();
-        showCurated();
-    });
+        open('');
+    }
 
+    input.addEventListener('focus', showCurated);
+    input.addEventListener('click', () => { if (list.hidden) showCurated(); });
     input.addEventListener('input', () => {
-        clearTimeout(debounceTimer);
-        const val = input.value.trim();
-        if (!val) {
-            showCurated();
-            return;
-        }
-        showCurated(val);
-        if (val.length >= 2) {
-            debounceTimer = setTimeout(() => searchTimm(val), 300);
+        clearTimeout(searchTimer);
+        const query = input.value.trim();
+        open(query, query.length < 2 ? [] : null);
+        if (query.length >= 2) searchTimer = setTimeout(search, 300, query);
+    });
+    input.addEventListener('keydown', (evt) => {
+        if (evt.key === 'ArrowDown' || evt.key === 'ArrowUp') {
+            evt.preventDefault();
+            if (list.hidden) open('');
+            setActive(evt.key === 'ArrowDown' ? active + 1 : Math.max(active, 0) - 1);
+        } else if (evt.key === 'Enter') {
+            evt.preventDefault(); // Enter must not start a training with the architecture chosen before
+            if (!list.hidden && active >= 0) pick(options()[active]);
+        } else if (evt.key === 'Escape' && !list.hidden) {
+            evt.preventDefault();
+            close();
+            input.value = restingText();
         }
     });
-
-    dropdown.addEventListener('click', (e) => {
-        const opt = e.target.closest('.arch-option');
-        if (!opt) return;
-        matrixAddArch(opt.dataset.value, opt.dataset.label);
-        input.value = '';
-        dropdown.classList.remove('open');
+    list.addEventListener('mousedown', (evt) => evt.preventDefault()); // the field keeps the focus
+    list.addEventListener('click', (evt) => {
+        const node = evt.target.closest('[role="option"]');
+        if (node) pick(node);
     });
+    input.addEventListener('blur', () => {
+        close();
+        input.value = restingText();
+    });
+}
 
-    const closeOutside = (e) => {
-        if (!e.target.closest('#matrix-arch-combobox')) {
-            dropdown.classList.remove('open');
-            if (input.value) input.value = '';
+// ============================================================================
+// Training form
+// ============================================================================
+
+let architecture = 'resnet18';
+let matrixArchitectures = []; // [{ value, label }]
+let trainingStatus = null; // last answer of /api/training/status
+let submitting = false;
+
+const isMatrix = () => document.querySelector('input[name="training-mode-select"]:checked').value === 'matrix';
+const checkedValues = (id) => [...document.querySelectorAll('#' + id + ' input:checked')].map((box) => box.value);
+
+function matrixJobs() {
+    const jobs = [];
+    for (const type of checkedValues('matrix-model-types')) {
+        for (const { value } of matrixArchitectures) {
+            for (const resolution of checkedValues('matrix-resolutions')) jobs.push({ type, architecture: value, resolution });
         }
+    }
+    return jobs;
+}
+
+/** Jobs that can still be started or queued. */
+function freePlaces() {
+    if (!trainingStatus) return Infinity;
+    const running = trainingStatus.training && trainingStatus.training.status === 'running';
+    return trainingStatus.queue_limit - trainingStatus.queue.length + (running ? 0 : 1);
+}
+
+/** Shows the fields that belong to the chosen mode, and what the start button will do. */
+function updateForm() {
+    const matrix = isMatrix();
+    document.querySelectorAll('.single-only').forEach((part) => { part.hidden = matrix; });
+    document.querySelectorAll('.matrix-only').forEach((part) => { part.hidden = !matrix; });
+    const types = matrix ? checkedValues('matrix-model-types') : [byId('model-type').value];
+    const dials = types.includes('arrows');
+    byId('training-mode-group').hidden = !dials;
+    byId('step-size-group').hidden = !dials || byId('training-mode').value !== 'discrete';
+
+    const count = matrixJobs().length;
+    if (matrix) {
+        const seeds = parseSeeds(byId('seeds').value) || [];
+        byId('matrix-count').textContent = plural(count, 'job') + ': ' + plural(types.length, 'type') + ' × '
+            + plural(matrixArchitectures.length, 'architecture') + ' × '
+            + plural(checkedValues('matrix-resolutions').length, 'resolution') + ', ' + plural(seeds.length, 'model') + ' each';
+        const free = freePlaces();
+        byId('matrix-limit-note').hidden = count <= free;
+        byId('matrix-limit-note').textContent = 'Only ' + free + ' of them fit into the queue.';
+    }
+    if (submitting) return;
+    const job = trainingStatus && trainingStatus.training;
+    const busy = job && (job.status === 'running' || job.status === 'pending');
+    let label = busy ? 'Add to the queue' : 'Start training';
+    if (matrix && count) label = busy ? 'Add ' + plural(count, 'job') + ' to the queue' : 'Start ' + plural(count, 'job');
+    if (byId('start-training-btn').textContent !== label) byId('start-training-btn').textContent = label;
+}
+
+function addArchitecture(value, label) {
+    if (!matrixArchitectures.some((chosen) => chosen.value === value)) matrixArchitectures.push({ value, label });
+    renderTags();
+}
+
+function renderTags() {
+    byId('matrix-arch-tags').replaceChildren(...matrixArchitectures.map((chosen, i) => {
+        const button = el('button', { type: 'button', className: 'wm-btn small', attr: { 'aria-label': 'Remove ' + chosen.label } },
+            el('span', { textContent: chosen.label }), byId('icon-x').content.cloneNode(true));
+        button.addEventListener('click', () => {
+            matrixArchitectures = matrixArchitectures.filter((other) => other !== chosen);
+            renderTags();
+            const buttons = byId('matrix-arch-tags').querySelectorAll('button');
+            (buttons[Math.min(i, buttons.length - 1)] || document.querySelector('#matrix-groups button')).focus();
+        });
+        return el('li', {}, button);
+    }));
+    updateForm();
+}
+
+/** The values that all jobs share, or null after marking the field that is wrong. */
+function sharedConfig() {
+    const seeds = parseSeeds(byId('seeds').value);
+    wmNumber.mark(byId('seeds'), seeds ? '' : 'Enter whole numbers, separated by commas, such as 42, 67, 69.');
+    const rate = wmNumber.read(byId('learning-rate'), { min: 0.000001, max: 1 });
+    if (!seeds || rate === null) {
+        byId(seeds ? 'learning-rate' : 'seeds').focus();
+        return null;
+    }
+    return { seeds, epochs: Number(byId('epochs').value), learning_rate: rate, batch_size: 16 };
+}
+
+function jobConfig(type, name, resolution, shared, notes, benchmark) {
+    const config = {
+        ...shared,
+        model_type: type,
+        architecture: name,
+        architecture_display: prettifyModelName(name),
+        resolution: Number(resolution),
+        notes,
+        auto_benchmark: benchmark,
     };
-    document.addEventListener('click', closeOutside);
-    document.addEventListener('focusin', closeOutside); // Tab leaves the field too, and the list covers the next ones
+    if (type === 'arrows') {
+        config.step_size = Number(byId('step-size').value);
+        config.training_mode = byId('training-mode').value;
+    }
+    return config;
 }
 
-initMatrixArchCombobox();
-
-// Load training data stats
-async function loadTrainingStats() {
-    try {
-        const response = await fetch('/api/training-data/stats');
-        const data = await response.json();
-
-        if (!data.success) {
-            throw new Error(data.message);
-        }
-
-        cachedTrainingStats = data;
-
-        // Render digits stats
-        const digitsContainer = document.getElementById('digits-stats');
-        const digitsStats = data.ground_truth.digits || {};
-        const digitsClasses = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'NAN'];
-        const maxDigits = Math.max(...Object.values(digitsStats), 1);
-
-        let digitsHtml = '';
-        let totalDigits = 0;
-        for (const cls of digitsClasses) {
-            const count = digitsStats[cls] || 0;
-            totalDigits += count;
-            const width = (count / maxDigits * 100).toFixed(1);
-            digitsHtml += `
-                <div class="class-bar">
-                    <span class="label">${cls}</span>
-                    <div class="bar-container">
-                        <div class="bar-fill digits" style="width: ${width}%"></div>
-                    </div>
-                    <span class="count">${count}</span>
-                </div>
-            `;
-        }
-        digitsContainer.innerHTML = digitsHtml || '<div class="empty-state"><p>No data</p></div>';
-
-        // Render arrows stats - grouped by integer (0.x, 1.x, ... 9.x)
-        const arrowsContainer = document.getElementById('arrows-stats');
-        const arrowsStats = data.ground_truth.arrows || {};
-
-        // Group by integer part
-        const arrowGroups = {};
-        let totalArrows = 0;
-        for (const [cls, count] of Object.entries(arrowsStats)) {
-            const intPart = Math.floor(parseFloat(cls));
-            if (!arrowGroups[intPart]) {
-                arrowGroups[intPart] = { total: 0, classes: {} };
-            }
-            arrowGroups[intPart].total += count;
-            arrowGroups[intPart].classes[cls] = count;
-            totalArrows += count;
-        }
-
-        // Find max for bar scaling
-        const maxGroupTotal = Math.max(...Object.values(arrowGroups).map(g => g.total), 1);
-
-        let arrowsHtml = '';
-        for (let i = 0; i <= 9; i++) {
-            const group = arrowGroups[i] || { total: 0, classes: {} };
-            const groupTotal = group.total;
-            const width = (groupTotal / maxGroupTotal * 100).toFixed(1);
-
-            // Sort sub-classes
-            const subClasses = Object.keys(group.classes).sort((a, b) => parseFloat(a) - parseFloat(b));
-            const maxSubCount = Math.max(...Object.values(group.classes), 1);
-
-            let subBarsHtml = '';
-            for (const cls of subClasses) {
-                const count = group.classes[cls];
-                const subWidth = (count / maxSubCount * 100).toFixed(1);
-                subBarsHtml += `
-                    <div class="class-bar">
-                        <span class="label">${cls}</span>
-                        <div class="bar-container">
-                            <div class="bar-fill arrows" style="width: ${subWidth}%"></div>
-                        </div>
-                        <span class="count">${count}</span>
-                    </div>
-                `;
-            }
-
-            arrowsHtml += `
-                <details class="arrow-group">
-                    <summary>
-                        <span class="expand-icon">›</span>
-                        <span class="label">${i}.x</span>
-                        <div class="bar-container">
-                            <div class="bar-fill" style="width: ${width}%"></div>
-                        </div>
-                        <span class="count">${groupTotal}</span>
-                    </summary>
-                    <div class="sub-bars">
-                        ${subBarsHtml || '<div class="empty-state"><p>No data</p></div>'}
-                    </div>
-                </details>
-            `;
-        }
-        arrowsContainer.innerHTML = arrowsHtml || '<div class="empty-state"><p>No data</p></div>';
-
-        // Update summary
-        document.getElementById('total-labeled').textContent = totalDigits + totalArrows;
-        const unlabeled = (data.unlabeled.digits || 0) + (data.unlabeled.arrows || 0);
-        document.getElementById('total-unlabeled').textContent = unlabeled;
-
-        // Auto-collapse "Getting Started" when all classes have data; expand if classes are missing
-        const hasEmptyClasses = checkForEmptyClasses(digitsStats, arrowsStats, totalDigits, totalArrows);
-        const gettingStartedDetails = document.getElementById('getting-started-details');
-        if (gettingStartedDetails) {
-            if (hasEmptyClasses) {
-                gettingStartedDetails.setAttribute('open', '');
-            } else {
-                gettingStartedDetails.removeAttribute('open');
-            }
-        }
-
-    } catch (error) {
-        console.error('Error loading training stats:', error);
-    }
-}
-
-// Get total sample count for a model type from cached training stats
-function getCurrentDatasetTotal(modelType) {
-    if (!cachedTrainingStats?.ground_truth?.[modelType]) return 0;
-    const classCounts = cachedTrainingStats.ground_truth[modelType];
-    return Object.values(classCounts).reduce((sum, count) => sum + count, 0);
-}
-
-// Check if there are any classes with 0 images or if there's no data at all
-function checkForEmptyClasses(digitsStats, arrowsStats, totalDigits, totalArrows) {
-    // Show if no data at all (fresh install)
-    if (totalDigits === 0 && totalArrows === 0) {
-        return true;
-    }
-
-    // Show if any digit class has 0 images (but only check if there's some digit data)
-    if (totalDigits > 0) {
-        const digitsClasses = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'NAN'];
-        for (const cls of digitsClasses) {
-            if (!digitsStats[cls] || digitsStats[cls] === 0) {
-                return true;
-            }
-        }
-    }
-
-    // Show if any arrow class has 0 images (but only check if there's some arrow data)
-    if (totalArrows > 0) {
-        const arrowClasses = [];
-        for (let i = 0; i < 10; i++) {
-            for (let j = 0; j < 10; j++) {
-                arrowClasses.push(`${i}.${j}`);
-            }
-        }
-        for (const cls of arrowClasses) {
-            if (!arrowsStats[cls] || arrowsStats[cls] === 0) {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
-// Poll training and benchmark status
-async function pollTrainingStatus() {
-    // Pause polling while user is selecting text (e.g. copying logs)
-    const selection = window.getSelection();
-    if (selection && selection.toString().length > 0) {
-        return;
-    }
-
-    try {
-        const response = await fetch('/api/training/status');
-        const data = await response.json();
-
-        // Handle training status
-        const trainingStatus = data.training;
-        const progressSection = document.getElementById('progress-section');
-        const statusBadge = document.getElementById('training-status-badge');
-        const startBtn = document.getElementById('start-training-btn');
-
-        const queue = data.queue || [];
-        const isTrainingRunning = trainingStatus && trainingStatus.status === 'running';
-        trainingPlacesFree = data.queue_limit - queue.length + (isTrainingRunning ? 0 : 1);
-        updateMatrixSummary();
-
-        if (isTrainingRunning) {
-            // Training is running
-            currentJobId = trainingStatus.job_id;
-            progressSection.classList.add('visible');
-            statusBadge.textContent = 'Training: Running';
-            statusBadge.className = 'badge badge-running';
-            startBtn.disabled = false;
-            startBtn.textContent = 'Add to Queue';
-
-            // Show model info
-            const cfg = trainingStatus.config || {};
-            const infoEl = document.getElementById('progress-model-info');
-            infoEl.innerHTML = `<strong>${escapeHtml(cfg.architecture || '?')}</strong> &middot; ${escapeHtml(cfg.model_type || '?')} &middot; ${escapeHtml(String(cfg.resolution || '?'))}px &middot; Seeds: ${escapeHtml((cfg.seeds || []).join(', '))} &middot; ${escapeHtml(String(cfg.epochs || '?'))} epochs`;
-
-            // Update progress
-            const progress = trainingStatus.progress || {};
-            updateProgress(progress);
-
-            // Load logs
-            loadLogs(trainingStatus.job_id);
-
-        } else if (trainingStatus && (trainingStatus.status === 'completed' || trainingStatus.status === 'failed' || trainingStatus.status === 'cancelled')) {
-            // Training just finished
-            if (currentJobId) {
-                const status = trainingStatus.status;
-                if (status === 'completed') {
-                    showMessage('Training completed successfully!', 'success');
-                } else if (status === 'cancelled') {
-                    showMessage('Training was cancelled.', 'error');
-                } else {
-                    showMessage('Training failed: ' + (trainingStatus.error || 'Unknown error'), 'error');
-                }
-                currentJobId = null;
-                loadModels(); // Refresh model list
-            }
-            progressSection.classList.remove('visible');
-            hideLogSectionIfIdle();
-            statusBadge.textContent = 'Training: Idle';
-            statusBadge.className = 'badge badge-idle';
-            startBtn.disabled = false;
-            startBtn.textContent = 'Start Training';
-
-        } else {
-            // No training
-            progressSection.classList.remove('visible');
-            hideLogSectionIfIdle();
-            statusBadge.textContent = 'Training: Idle';
-            statusBadge.className = 'badge badge-idle';
-            startBtn.disabled = false;
-            startBtn.textContent = 'Start Training';
-        }
-
-        // Render training queue
-        renderQueue(queue);
-
-        // Handle benchmark status
-        const benchmarkStatus = data.benchmark;
-        const benchmarkSection = document.getElementById('benchmark-section');
-
-        if (benchmarkStatus && benchmarkStatus.status === 'running') {
-            currentBenchmarkJobId = benchmarkStatus.job_id;
-            benchmarkSection.classList.add('visible');
-            updateBenchmarkProgress(benchmarkStatus.progress || {});
-            loadBenchmarkLogs(benchmarkStatus.job_id);
-            // Disable benchmark buttons
-            document.querySelectorAll('.benchmark-btn').forEach(btn => btn.disabled = true);
-            const benchAllBtn = document.getElementById('benchmark-all-btn');
-            if (benchAllBtn) benchAllBtn.disabled = true;
-
-        } else if (benchmarkStatus && (benchmarkStatus.status === 'completed' || benchmarkStatus.status === 'failed' || benchmarkStatus.status === 'cancelled')) {
-            if (currentBenchmarkJobId) {
-                const status = benchmarkStatus.status;
-                if (status === 'completed') {
-                    showMessage('Benchmark completed!', 'success');
-                    loadModels();
-                } else if (status === 'cancelled') {
-                    showMessage('Benchmark was cancelled.', 'error');
-                } else {
-                    showMessage('Benchmark failed: ' + (benchmarkStatus.error || 'Unknown error'), 'error');
-                }
-                currentBenchmarkJobId = null;
-            }
-            benchmarkSection.classList.remove('visible');
-            hideLogSectionIfIdle();
-            document.querySelectorAll('.benchmark-btn').forEach(btn => btn.disabled = false);
-            const benchAllBtn = document.getElementById('benchmark-all-btn');
-            if (benchAllBtn) benchAllBtn.disabled = false;
-
-        } else {
-            benchmarkSection.classList.remove('visible');
-            hideLogSectionIfIdle();
-            document.querySelectorAll('.benchmark-btn').forEach(btn => btn.disabled = false);
-            const benchAllBtn = document.getElementById('benchmark-all-btn');
-            if (benchAllBtn) benchAllBtn.disabled = false;
-        }
-
-    } catch (error) {
-        console.error('Error polling status:', error);
-    }
-}
-
-// Update benchmark progress display
-function updateBenchmarkProgress(progress) {
-    const currentClass = progress.current_class || 0;
-    const totalClasses = progress.total_classes || 1;
-    const processedImages = progress.processed_images || 0;
-    const totalImages = progress.total_images || 1;
-
-    const classPercent = (currentClass / totalClasses * 100).toFixed(0);
-    document.getElementById('benchmark-class-text').textContent = `${currentClass} / ${totalClasses}`;
-    document.getElementById('benchmark-class-bar').style.width = classPercent + '%';
-
-    const imagesPercent = (processedImages / totalImages * 100).toFixed(0);
-    document.getElementById('benchmark-images-text').textContent = `${processedImages} / ${totalImages}`;
-    document.getElementById('benchmark-images-bar').style.width = imagesPercent + '%';
-
-    document.getElementById('benchmark-message').textContent = progress.message || 'Running benchmark...';
-}
-
-// Load benchmark logs into the unified log section
-async function loadBenchmarkLogs(jobId) {
-    try {
-        const response = await fetch(`/api/training/logs/${jobId}`);
-        const data = await response.json();
-
-        if (data.success && data.logs) {
-            const logSection = document.getElementById('log-section');
-            const logViewer = document.getElementById('log-viewer');
-            logSection.classList.add('visible');
-
-            const wasAtBottom = logViewer.scrollHeight - logViewer.scrollTop <= logViewer.clientHeight + 50;
-
-            logViewer.innerHTML = data.logs.map(log => `<div class="log-line">${escapeHtml(log)}</div>`).join('');
-
-            if (wasAtBottom) {
-                logViewer.scrollTop = logViewer.scrollHeight;
-            }
-        }
-    } catch (error) {
-        console.error('Error loading benchmark logs:', error);
-    }
-}
-
-
-// Start benchmark
-async function startBenchmark(modelType, modelId) {
-    try {
-        const response = await fetch(`/api/models/${modelType}/${modelId}/benchmark`, {
-            method: 'POST'
-        });
-
-        const data = await response.json();
-
-        if (data.success) {
-            showMessage('Benchmark started!', 'success');
-            currentBenchmarkJobId = data.job_id;
-        } else {
-            showMessage('Failed to start benchmark: ' + data.message, 'error');
-        }
-
-    } catch (error) {
-        console.error('Error starting benchmark:', error);
-        showMessage('Error: ' + error.message, 'error');
-    }
-}
-
-// Cancel benchmark
-async function cancelBenchmark() {
-    if (!currentBenchmarkJobId) return;
-
-    if (!confirm('Are you sure you want to cancel the benchmark?')) return;
-
-    try {
-        const response = await fetch(`/api/benchmark/cancel?job_id=${currentBenchmarkJobId}`, {
-            method: 'POST'
-        });
-
-        const data = await response.json();
-
-        if (data.success) {
-            showMessage('Benchmark cancellation requested.', 'success');
-        } else {
-            showMessage('Failed to cancel: ' + data.message, 'error');
-        }
-
-    } catch (error) {
-        console.error('Error cancelling benchmark:', error);
-        showMessage('Error: ' + error.message, 'error');
-    }
-}
-
-// Benchmark All — delegates to backend queue
-async function startBenchmarkAll() {
-    const btn = document.getElementById('benchmark-all-btn');
-    if (btn) btn.disabled = true;
-    try {
-        const response = await fetch('/api/models/benchmark-all', { method: 'POST' });
-        const data = await response.json();
-        if (data.success) {
-            showMessage(data.message, 'success');
-        } else {
-            showMessage('Failed: ' + data.message, 'error');
-            if (btn) btn.disabled = false;
-        }
-    } catch (error) {
-        showMessage('Error: ' + error.message, 'error');
-        if (btn) btn.disabled = false;
-    }
-}
-
-// Update progress display
-function updateProgress(progress) {
-    const currentEpoch = progress.current_epoch || 0;
-    const totalEpochs = progress.total_epochs || 20;
-    const currentConfig = progress.current_config || 1;
-    const totalConfigs = progress.total_configs || 1;
-
-    // Epoch progress
-    const epochPercent = (currentEpoch / totalEpochs * 100).toFixed(0);
-    document.getElementById('epoch-progress-text').textContent = `${currentEpoch} / ${totalEpochs}`;
-    document.getElementById('epoch-progress-bar').style.width = epochPercent + '%';
-
-    // Config progress
-    const configPercent = (currentConfig / totalConfigs * 100).toFixed(0);
-    document.getElementById('config-progress-text').textContent = `${currentConfig} / ${totalConfigs}`;
-    document.getElementById('config-progress-bar').style.width = configPercent + '%';
-
-    // Metrics
-    const loss = progress.train_loss;
-    const accuracy = progress.val_accuracy;
-    document.getElementById('metric-loss').textContent = loss !== null && loss !== undefined ? loss.toFixed(4) : '-';
-    document.getElementById('metric-accuracy').textContent = accuracy !== null && accuracy !== undefined ? accuracy.toFixed(2) + '%' : '-';
-
-    // Epoch duration & ETA (from backend)
-    const durationEl = document.getElementById('metric-epoch-duration');
-    const etaEl = document.getElementById('metric-eta');
-    const epochDur = progress.epoch_duration;
-
-    if (epochDur) {
-        const epochMs = epochDur * 1000;
-        durationEl.textContent = formatDuration(epochMs);
-
-        const epochsLeftThisConfig = totalEpochs - currentEpoch;
-        const configsLeft = totalConfigs - currentConfig;
-        const totalEpochsLeft = epochsLeftThisConfig + configsLeft * totalEpochs;
-        const remainingMs = epochMs * totalEpochsLeft;
-
-        const etaDate = new Date(Date.now() + remainingMs);
-        const etaTime = etaDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        etaEl.textContent = `${formatDuration(remainingMs)} (${etaTime})`;
-    } else {
-        durationEl.textContent = '-';
-        etaEl.textContent = '-';
-    }
-
-    // Learning rate
-    const lrEl = document.getElementById('metric-lr');
-    const lr = progress.learning_rate;
-    if (lr !== null && lr !== undefined) {
-        lrEl.textContent = lr.toExponential(2);
-    } else {
-        lrEl.textContent = '-';
-    }
-}
-
-function formatDuration(ms) {
-    const totalSec = Math.round(ms / 1000);
-    if (totalSec < 60) return `${totalSec}s`;
-    const min = Math.floor(totalSec / 60);
-    const sec = totalSec % 60;
-    if (min < 60) return `${min}m ${sec}s`;
-    const hr = Math.floor(min / 60);
-    return `${hr}h ${min % 60}m`;
-}
-
-// Hide log section when neither training nor benchmark is active
-function hideLogSectionIfIdle() {
-    if (!currentJobId && !currentBenchmarkJobId) {
-        document.getElementById('log-section').classList.remove('visible');
-    }
-}
-
-// Load logs into the unified log section
-async function loadLogs(jobId) {
-    try {
-        const response = await fetch(`/api/training/logs/${jobId}`);
-        const data = await response.json();
-
-        if (data.success && data.logs) {
-            const logSection = document.getElementById('log-section');
-            const logViewer = document.getElementById('log-viewer');
-            logSection.classList.add('visible');
-
-            const wasAtBottom = logViewer.scrollHeight - logViewer.scrollTop <= logViewer.clientHeight + 50;
-
-            // Note: innerHTML is safe here because escapeHtml() sanitizes all log content
-            logViewer.innerHTML = data.logs.map(log => `<div class="log-line">${escapeHtml(log)}</div>`).join('');
-
-            if (wasAtBottom) {
-                logViewer.scrollTop = logViewer.scrollHeight;
-            }
-        }
-    } catch (error) {
-        console.error('Error loading logs:', error);
-    }
-}
-
-// Start training
 async function startTraining(event) {
     event.preventDefault();
-
-    const mode = document.querySelector('input[name="training-mode-select"]:checked').value;
-
-    if (mode === 'matrix') {
-        await startMatrixTraining();
-        return;
-    }
-
-    const modelType = document.getElementById('model-type').value;
-    const architecture = document.getElementById('architecture').value;
-    const resolution = parseInt(document.getElementById('resolution').value);
-    const seedsStr = document.getElementById('seeds').value;
-    const epochs = parseInt(document.getElementById('epochs').value);
-    const learningRate = parseFloat(document.getElementById('learning-rate').value);
-    const stepSize = parseFloat(document.getElementById('step-size').value);
-    const notes = document.getElementById('notes').value;
-
-    // Parse seeds
-    const seeds = seedsStr.split(',').map(s => parseInt(s.trim())).filter(s => !isNaN(s));
-    if (seeds.length === 0) {
-        showMessage('Please enter at least one valid seed.', 'error');
-        return;
-    }
-
-    const autoBenchmark = document.getElementById('auto-benchmark').checked;
-
-    const config = {
-        model_type: modelType,
-        architecture: architecture,
-        architecture_display: prettifyModelName(architecture),
-        resolution: resolution,
-        seeds: seeds,
-        epochs: epochs,
-        learning_rate: learningRate,
-        batch_size: 16,
-        notes: notes,
-        auto_benchmark: autoBenchmark
-    };
-
-    if (modelType === 'arrows') {
-        config.step_size = stepSize;
-        const trainingMode = document.getElementById('training-mode').value;
-        config.training_mode = trainingMode;
-    }
-
-    try {
-        const response = await fetch('/api/training/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(config)
-        });
-
-        const data = await response.json();
-
-        if (data.success) {
-            if (data.queued) {
-                showMessage(`Training queued (position ${data.queue_position})`, 'success');
-            } else {
-                showMessage('Training started!', 'success');
-                currentJobId = data.job_id;
-            }
-        } else {
-            showMessage('Failed to start training: ' + data.message, 'error');
+    if (submitting) return;
+    const shared = sharedConfig();
+    if (!shared) return;
+    const notes = byId('notes').value;
+    let configs;
+    if (isMatrix()) {
+        const jobs = matrixJobs();
+        if (!jobs.length) {
+            showProblem({ look: 'check', title: 'Not started', lines: ['Choose at least one type, one architecture and one resolution.'] });
+            return;
         }
-
-    } catch (error) {
-        console.error('Error starting training:', error);
-        showMessage('Error starting training: ' + error.message, 'error');
+        configs = jobs.map((job, i) => jobConfig(
+            job.type, job.architecture, job.resolution, shared, notes ? '[Matrix] ' + notes : '[Matrix]', i === jobs.length - 1));
+    } else {
+        configs = [jobConfig(byId('model-type').value, architecture, byId('resolution').value, shared, notes, byId('auto-benchmark').checked)];
+    }
+    submitting = true;
+    const resume = pauseButton(byId('start-training-btn'));
+    showProblem(null);
+    try {
+        await submitJobs(configs, isMatrix());
+    } finally {
+        submitting = false;
+        resume();
+        updateForm();
+        pollTrainingStatus();
     }
 }
 
-// Start matrix training (multiple combinatorial jobs)
-async function startMatrixTraining() {
-    const types = [...document.querySelectorAll('#matrix-model-types input:checked')].map(i => i.value);
-    const resolutions = [...document.querySelectorAll('#matrix-resolutions input:checked')].map(i => parseInt(i.value));
-    const archs = matrixArchitectures.map(a => a.value);
+async function submitJobs(configs, matrix) {
+    const results = [];
+    let answer;
+    for (const config of configs) {
+        byId('start-training-btn').textContent = matrix ? 'Sending job ' + (results.length + 1) + ' of ' + configs.length : 'Starting';
+        answer = await postJson('/api/training/start', config);
+        results.push({ name: jobName(config), benchmark: config.auto_benchmark, problem: answer.problem });
+    }
+    if (matrix) {
+        const problem = matrixProblem(results);
+        if (problem) showProblem(problem);
+        else showMessage('All ' + plural(results.length, 'job') + (results.length === 1 ? ' was' : ' were') + ' accepted.');
+    } else if (!answer.ok) {
+        showProblem({ look: 'check', title: 'Not started', lines: [answer.problem] });
+    } else {
+        showMessage(answer.data.queued ? 'The training waits at position ' + answer.data.queue_position + ' of the queue.' : 'The training has started.');
+    }
+}
 
-    if (types.length === 0 || archs.length === 0 || resolutions.length === 0) {
-        showMessage('Select at least one option for each matrix dimension', 'error');
-        return;
+// ============================================================================
+// State of training and benchmark
+// ============================================================================
+
+let submitProblem = null; // stays beside the start button until the next attempt
+let announcedKey = null;
+let pollTimer = null;
+let pollRun = 0;
+let failedPolls = 0;
+let cancelledJob = null;
+let lastTraining = null;
+let lastBenchmark = null;
+let shownState = '';
+
+function showProblem(problem) {
+    submitProblem = problem;
+    renderState();
+}
+
+/** One status: what became of the last attempt to start, else the state of the training. */
+function renderState() {
+    let state = trainingState(trainingStatus);
+    if (failedPolls >= 2) {
+        state = { key: 'lost', look: 'check', title: 'The state of the training is not known', lines: ['The server does not answer. A running training goes on without this page.'] };
+    }
+    const shown = submitProblem
+        ? { ...submitProblem, key: 'problem ' + submitProblem.title + submitProblem.lines, lines: [...submitProblem.lines, state.title + '.'] }
+        : state;
+    const text = JSON.stringify(shown);
+    if (text === shownState) return; // a rebuilt line would close the list of refused jobs
+    shownState = text;
+    const extras = [];
+    if (shown.refused) {
+        const wasOpen = Boolean(document.querySelector('#training-state details[open]'));
+        extras.push(el('details', { open: wasOpen }, el('summary', { textContent: 'Jobs that are not in the queue' }),
+            el('ul', { className: 'scroll', tabIndex: 0 }, ...shown.refused.map((name) => el('li', { textContent: name })))));
+    }
+    if (shown.logOf) {
+        const button = el('button', { type: 'button', className: 'wm-btn small', textContent: 'Show its log' });
+        button.addEventListener('click', () => openLog('Log of the failed training', '/api/training/logs/' + encodeURIComponent(shown.logOf)));
+        extras.push(button);
+    }
+    showStatus(byId('training-state'), shown.look, shown.title, ...shown.lines, ...extras);
+    if (shown.key !== announcedKey) {
+        if (announcedKey !== null) byId('training-announcer').textContent = [shown.title, ...shown.lines].join('. ');
+        announcedKey = shown.key;
+    }
+}
+
+async function pollTrainingStatus() {
+    clearTimeout(pollTimer);
+    const run = ++pollRun;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), POLL_TIMEOUT_MS);
+    const answer = await api('/api/training/status', { signal: controller.signal });
+    clearTimeout(timeout);
+    if (run !== pollRun) return; // a newer poll is on its way
+    if (answer.ok) {
+        failedPolls = 0;
+        trainingStatus = answer.data;
+        const job = trainingStatus.training;
+        // The server calls a job failed when it was cancelled during its last seed
+        if (job && job.status === 'failed' && job.job_id === cancelledJob) job.status = 'cancelled';
+        showTrainingStatus(answer.data);
+    } else {
+        failedPolls += 1;
+    }
+    renderState();
+    updateForm();
+    if (!document.hidden) pollTimer = setTimeout(pollTrainingStatus, POLL_EVERY_MS);
+}
+
+function showTrainingStatus(data) {
+    const { training, benchmark } = data;
+    const trainingRuns = Boolean(training) && (training.status === 'running' || training.status === 'pending');
+    const benchmarkRuns = Boolean(benchmark) && (benchmark.status === 'running' || benchmark.status === 'pending');
+
+    byId('progress-section').hidden = !trainingRuns;
+    if (trainingRuns) showProgress(training);
+    renderQueue(data.queue);
+
+    byId('benchmark-section').hidden = !benchmarkRuns;
+    if (benchmarkRuns) showBenchmark(benchmark);
+    document.querySelectorAll('.benchmark-btn').forEach((button) => { button.disabled = benchmarkRuns; });
+    byId('benchmark-all-btn').disabled = benchmarkRuns;
+    if (benchmark && benchmark.status === 'failed') {
+        if (!byId('benchmark-problem').hasChildNodes()) showStatus(byId('benchmark-problem'), 'fault', 'The last benchmark failed', benchmark.model_id + '. ' + (benchmark.error || ''));
+    } else {
+        clearStatus(byId('benchmark-problem'));
     }
 
-    const epochs = parseInt(document.getElementById('epochs').value);
-    const learningRate = parseFloat(document.getElementById('learning-rate').value);
-    const seedsStr = document.getElementById('seeds').value;
-    const seeds = seedsStr.split(',').map(s => parseInt(s.trim())).filter(n => !isNaN(n));
-    if (seeds.length === 0) {
-        showMessage('Please enter at least one valid seed.', 'error');
-        return;
+    // Jobs of a queue follow each other faster than the polls: a new job means that the one before has ended
+    const trainingKey = training ? training.job_id + ' ' + training.status : '';
+    const benchmarkKey = benchmark ? benchmark.job_id + ' ' + benchmark.status : '';
+    if (lastTraining !== null && (trainingKey !== lastTraining || benchmarkKey !== lastBenchmark)) loadModels();
+    lastTraining = trainingKey;
+    lastBenchmark = benchmarkKey;
+
+    const logged = trainingRuns ? training : benchmarkRuns ? benchmark : null;
+    byId('log-section').hidden = !logged;
+    if (logged) loadLiveLog(logged.job_id, trainingRuns ? 'Log of the training' : 'Log of the benchmark');
+}
+
+function setProgress(name, value, max) {
+    byId(name + '-text').textContent = value + ' of ' + max;
+    byId(name + '-bar').max = Math.max(max, 1);
+    byId(name + '-bar').value = value;
+}
+
+function showProgress(training) {
+    const config = training.config || {};
+    const progress = training.progress || {};
+    const known = (value, format) => (value === null || value === undefined ? 'not yet' : format(value));
+    byId('progress-model-info').textContent = jobName(config) + ', seeds ' + (config.seeds || []).join(', ');
+    setProgress('epoch-progress', progress.current_epoch || 0, progress.total_epochs || 0);
+    byId('seed-progress').hidden = !(progress.total_configs > 1);
+    setProgress('config-progress', progress.current_config || 1, progress.total_configs || 1);
+    byId('config-progress-bar').value = (progress.current_config || 1) - 1; // the seeds that are done
+    byId('metric-loss').textContent = known(progress.train_loss, (loss) => loss.toFixed(4));
+    byId('metric-accuracy').textContent = known(progress.val_accuracy, (accuracy) => accuracy.toFixed(2) + ' %');
+    byId('metric-lr').textContent = known(progress.learning_rate, formatRate);
+    byId('metric-epoch-duration').textContent = known(progress.epoch_duration, formatDuration);
+    byId('metric-eta').textContent = known(secondsLeft(progress), (seconds) => (
+        formatDuration(seconds) + ', until ' + wmTime.format(new Date(Date.now() + seconds * 1000).toISOString()).replace(/:\d\d$/, '')
+    ));
+}
+
+function showBenchmark(benchmark) {
+    const progress = benchmark.progress || {};
+    byId('benchmark-message').textContent = benchmark.model_id + '. ' + (progress.message || '');
+    setProgress('benchmark-class', progress.current_class || 0, progress.total_classes || 0);
+    setProgress('benchmark-images', progress.processed_images || 0, progress.total_images || 0);
+}
+
+let liveLog = { job: null, lines: 0 };
+
+/** Appends new lines only, so that a selection and the scroll position stay. */
+async function loadLiveLog(jobId, title) {
+    const viewer = byId('log-viewer');
+    byId('log-title').textContent = title;
+    if (liveLog.job !== jobId) {
+        viewer.textContent = '';
+        liveLog = { job: jobId, lines: 0 };
     }
-    const notes = document.getElementById('notes').value;
-    const stepSize = parseFloat(document.getElementById('step-size').value);
-    const trainingMode = document.getElementById('training-mode') ? document.getElementById('training-mode').value : 'discrete';
+    const answer = await api('/api/training/logs/' + encodeURIComponent(jobId));
+    if (!answer.ok || liveLog.job !== jobId) return; // the next job has started meanwhile
+    const { logs } = answer.data;
+    if (logs.length <= liveLog.lines) return;
+    const atEnd = viewer.scrollHeight - viewer.scrollTop <= viewer.clientHeight + 50;
+    viewer.append(logs.slice(liveLog.lines).join('\n') + '\n');
+    liveLog.lines = logs.length;
+    if (atEnd) viewer.scrollTop = viewer.scrollHeight;
+}
 
-    // Build all combinations
-    const jobs = [];
-    for (const type of types) {
-        for (const arch of archs) {
-            for (const res of resolutions) {
-                const config = {
-                    model_type: type,
-                    architecture: arch,
-                    architecture_display: prettifyModelName(arch),
-                    resolution: res,
-                    seeds: seeds,
-                    epochs: epochs,
-                    batch_size: 16,
-                    learning_rate: learningRate,
-                    notes: notes ? '[Matrix] ' + notes : '[Matrix]',
-                    auto_benchmark: false
-                };
-                if (type === 'arrows') {
-                    config.step_size = stepSize;
-                    config.training_mode = trainingMode;
-                }
-                jobs.push(config);
-            }
-        }
-    }
+/** Asks what to cancel: with jobs in the queue there are two answers. Resolves to '', 'one' or 'all'. */
+function askWhatToCancel(name, waiting) {
+    const dialog = byId('cancel-dialog');
+    byId('cancel-dialog-text').textContent = name + '. Its result so far is lost.'
+        + (waiting ? ' ' + waitingText(waiting) + ' The next one starts after this.' : '');
+    byId('cancel-all-btn').hidden = !waiting;
+    byId('cancel-all-btn').textContent = 'Cancel it and clear the queue';
+    dialog.returnValue = ''; // Escape leaves the value of the last time
+    dialog.showModal();
+    return new Promise((resolve) => {
+        dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true });
+    });
+}
 
-    // Last job gets auto_benchmark
-    jobs[jobs.length - 1].auto_benchmark = true;
-
-    // Disable start button during submission
-    const startBtn = document.getElementById('start-training-btn');
-    startBtn.disabled = true;
-    startBtn.textContent = 'Queuing...';
-
-    // Submit all jobs
-    let queued = 0;
-    let refusal = '';
-    let benchmarkQueued = false; // the last job carries the automatic benchmark
-    for (const config of jobs) {
-        try {
-            const resp = await fetch('/api/training/start', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify(config)
-            });
-            if (resp.ok) {
-                queued++;
-                benchmarkQueued = config.auto_benchmark;
-            } else {
-                refusal = (await resp.json()).message || 'HTTP ' + resp.status;
-            }
-        } catch(e) {
-            console.error('Failed to queue job:', e);
-            refusal = e.message;
-        }
-    }
-
-    startBtn.disabled = false;
-    startBtn.textContent = 'Start Training';
-
-    const summary = 'Matrix: ' + queued + '/' + jobs.length + ' jobs queued';
-    const note = benchmarkQueued ? '' : '. The automatic benchmark will not run.';
-    showMessage(refusal ? summary + '. Not queued: ' + refusal + note : summary, refusal ? 'error' : 'success');
+async function cancelTraining() {
+    const job = trainingStatus.training;
+    const choice = await askWhatToCancel(jobName(job.config || {}), trainingStatus.queue.length);
+    if (!choice) return;
+    const answer = await api('/api/training/cancel?job_id=' + encodeURIComponent(job.job_id) + '&clear_queue=' + (choice === 'all'), { method: 'POST' });
+    if (answer.ok) cancelledJob = job.job_id;
+    if (answer.ok) showMessage('The training stops after the current step.' + (choice === 'all' ? ' The queue is empty.' : ''));
+    else showMessage('The training was not cancelled. ' + answer.problem, true);
     pollTrainingStatus();
 }
 
-// Cancel training
-async function cancelTraining() {
-    if (!currentJobId) return;
-
-    // Check if there are queued items
-    const queueSection = document.getElementById('queue-section');
-    const hasQueue = queueSection.style.display !== 'none';
-
-    let clearQueue = false;
-    if (hasQueue) {
-        const choice = prompt('Cancel current training.\n\nType "all" to also clear the queue, or press OK to keep queued jobs:');
-        if (choice === null) return; // user pressed Cancel
-        clearQueue = choice.trim().toLowerCase() === 'all';
-    } else {
-        if (!confirm('Cancel current training?')) return;
-    }
-
-    try {
-        const response = await fetch(`/api/training/cancel?job_id=${currentJobId}&clear_queue=${clearQueue}`, {
-            method: 'POST'
-        });
-
-        const data = await response.json();
-
-        if (data.success) {
-            showMessage(clearQueue ? 'Training cancelled, queue cleared.' : 'Training cancelled, queue will continue.', 'success');
-        } else {
-            showMessage('Failed to cancel: ' + data.message, 'error');
-        }
-
-    } catch (error) {
-        console.error('Error cancelling training:', error);
-        showMessage('Error cancelling: ' + error.message, 'error');
-    }
+async function cancelBenchmark() {
+    const { job_id: jobId, model_id: modelId } = trainingStatus.benchmark;
+    if (!confirm('Cancel the benchmark of ' + modelId + '?')) return;
+    const answer = await api('/api/benchmark/cancel?job_id=' + encodeURIComponent(jobId), { method: 'POST' });
+    if (answer.ok) showMessage('The benchmark stops after the current step.');
+    else showMessage('The benchmark was not cancelled. ' + answer.problem, true);
 }
 
-// Render training queue
+// ----- Queue -----
+
+let shownQueue = '[]';
+
 function renderQueue(queue) {
-    const section = document.getElementById('queue-section');
-    const container = document.getElementById('queue-container');
-    const badge = document.getElementById('queue-count-badge');
-
-    if (!queue || queue.length === 0) {
-        section.style.display = 'none';
-        return;
+    const section = byId('queue-section');
+    const text = JSON.stringify(queue);
+    if (text === shownQueue) return; // up to 200 entries, and a rebuilt list would lose the focus
+    shownQueue = text;
+    const list = byId('queue-container');
+    const focused = [...list.children].findIndex((item) => item.contains(document.activeElement));
+    const scroll = list.scrollTop;
+    byId('queue-title').textContent = plural(queue.length, 'waiting job');
+    list.replaceChildren(...queue.map((config, i) => {
+        const button = el('button', { type: 'button', className: 'wm-btn small', textContent: 'Remove', attr: { 'aria-label': 'Remove job ' + (i + 1) + ', ' + jobName(config) } });
+        button.addEventListener('click', () => removeFromQueue(i, config));
+        const details = plural((config.seeds || []).length, 'seed') + ' (' + (config.seeds || []).join(', ') + '), '
+            + plural(config.epochs, 'epoch') + (config.auto_benchmark ? ', then benchmark' : '');
+        return el('li', {}, el('div', {}, el('b', { textContent: jobName(config) }), el('p', { className: 'wm-muted', textContent: details })), button);
+    }));
+    section.hidden = queue.length === 0;
+    list.scrollTop = scroll;
+    if (focused >= 0) {
+        const buttons = list.querySelectorAll('button');
+        (buttons[Math.min(focused, buttons.length - 1)] || byId('start-training-btn')).focus();
     }
-
-    section.style.display = 'block';
-    badge.textContent = queue.length;
-
-    let html = '';
-    for (let i = 0; i < queue.length; i++) {
-        const item = queue[i];
-        html += `
-            <div class="queue-item">
-                <div class="queue-info">
-                    <span><strong>${item.architecture}</strong></span>
-                    <span>${item.model_type}</span>
-                    <span>${item.resolution}px</span>
-                    <span>Seeds: ${(item.seeds || []).join(', ')}</span>
-                    <span>${item.epochs} epochs</span>
-                    ${item.auto_benchmark ? '<span>+ benchmark</span>' : ''}
-                </div>
-                <button class="wm-btn small" onclick="removeFromQueue(${i})">Remove</button>
-            </div>
-        `;
-    }
-    container.innerHTML = html;
 }
 
-// Remove item from queue
-async function removeFromQueue(index) {
-    try {
-        const response = await fetch(`/api/training/queue/${index}`, { method: 'DELETE' });
-        const data = await response.json();
-        if (data.success) {
-            showMessage('Removed from queue', 'success');
-        } else {
-            showMessage('Failed: ' + data.message, 'error');
+/** The server knows jobs only by position, and the queue may have moved on since it was shown: look again first. */
+async function removeFromQueue(index, config) {
+    if (!confirm('Remove ' + jobName(config) + ' from the queue?')) return;
+    const wanted = JSON.stringify(config);
+    const status = await api('/api/training/status');
+    let position = -1;
+    if (status.ok) {
+        // Equal jobs are interchangeable. The queue only moves forward, so the job is at its old place or before it
+        for (let i = Math.min(index, status.data.queue.length - 1); i >= 0 && position < 0; i--) {
+            if (JSON.stringify(status.data.queue[i]) === wanted) position = i;
         }
-    } catch (error) {
-        showMessage('Error: ' + error.message, 'error');
     }
+    if (position < 0) {
+        showMessage(status.ok ? 'This job is no longer waiting.' : 'The job was not removed. ' + status.problem, true);
+    } else {
+        const answer = await api('/api/training/queue/' + position, { method: 'DELETE' });
+        if (answer.ok) showMessage(jobName(config) + ' was removed from the queue.');
+        else showMessage('The job was not removed. ' + answer.problem, true);
+    }
+    pollTrainingStatus();
 }
 
-// Clear entire queue
 async function clearQueue() {
-    if (!confirm('Remove all queued training jobs?')) return;
-    try {
-        const response = await fetch('/api/training/queue', { method: 'DELETE' });
-        const data = await response.json();
-        if (data.success) {
-            showMessage('Queue cleared', 'success');
-        }
-    } catch (error) {
-        showMessage('Error: ' + error.message, 'error');
-    }
+    const count = trainingStatus.queue.length;
+    if (!confirm('Remove all ' + plural(count, 'waiting job') + ' from the queue?\n\nThe running training goes on.')) return;
+    const answer = await api('/api/training/queue', { method: 'DELETE' });
+    if (answer.ok) showMessage('The queue is empty.');
+    else showMessage('The queue was not cleared. ' + answer.problem, true);
+    byId('start-training-btn').focus(); // the button of the empty queue disappears
+    pollTrainingStatus();
 }
 
-// Load models
+// ============================================================================
+// Models
+// ============================================================================
+
+let allModels = null; // { digits: [], arrows: [] }
+let activeModels = {};
+let showAll = false;
+let sortColumn = 'accuracy';
+let sortAsc = false;
+try {
+    sortColumn = localStorage.getItem('modelSortCol') || 'accuracy';
+    sortAsc = localStorage.getItem('modelSortAsc') === 'true';
+} catch (error) {} // storage switched off in the browser
+
+const accuracyOf = (model) => model.benchmark?.accuracy ?? model.benchmark?.within_half_pct;
+const byText = (read) => (a, b) => (read(a) || '').localeCompare(read(b) || '');
+const byNumber = (read, missing) => (a, b) => (read(a) ?? missing) - (read(b) ?? missing);
+const createdAt = (model) => model.created_at_zoned || model.created_at || '';
+
+const MODEL_COLUMNS = [
+    { key: 'name', label: 'Name', compare: byText((m) => m.id), text: true },
+    { key: 'type', label: 'Reads', compare: byText((m) => m.model_type), text: true },
+    { key: 'arch', label: 'Architecture', compare: byText((m) => m.architecture), text: true },
+    { key: 'res', label: 'Pixels', compare: byNumber((m) => m.resolution, 0) },
+    { key: 'samples', label: 'Images', compare: byNumber((m) => m.training_samples, 0) },
+    { key: 'accuracy', label: 'Accuracy', compare: byNumber(accuracyOf, -1) },
+    { key: 'inftime', label: 'Speed', compare: byNumber((m) => m.benchmark?.inference_time_ms, 9999) },
+    { key: 'created', label: 'Created', compare: (a, b) => (Date.parse(createdAt(a)) || 0) - (Date.parse(createdAt(b)) || 0) },
+];
+
 async function loadModels() {
-    try {
-        const response = await fetch('/api/models');
-        const data = await response.json();
-
-        if (!data.success) {
-            throw new Error(data.message);
-        }
-
-        allModels = data.models;
-
-        // Get active models from API response
-        activeModels = data.active_models || {};
-
+    const answer = await api('/api/models');
+    if (answer.ok) {
+        allModels = answer.data.models;
+        activeModels = answer.data.active_models || {};
         renderModels();
-
-    } catch (error) {
-        console.error('Error loading models:', error);
-        document.getElementById('models-container').innerHTML =
-            '<div class="empty-state"><p>Error loading models</p></div>';
+    } else {
+        allModels = null;
+        byId('show-all-models').hidden = true;
+        byId('models-container').replaceChildren(el('p', { textContent: 'The models could not be loaded. ' + answer.problem + ' Reload the page to try again.' }));
     }
 }
 
-// Filter models
-function filterModels(type) {
-    currentFilter = type;
-
-    // Update tab styles
-    document.querySelectorAll('.tab').forEach(tab => {
-        tab.classList.toggle('active', tab.dataset.type === type);
-    });
-
-    renderModels();
-}
-
-// Sort models by column
 function sortModels(column) {
-    if (sortColumn === column) {
-        sortAsc = !sortAsc;
-    } else {
-        sortColumn = column;
-        sortAsc = column === 'name' || column === 'type' || column === 'arch';
-    }
-    localStorage.setItem('modelSortCol', sortColumn);
-    localStorage.setItem('modelSortAsc', sortAsc);
+    sortAsc = sortColumn === column.key ? !sortAsc : Boolean(column.text);
+    sortColumn = column.key;
+    try {
+        localStorage.setItem('modelSortCol', sortColumn);
+        localStorage.setItem('modelSortAsc', sortAsc);
+    } catch (error) {} // the order holds for this page
     renderModels();
 }
 
-// Render models table
-function renderModels() {
-    const container = document.getElementById('models-container');
-    let models = [];
+/** The models to show: failed ones last, archived ones before them, the rest in the chosen order. */
+function sortedModels(filter) {
+    const column = MODEL_COLUMNS.find(({ key }) => key === sortColumn) || MODEL_COLUMNS[MODEL_COLUMNS.length - 1];
+    const rank = (model) => ({ failed: 2, archived: 1 }[model.status] || 0);
+    return ['digits', 'arrows'].filter((type) => filter === 'all' || filter === type)
+        .flatMap((type) => (allModels[type] || []).map((model) => ({ ...model, model_type: type })))
+        .sort((a, b) => rank(a) - rank(b) || column.compare(a, b) * (sortAsc ? 1 : -1));
+}
 
-    if (currentFilter === 'all') {
-        models = [
-            ...allModels.digits.map(m => ({ ...m, model_type: 'digits' })),
-            ...allModels.arrows.map(m => ({ ...m, model_type: 'arrows' }))
-        ];
-    } else if (currentFilter === 'digits') {
-        models = allModels.digits.map(m => ({ ...m, model_type: 'digits' }));
-    } else {
-        models = allModels.arrows.map(m => ({ ...m, model_type: 'arrows' }));
-    }
+function headerCell(column) {
+    const sorted = sortColumn === column.key;
+    const button = el('button', { type: 'button', className: 'tab', textContent: column.label, data: { focus: 'sort ' + column.key } });
+    if (sorted) button.append(el('span', { textContent: sortAsc ? ' \u25b2' : ' \u25bc', attr: { 'aria-hidden': 'true' } }));
+    button.addEventListener('click', () => sortModels(column));
+    return el('th', { scope: 'col', attr: sorted ? { 'aria-sort': sortAsc ? 'ascending' : 'descending' } : {} }, button);
+}
 
-    if (models.length === 0) {
-        container.innerHTML = '<div class="empty-state"><p>No models found</p></div>';
-        return;
-    }
+const muted = (text) => (text ? el('span', { className: 'wm-muted', textContent: text }) : '');
 
-    // Sort: failed always at bottom, then by selected column
-    models.sort((a, b) => {
-        const aFailed = a.status === 'failed' ? 1 : 0;
-        const bFailed = b.status === 'failed' ? 1 : 0;
-        if (aFailed !== bFailed) return aFailed - bFailed;
-
-        let cmp = 0;
-        const dir = sortAsc ? 1 : -1;
-        switch (sortColumn) {
-            case 'name':
-                cmp = (a.id || '').localeCompare(b.id || '');
-                break;
-            case 'type':
-                cmp = (a.model_type || '').localeCompare(b.model_type || '');
-                break;
-            case 'arch':
-                cmp = (a.architecture || '').localeCompare(b.architecture || '');
-                break;
-            case 'res':
-                cmp = (a.resolution || 0) - (b.resolution || 0);
-                break;
-            case 'samples':
-                cmp = (a.training_samples || 0) - (b.training_samples || 0);
-                break;
-            case 'accuracy':
-                cmp = ((a.benchmark?.accuracy ?? a.benchmark?.within_half_pct ?? -1)) - ((b.benchmark?.accuracy ?? b.benchmark?.within_half_pct ?? -1));
-                break;
-            case 'inftime':
-                cmp = ((a.benchmark?.inference_time_ms ?? 9999)) - ((b.benchmark?.inference_time_ms ?? 9999));
-                break;
-            case 'created':
-            default:
-                cmp = (a.created_at || '').localeCompare(b.created_at || '');
-                break;
-        }
-        return cmp * dir;
-    });
-
-    const cols = [
-        { key: 'name', label: 'Name' },
-        { key: 'type', label: 'Type' },
-        { key: 'arch', label: 'Architecture' },
-        { key: 'res', label: 'Res' },
-        { key: 'samples', label: 'Samples' },
-        { key: 'accuracy', label: 'Accuracy' },
-        { key: 'inftime', label: 'Inf. Time' },
-        { key: 'created', label: 'Created' },
+function modelCells(model) {
+    const { benchmark } = model;
+    const labelled = labelledImages[model.model_type];
+    const created = createdAt(model);
+    const accuracy = accuracyOf(model);
+    const mean = benchmark && benchmark.mae !== undefined ? 'MAE ' + benchmark.mae
+        + (benchmark.error_std !== undefined ? ', \u03c3 ' + benchmark.error_std : '')
+        + (benchmark.rmse !== undefined ? ', RMSE ' + benchmark.rmse : '') : '';
+    const state = model.status === 'failed' ? 'Training failed' + (model.error ? ': ' + model.error : '')
+        : model.status === 'archived' ? 'Archived' : '';
+    return [
+        [el('b', { textContent: model.id }), muted(model.seed === undefined || model.seed === null ? '' : 'Seed ' + model.seed), state && el('span', { textContent: state })],
+        [{ digits: 'Digits', arrows: 'Dials' }[model.model_type]],
+        [model.architecture_display || prettifyModelName(model.architecture) || 'unknown', muted(model.architecture)],
+        [String(model.resolution || 'unknown')],
+        [String(model.training_samples || 'unknown'), muted(model.training_samples && labelled
+            ? Math.round(model.training_samples / labelled * 100) + ' % of data now' : '')],
+        [accuracy === undefined ? 'not tested' : accuracy + ' %', muted(mean)],
+        [benchmark && benchmark.inference_time_ms !== undefined ? benchmark.inference_time_ms + ' ms' : 'not tested'],
+        [created ? el('time', { dateTime: created, textContent: wmTime.format(created) || created.slice(0, 16).replace('T', ' ') }) : 'unknown'],
     ];
-    const thHtml = cols.map(c => {
-        const icon = sortColumn === c.key ? (sortAsc ? '&#9650;' : '&#9660;') : '&#9660;';
-        const cls = sortColumn === c.key ? ' class="sorted"' : '';
-        return `<th${cls} onclick="sortModels('${c.key}')">${c.label}<span class="sort-icon">${icon}</span></th>`;
-    }).join('') + '<th>Actions</th>';
-
-    let html = `
-        <div class="model-table-wrap"><table class="model-table">
-            <thead><tr>${thHtml}</tr></thead>
-            <tbody>
-    `;
-
-    for (const model of models) {
-        const modelType = model.model_type;
-        const isActive = activeModels[modelType] === model.id;
-        const isFailed = model.status === 'failed';
-        const createdAt = model.created_at ? new Date(model.created_at).toLocaleString() : '-';
-        const bm = model.benchmark;
-
-        // Accuracy cell
-        let accuracyHtml = '-';
-        if (bm && bm.accuracy !== undefined) {
-            const accVal = bm.accuracy;
-            const accClass = accVal >= 90 ? 'good' : accVal >= 70 ? 'warning' : 'bad';
-            const tooltip = bm.mae !== undefined
-                ? ` title="RMSE: ${bm.rmse}"`
-                : '';
-            accuracyHtml = `<span class="accuracy-cell ${accClass}"${tooltip}>${accVal}%</span>`;
-
-            // For continuous mode: show MAE + StdDev on second line
-            if (bm.mae !== undefined) {
-                const stdPart = bm.error_std !== undefined ? ` · σ${bm.error_std}` : '';
-                accuracyHtml += `<br><span class="accuracy-detail">MAE ${bm.mae}${stdPart}</span>`;
-            }
-        }
-
-        // Inference time cell
-        const infTimeHtml = bm && bm.inference_time_ms !== undefined ? `${bm.inference_time_ms}ms` : '-';
-
-        // Samples cell
-        const samples = model.training_samples;
-        let samplesHtml = '-';
-        if (samples) {
-            samplesHtml = samples.toLocaleString();
-            const currentTotal = getCurrentDatasetTotal(model.model_type);
-            if (currentTotal > 0) {
-                const pct = Math.round((samples / currentTotal) * 100);
-                const color = pct >= 100 ? 'var(--success)' : pct >= 80 ? 'var(--warning)' : 'var(--danger)';
-                samplesHtml += ` <span style="color:${color};font-size:0.85em">(${pct}%)</span>`;
-            }
-        }
-
-        let actionsHtml;
-        if (isFailed) {
-            actionsHtml = `
-                <button class="wm-btn small" onclick="viewModelLog('${modelType}', '${model.id}')">Log</button>
-                <button class="wm-btn small" onclick="deleteModel('${modelType}', '${model.id}', true)">Delete</button>
-            `;
-        } else {
-            // Benchmark button: show accuracy if already benchmarked
-            let benchBtnHtml;
-            const bmValue = bm?.accuracy ?? bm?.within_half_pct;
-            if (bm && bmValue !== undefined) {
-                benchBtnHtml = `<button class="wm-btn small benchmark-btn" onclick="startBenchmark('${modelType}', '${model.id}')">${bmValue}%</button>`;
-            } else {
-                benchBtnHtml = `<button class="wm-btn small benchmark-btn" onclick="startBenchmark('${modelType}', '${model.id}')">Benchmark</button>`;
-            }
-
-            actionsHtml = `
-                <button class="wm-btn small" onclick="activateModel('${modelType}', '${model.id}')" ${isActive ? 'disabled' : ''}>
-                    ${isActive ? 'Active' : 'Activate'}
-                </button>
-                ${benchBtnHtml}
-                <button class="wm-btn small" onclick="archiveModel('${modelType}', '${model.id}')"${model.status === 'archived' ? ' disabled title="Already archived"' : ''}>Archive</button>
-                <button class="wm-btn small" onclick="deleteModel('${modelType}', '${model.id}')" ${isActive ? 'disabled' : ''}>Delete</button>
-            `;
-        }
-
-        html += `
-            <tr${isFailed ? ' style="opacity: 0.7"' : ''}>
-                <td class="model-name" title="Seed: ${model.seed || 'N/A'}">${model.id}</td>
-                <td><span class="model-type ${modelType}">${modelType}</span></td>
-                <td title="${model.architecture || ''}">${model.architecture_display || prettifyModelName(model.architecture) || '-'}</td>
-                <td>${model.resolution || '-'}px</td>
-                <td>${samplesHtml}</td>
-                <td>${accuracyHtml}</td>
-                <td>${infTimeHtml}</td>
-                <td>${createdAt}</td>
-                <td class="model-actions">
-                    ${actionsHtml}
-                </td>
-            </tr>
-        `;
-    }
-
-    html += '</tbody></table></div>';
-    container.innerHTML = html;
 }
 
-// Activate model
-async function activateModel(modelType, modelId) {
-    try {
-        const response = await fetch(`/api/models/${modelType}/${modelId}/activate`, {
-            method: 'POST'
+function modelButtons(model) {
+    const active = activeModels[model.model_type] === model.id;
+    const button = (label, action, disabled) => {
+        const element = el('button', {
+            type: 'button', className: 'wm-btn small', textContent: label, disabled: Boolean(disabled),
+            data: { focus: action.name + ' ' + model.model_type + ' ' + model.id },
+            attr: { 'aria-label': label + ' ' + model.id },
         });
+        element.addEventListener('click', () => action(model));
+        return element;
+    };
+    if (model.status === 'failed') return [button('Log', viewModelLog), button('Delete', deleteModel)];
+    const benchmark = button('Benchmark', startBenchmark, byId('benchmark-all-btn').disabled);
+    benchmark.classList.add('benchmark-btn');
+    return [
+        button(active ? 'Active' : 'Activate', activateModel, active),
+        benchmark,
+        button('Log', viewModelLog),
+        button(model.status === 'archived' ? 'Archived' : 'Archive', archiveModel, model.status === 'archived'),
+        button('Delete', deleteModel, active),
+    ];
+}
 
-        const data = await response.json();
+function modelRow(model) {
+    return el('tr', {}, ...modelCells(model).map((content, i) => (
+        el('td', { className: MODEL_COLUMNS[i].text ? '' : 'wm-num', data: { label: MODEL_COLUMNS[i].label } }, el('div', {}, ...content))
+    )), el('td', {}, el('div', { className: 'actions' }, ...modelButtons(model))));
+}
 
-        if (data.success) {
-            showMessage(`Model ${modelId} activated!`, 'success');
-            loadModels();
-        } else {
-            showMessage('Failed to activate: ' + data.message, 'error');
-        }
-
-    } catch (error) {
-        console.error('Error activating model:', error);
-        showMessage('Error: ' + error.message, 'error');
+function renderModels() {
+    if (!allModels) return;
+    const named = [['digits', activeModels.digits], ['dials', activeModels.arrows]].filter(([, id]) => id);
+    byId('active-models').textContent = named.length ? 'Active: ' + named.map(([type, id]) => type + ' ' + id).join(', ') : 'No model is active.';
+    const container = byId('models-container');
+    const models = sortedModels(document.querySelector('input[name="model-filter"]:checked').value);
+    const shown = showAll ? models : models.slice(0, MODELS_SHOWN);
+    const hadFocus = container.contains(document.activeElement);
+    const focusKey = hadFocus ? document.activeElement.dataset.focus : null;
+    if (models.length) {
+        container.replaceChildren(el('table', { className: 'models' },
+            el('thead', {}, el('tr', {}, ...MODEL_COLUMNS.map(headerCell), el('th', { scope: 'col', textContent: 'Actions' }))),
+            el('tbody', {}, ...shown.map(modelRow))));
+    } else {
+        container.replaceChildren(el('p', { textContent: 'No models yet. Train one above.' }));
+    }
+    byId('show-all-models').hidden = shown.length === models.length;
+    byId('show-all-models').textContent = 'Show all ' + models.length + ' models';
+    if (hadFocus) {
+        const same = [...container.querySelectorAll('[data-focus]')].find((element) => element.dataset.focus === focusKey);
+        (same && !same.disabled ? same : byId('models-title')).focus();
     }
 }
 
-// View model training log
-async function viewModelLog(modelType, modelId) {
-    const overlay = document.getElementById('log-modal-overlay');
-    const body = document.getElementById('log-modal-body');
-    const title = document.getElementById('log-modal-title');
+const modelUrl = (model) => '/api/models/' + encodeURIComponent(model.model_type) + '/' + encodeURIComponent(model.id);
 
-    title.textContent = `Training Log: ${modelId}`;
-    body.innerHTML = '<div class="log-line">Loading...</div>';
-    overlay.classList.add('visible');
-
-    try {
-        const response = await fetch(`/api/models/${modelType}/${modelId}/logs`);
-        const data = await response.json();
-
-        if (data.success && data.logs) {
-            body.innerHTML = data.logs.map(line => `<div class="log-line">${escapeHtml(line)}</div>`).join('');
-            body.scrollTop = body.scrollHeight;
-        } else {
-            body.innerHTML = '<div class="log-line">No training log available for this model.</div>';
-        }
-    } catch (error) {
-        body.innerHTML = `<div class="log-line">Error loading log: ${escapeHtml(error.message)}</div>`;
-    }
+/** Changes a model and reloads the list, or says why it did not work. */
+async function changeModel(model, url, method, done, failed) {
+    const answer = await api(url, { method });
+    if (answer.ok) showMessage(model.id + ' ' + done + '.');
+    else showMessage(model.id + ' ' + failed + '. ' + answer.problem, true);
+    if (answer.ok) await loadModels();
 }
 
-function closeLogModal(event) {
-    if (event && event.target !== event.currentTarget) return;
-    document.getElementById('log-modal-overlay').classList.remove('visible');
+function activateModel(model) {
+    return changeModel(model, modelUrl(model) + '/activate', 'POST', 'is active now', 'was not activated');
 }
 
-// Delete model
-async function deleteModel(modelType, modelId, skipConfirm = false) {
-    if (!skipConfirm && !confirm(`Are you sure you want to delete model "${modelId}"? This cannot be undone.`)) {
-        return;
-    }
+function archiveModel(model) {
+    if (!confirm('Archive the model ' + model.id + '?\n\nIt moves to the end of the list. Its files stay.')) return null;
+    return changeModel(model, modelUrl(model) + '/archive', 'POST', 'is archived', 'was not archived');
+}
 
-    try {
-        const response = await fetch(`/api/models/${modelType}/${modelId}`, {
-            method: 'DELETE'
-        });
+function deleteModel(model) {
+    const what = model.status === 'failed' ? 'the failed training ' + model.id + ' and its log' : 'the model ' + model.id;
+    if (!confirm('Delete ' + what + '?\n\nThis cannot be undone.')) return null;
+    return changeModel(model, modelUrl(model), 'DELETE', 'is deleted', 'was not deleted');
+}
 
-        const data = await response.json();
+async function startBenchmark(model) {
+    const answer = await api(modelUrl(model) + '/benchmark', { method: 'POST' });
+    if (answer.ok) showMessage('The benchmark of ' + model.id + ' has started.');
+    else showMessage('The benchmark was not started. ' + answer.problem, true);
+    pollTrainingStatus();
+}
 
-        if (data.success) {
-            showMessage(`Model ${modelId} deleted.`, 'success');
-            loadModels();
-        } else {
-            showMessage('Failed to delete: ' + data.message, 'error');
-        }
+async function startBenchmarkAll() {
+    const answer = await api('/api/models/benchmark-all', { method: 'POST' });
+    if (answer.ok) showMessage('The benchmark of all models has started.');
+    else showMessage('The benchmark was not started. ' + answer.problem, true);
+    pollTrainingStatus();
+}
 
-    } catch (error) {
-        console.error('Error deleting model:', error);
-        showMessage('Error: ' + error.message, 'error');
-    }
+// ----- Log of one model -----
+
+async function openLog(title, url) {
+    const dialog = byId('log-dialog');
+    const text = byId('log-dialog-text');
+    byId('log-dialog-title').textContent = title;
+    text.textContent = 'Loading the log';
+    text.dataset.url = url;
+    const opener = document.activeElement;
+    dialog.showModal();
+    dialog.addEventListener('close', () => {
+        // The list may have been rebuilt meanwhile
+        const same = [...document.querySelectorAll('[data-focus]')].find((element) => element.dataset.focus === opener.dataset.focus);
+        (opener.isConnected ? opener : same || byId('models-title')).focus();
+    }, { once: true });
+    const answer = await api(url);
+    if (text.dataset.url !== url) return; // another log was opened
+    if (answer.ok && answer.data.logs.length) text.textContent = answer.data.logs.join('\n');
+    else text.textContent = answer.ok || answer.status === 404 ? 'There is no log for this training.' : 'The log could not be loaded. ' + answer.problem;
+    text.scrollTop = text.scrollHeight;
+}
+
+function viewModelLog(model) {
+    return openLog('Log of ' + model.id, modelUrl(model) + '/logs');
 }
 
 // ============================================================================
-// Training Data Upload
+// Start
 // ============================================================================
 
-function uploadTrainingData() {
-    const fileInput = document.getElementById('training-data-zip');
-    const dataType = document.getElementById('data-type-select').value;
-    const statusEl = document.getElementById('upload-status');
-    const progressEl = document.getElementById('upload-progress');
-    const progressBar = document.getElementById('upload-progress-bar');
-    const progressText = document.getElementById('upload-progress-text');
-    const btn = document.getElementById('upload-data-btn');
+function init() {
+    byId('dedup-btn').addEventListener('click', deleteDuplicates);
+    byId('upload-form').addEventListener('submit', uploadTrainingData);
+    byId('synthetic-form').addEventListener('submit', startGeneration);
+    byId('synth-delete-btn').addEventListener('click', deleteGenerated);
 
-    if (!fileInput.files.length) {
-        statusEl.textContent = 'Please select a ZIP file.';
-        statusEl.className = 'wm-status fault';
-        return;
-    }
+    initCombobox(byId('arch-search'), byId('arch-list'), {
+        onPick: (value) => { architecture = value; },
+        restingText: () => prettifyModelName(architecture),
+    });
+    initCombobox(byId('matrix-arch-search'), byId('matrix-arch-list'), { onPick: addArchitecture, restingText: () => '' });
+    byId('arch-search').value = prettifyModelName(architecture); // a reload may have kept another text
+    byId('matrix-groups').addEventListener('click', (evt) => {
+        const { group } = evt.target.dataset;
+        if (!group) return;
+        CURATED_MODELS.filter((g) => group === 'all' || g.group === group)
+            .forEach((g) => g.models.forEach((m) => addArchitecture(m.value, m.label)));
+    });
+    byId('training-form').addEventListener('submit', startTraining);
+    byId('training-form').addEventListener('change', updateForm);
+    byId('seeds').addEventListener('input', updateForm);
 
-    const file = fileInput.files[0];
-    if (!file.name.endsWith('.zip')) {
-        statusEl.textContent = 'Only ZIP files are supported.';
-        statusEl.className = 'wm-status fault';
-        return;
-    }
+    byId('cancel-training-btn').addEventListener('click', cancelTraining);
+    byId('cancel-benchmark-btn').addEventListener('click', cancelBenchmark);
+    byId('clear-queue-btn').addEventListener('click', clearQueue);
+    byId('benchmark-all-btn').addEventListener('click', startBenchmarkAll);
+    byId('model-filter').addEventListener('change', renderModels);
+    byId('show-all-models').addEventListener('click', () => {
+        const first = MODELS_SHOWN;
+        showAll = true;
+        renderModels();
+        const row = document.querySelectorAll('#models-container tbody tr')[first];
+        if (row) row.querySelector('button:not(:disabled)').focus(); // the pressed button is gone
+    });
+    byId('log-dialog-close').addEventListener('click', () => byId('log-dialog').close());
 
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('type', dataType);
-
-    btn.disabled = true;
-    btn.textContent = 'Uploading...';
-    statusEl.textContent = '';
-    statusEl.className = '';
-    progressEl.style.display = 'flex';
-
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/training-data/upload');
-
-    xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) {
-            const pct = Math.round((e.loaded / e.total) * 100);
-            progressBar.value = pct;
-            progressText.textContent = `${pct}% uploaded`;
-        }
-    };
-
-    xhr.onload = () => {
-        progressEl.style.display = 'none';
-        btn.disabled = false;
-        btn.textContent = 'Upload ZIP';
-
-        try {
-            const data = JSON.parse(xhr.responseText);
-            if (xhr.status === 200) {
-                statusEl.textContent = data.message;
-                statusEl.className = 'wm-status';
-                loadTrainingStats();  // Refresh dataset stats
-                fileInput.value = '';  // Clear file input
-            } else {
-                statusEl.textContent = 'Error: ' + (data.detail || 'Upload failed');
-                statusEl.className = 'wm-status fault';
-            }
-        } catch (e) {
-            statusEl.textContent = 'Error: Invalid response from server';
-            statusEl.className = 'wm-status fault';
-        }
-    };
-
-    xhr.onerror = () => {
-        progressEl.style.display = 'none';
-        btn.disabled = false;
-        btn.textContent = 'Upload ZIP';
-        statusEl.textContent = 'Upload failed.';
-        statusEl.className = 'wm-status fault';
-    };
-
-    xhr.send(formData);
+    renderState();
+    updateForm();
+    loadTrainingStats();
+    loadModels();
+    pollTrainingStatus();
+    followGeneration(false);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) clearTimeout(pollTimer);
+        else pollTrainingStatus();
+    });
 }
 
-// --- Synthetic Data Generation ---
-
-let synthPollingInterval = null;
-
-async function startSyntheticGeneration(event) {
-    event.preventDefault();
-
-    const config = {
-        type: document.getElementById('synth-type').value,
-        count_per_class: parseInt(document.getElementById('synth-count').value),
-        seed: parseInt(document.getElementById('synth-seed').value),
-    };
-
-    try {
-        const response = await fetch('/api/synthetic/generate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(config),
-        });
-        const data = await response.json();
-        if (data.success) {
-            showMessage('Synthetic generation started', 'success');
-            document.getElementById('synth-progress-section').classList.add('visible');
-            document.getElementById('synth-generate-btn').disabled = true;
-            synthPollingInterval = setInterval(pollSyntheticStatus, 1000);
-        } else {
-            showMessage(data.message || 'Generation failed', 'error');
-        }
-    } catch (error) {
-        console.error('Error starting synthetic generation:', error);
-        showMessage('Error starting generation', 'error');
-    }
-}
-
-async function pollSyntheticStatus() {
-    try {
-        const response = await fetch('/api/synthetic/status');
-        const status = await response.json();
-
-        const progressBar = document.getElementById('synth-progress-bar');
-        const progressText = document.getElementById('synth-progress-text');
-        const progressMessage = document.getElementById('synth-progress-message');
-
-        if (status.running) {
-            const pct = status.total > 0 ? Math.round((status.progress / status.total) * 100) : 0;
-            progressBar.style.width = pct + '%';
-            progressText.textContent = pct + '%';
-            progressMessage.textContent = status.message || 'Generating...';
-        } else {
-            if (synthPollingInterval) {
-                clearInterval(synthPollingInterval);
-                synthPollingInterval = null;
-            }
-            document.getElementById('synth-generate-btn').disabled = false;
-            if (status.message && status.message.startsWith('Complete')) {
-                progressBar.style.width = '100%';
-                progressText.textContent = '100%';
-                progressMessage.textContent = 'Complete!';
-                showMessage('Synthetic data generation complete!', 'success');
-                loadTrainingStats();
-            } else if (status.message && status.message.startsWith('Error')) {
-                progressMessage.textContent = status.message;
-                showMessage(status.message, 'error');
-            }
-        }
-    } catch (error) {
-        console.error('Error polling synthetic status:', error);
-    }
-}
-
-async function deleteSyntheticData() {
-    const type = document.getElementById('synth-type').value;
-    if (!confirm('Delete all synthetic ' + type + ' images? This cannot be undone.')) {
-        return;
-    }
-
-    try {
-        const response = await fetch('/api/synthetic/' + type, { method: 'DELETE' });
-        const data = await response.json();
-        if (data.success) {
-            showMessage('Deleted ' + data.deleted + ' synthetic images', 'success');
-            loadTrainingStats();
-        } else {
-            showMessage(data.detail || 'Error deleting', 'error');
-        }
-    } catch (error) {
-        console.error('Error deleting synthetic data:', error);
-        showMessage('Error deleting synthetic data', 'error');
-    }
-}
-
-// --- Model Archive ---
-
-async function archiveModel(modelType, modelId) {
-    if (!confirm('Archive model ' + modelId + '? It will be hidden from the active list.')) {
-        return;
-    }
-
-    try {
-        var resp = await fetch('/api/models/' + encodeURIComponent(modelType) + '/' + encodeURIComponent(modelId) + '/archive', {
-            method: 'POST'
-        });
-        var data = await resp.json();
-
-        if (!resp.ok || !data.success) {
-            showMessage(data.message || 'Archive failed', 'error');
-            return;
-        }
-
-        showMessage('Model ' + modelId + ' archived.', 'success');
-        loadModels();
-    } catch (err) {
-        showMessage('Network error: ' + err.message, 'error');
-    }
-}
-
-// --- Deduplication ---
-
-async function runDedup() {
-    var btn = document.getElementById('dedup-btn');
-    var statusEl = document.getElementById('dedup-status');
-
-    btn.disabled = true;
-    btn.textContent = 'Deduplicating...';
-    statusEl.textContent = '';
-
-    try {
-        var resp = await fetch('/api/training-data/dedup', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({})
-        });
-        var data = await resp.json();
-
-        if (!resp.ok || !data.success) {
-            showMessage(data.message || 'Dedup failed', 'error');
-            return;
-        }
-
-        var d = data.results.digits || 0;
-        var a = data.results.arrows || 0;
-        var total = d + a;
-        if (total === 0) {
-            statusEl.textContent = 'No duplicates found.';
-        } else {
-            statusEl.textContent = 'Removed ' + total + ' duplicate(s) (' + d + ' digits, ' + a + ' arrows).';
-            loadTrainingStats();
-        }
-    } catch (err) {
-        showMessage('Network error: ' + err.message, 'error');
-    } finally {
-        btn.disabled = false;
-        btn.textContent = 'Deduplicate Input Queue';
-    }
-}
+document.addEventListener('DOMContentLoaded', init);

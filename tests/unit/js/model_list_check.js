@@ -1,39 +1,47 @@
 'use strict';
 // Behavior check for the model list of watermeter/static/training.js.
-// Usage: node model_list_check.js <path to training.js> <path to a model's metadata.json>
+// Usage: node model_list_check.js <path to a model's metadata.json>
 
 const assert = require('assert');
 const fs = require('fs');
-const vm = require('vm');
+const { load } = require('./fake_dom');
 
-const [sourcePath, metadataPath] = process.argv.slice(2);
-const elements = {};
-const makeElement = () => ({
-    value: '', innerHTML: '', style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
-    addEventListener() {}, querySelectorAll: () => [], querySelector: () => null,
-});
-const context = vm.createContext({
-    console,
-    localStorage: { getItem: () => null, setItem() {} },
-    window: { addEventListener() {} },
-    document: {
-        getElementById: (id) => (elements[id] = elements[id] || makeElement()),
-        querySelectorAll: () => [],
-        querySelector: () => null,
-        addEventListener() {},
-    },
-});
-vm.runInContext(fs.readFileSync(sourcePath, 'utf8'), context);
-
-const model = { ...JSON.parse(fs.readFileSync(metadataPath, 'utf8')), id: 'bootstrap' };
+const page = load(['training.js'], { selected: { 'input[name="model-filter"]:checked': { value: 'all' } } });
+const model = { ...JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), id: 'bootstrap' };
 assert.strictEqual(model.architecture, undefined, 'the check needs a model without a timm name');
-context.model = model;
-for (const column of ['accuracy', 'arch']) {
-    vm.runInContext(`sortColumn = '${column}'; allModels = { digits: [model, { ...model, id: 'trained', `
-        + "architecture: 'resnet18' }], arrows: [] }; renderModels();", context);
-    const html = elements['models-container'].innerHTML;
-    assert.ok(html.includes('>bootstrap</td>') && html.includes('>trained</td>'), html);
-    assert.ok(html.includes('ResNet-18'), html);
-    assert.ok(!html.includes('undefined'), html);
+
+function show(models, column = 'accuracy') {
+    page.run(`sortColumn = '${column}'; allModels = { digits: ${JSON.stringify(models)}, arrows: [] }; renderModels();`);
+    return page.byId('models-container').all('tr').slice(1);
 }
+const names = (rows) => rows.map((row) => row.all('b')[0].textContent);
+
+for (const column of ['accuracy', 'arch', 'created', 'an unknown one']) {
+    const rows = show([model, { ...model, id: 'trained', architecture: 'resnet18' }], column);
+    assert.deepStrictEqual(names(rows).sort(), ['bootstrap', 'trained']);
+    const text = page.byId('models-container').textContent;
+    assert.ok(text.includes('ResNet-18'), text);
+    assert.ok(!text.includes('undefined') && !text.includes('NaN'), text);
+}
+
+// Failed and archived models come last, whatever the order is
+const benchmark = (accuracy) => ({ benchmark: { accuracy } });
+const rows = show([
+    { ...model, id: 'failed', status: 'failed', error: 'no <b>memory</b>', ...benchmark(99) },
+    { ...model, id: 'archived', status: 'archived', ...benchmark(98) },
+    { ...model, id: 'low', ...benchmark(80) }, { ...model, id: 'high', ...benchmark(90) },
+]);
+assert.deepStrictEqual(names(rows), ['high', 'low', 'archived', 'failed']);
+assert.ok(rows[3].textContent.includes('Training failed: no <b>memory</b>')); // shown as text
+assert.deepStrictEqual(rows[3].all('button').map((button) => button.textContent), ['Log', 'Delete']);
+
+// Sorting works by button and is told to screen readers
+const heads = page.byId('models-container').all('th').filter((head) => head.all('button').length);
+assert.strictEqual(heads.length, 8);
+assert.deepStrictEqual(heads.map((head) => head.attributes['aria-sort']).filter(Boolean), ['descending']);
+
+// A long list is cut, and the page says so
+assert.strictEqual(show(Array.from({ length: 40 }, (_, i) => ({ ...model, id: 'm' + i }))).length, 15);
+assert.strictEqual(page.byId('show-all-models').hidden, false);
+assert.strictEqual(page.byId('show-all-models').textContent, 'Show all 40 models');
 console.log('model list: all checks passed');

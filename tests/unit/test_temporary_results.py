@@ -165,10 +165,11 @@ def test_page_handles_an_expired_result():
     if shutil.which("node") is None:
         pytest.skip("node is not installed")
     result = subprocess.run(
-        ["node", "tests/unit/js/expired_result_check.js", "watermeter/static/explore.js"],
+        ["node", "tests/unit/js/expired_result_check.js"],
         cwd=ROOT,
         capture_output=True,
         text=True,
         timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    assert "expired results: all checks passed" in result.stdout

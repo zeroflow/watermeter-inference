@@ -294,7 +294,7 @@ def curated_matrix():
     curated = script[script.index("const CURATED_MODELS") : script.index("const CURATED_LABELS")]
     models = re.findall(r"value: '([^']+)'", curated)
     template = (package / "templates" / "training.html").read_text()
-    block = template[template.index('id="matrix-resolutions"') : template.index("<!-- Shared params")]
+    block = template[template.index('id="matrix-resolutions"') : template.index('id="matrix-arch-tags"')]
     resolutions = [int(value) for value in re.findall(r'type="checkbox" value="(\d+)"', block)]
     assert len(models) >= 9 and len(resolutions) >= 4
     return [

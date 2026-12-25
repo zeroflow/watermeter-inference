@@ -1,42 +1,39 @@
 'use strict';
 // Behavior check for watermeter/static/explore.js: a refused confirmation of an expired preview or scan hides the
 // outdated result and its button, and leaves a message that stays. Other errors keep the result.
-// Usage: node expired_result_check.js <path to explore.js>
 
 const assert = require('assert');
-const fs = require('fs');
-const vm = require('vm');
-
-const source = fs.readFileSync(process.argv[2], 'utf8');
+const { load } = require('./fake_dom');
 
 async function confirm(action, kind, status) {
-    const elements = {};
-    const element = (id) => (elements[id] = elements[id] || {
-        value: 'digits', textContent: '', className: '', style: { display: 'block' }, disabled: false,
+    const requests = [];
+    const page = load(['explore.js'], {
+        selected: { 'input[name="explore-type"]:checked': { value: 'arrows' } }, // changed since the search
+        selectedAll: { '#mislabel-grid input': [{ checked: true, value: '/a.jpg' }, { checked: false, value: '/b.jpg' }] },
+        fetch: async (url, options) => {
+            requests.push([url, JSON.parse(options.body)]);
+            return { ok: false, status, json: async () => ({ success: false, message: 'Do it again.' }) };
+        },
     });
-    const context = vm.createContext({
-        setTimeout() {},
-        window: { addEventListener() {} },
-        document: { getElementById: element, querySelectorAll: () => [{ dataset: { path: '/a.jpg' } }] },
-        fetch: async () => ({
-            ok: false, status, json: async () => ({ success: false, message: 'Do it again.' }),
-        }),
-    });
-    vm.runInContext(source, context);
-    await vm.runInContext(`${action}()`, context);
-    assert.strictEqual(element(`${kind}-confirm-btn`).disabled, false);
-    return element;
+    page.run("mislabelType = 'digits'; pruneType = 'digits'; pruneCount = 3;");
+    await page.run(`${action}()`);
+    assert.strictEqual(requests.length, 1);
+    assert.strictEqual(requests[0][1].type, 'digits', 'the confirmation must be for the type that was searched');
+    if (kind === 'mislabel') assert.deepStrictEqual([...requests[0][1].selected], ['/a.jpg']);
+    assert.strictEqual(page.byId(`${kind}-confirm-btn`).disabled, false);
+    return page.byId;
 }
 
 (async () => {
     for (const [action, kind] of [['confirmPrune', 'prune'], ['confirmMislabels', 'mislabel']]) {
         const expired = await confirm(action, kind, 409);
-        assert.strictEqual(expired(`${kind}-results`).style.display, 'none', `${kind}: outdated result still shown`);
-        assert.strictEqual(expired(`${kind}-status`).textContent, 'Do it again.');
+        assert.strictEqual(expired(`${kind}-results`).hidden, true, `${kind}: outdated result still shown`);
+        assert.ok(expired(`${kind}-status`).textContent.includes('Do it again.'));
         assert.ok(expired(`${kind}-status`).className.includes('fault'));
 
         const failed = await confirm(action, kind, 500);
-        assert.strictEqual(failed(`${kind}-results`).style.display, 'block');
-        assert.strictEqual(failed('message').textContent, 'Do it again.');
+        assert.strictEqual(failed(`${kind}-results`).hidden, false);
+        assert.ok(failed('message').textContent.includes('Do it again.'));
     }
+    console.log('expired results: all checks passed');
 })().catch((error) => { console.error(error); process.exit(1); });

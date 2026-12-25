@@ -12,12 +12,11 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 @pytest.mark.parametrize("model_type", ["digits", "arrows"])
 def test_model_list_shows_the_bootstrap_models(model_type):
-    """The shipped models have no timm name in their metadata; the list still loads."""
+    """The shipped models have no timm name in their metadata; the list still loads. Also order and length."""
     result = subprocess.run(
         [
             "node",
             "tests/unit/js/model_list_check.js",
-            "watermeter/static/training.js",
             f"pretrained/{model_type}/metadata.json",
         ],
         cwd=ROOT,
