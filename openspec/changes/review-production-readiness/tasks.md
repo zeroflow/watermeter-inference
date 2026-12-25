@@ -2,8 +2,8 @@
 
 ## 1. Preparation
 
-- [ ] 1.1 Check that the five earlier changes are archived and CI on `main` is green; verify with `openspec list` and the CI status
-- [ ] 1.2 Create the report in `docs/reviews/` with the rating table (D1); verify it is committed without private data
+- [x] 1.1 Check that the five earlier changes are archived and CI on `main` is green; verify with `openspec list` and the CI status
+- [x] 1.2 Create the report in `docs/reviews/` with the rating table (D1); verify it is committed without private data
 
 ## 2. Technical review
 

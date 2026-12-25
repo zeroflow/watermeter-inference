@@ -21,7 +21,7 @@ Production ready means no open blocker, and every open major accepted by the mai
 
 | Task | Check | Result |
 |---|---|---|
-| 1.1 | Earlier changes archived, CI on `main` green | |
+| 1.1 | Earlier changes archived, CI on `main` green | Passed on 2026-12-25: all earlier changes archived, CI green for `34e3551` |
 | 2.1 | Reading correctness | |
 | 2.2 | Security | |
 | 2.3 | Reliability | |
