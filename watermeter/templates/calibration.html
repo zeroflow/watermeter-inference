@@ -6,77 +6,69 @@
     <title>Calibration - AI Water Meter</title>
     {% include '_theme.html' %}
 </head>
-<body>
+<body class="wm">
     {% include '_nav.html' %}
-    <div class="container">
-        <header>
-            <h1>Arrow Calibration</h1>
-            <div class="header-actions">
-                <span id="cal-badge" class="cal-badge cal-badge-idle">{{ 'Loading…' if mode_active else 'Inactive' }}</span>
+    <div class="wm-main calibration">
+        <header class="wm-head">
+            <div>
+                <h1>Calibration</h1>
+                <p class="wm-muted">Measures where the needles of the dials turn, so that they are read exactly.</p>
             </div>
         </header>
 
-        <main class="cal-content">
+        <main>
         {% if not mode_active %}
-            <section class="cal-section">
-                <h2>Calibrated arrow reading is not active</h2>
-                <p class="cal-hint">
-                    This page calibrates the arrow dials for the <strong>Calibrated</strong> arrow reading mode
-                    (needle tip around the measured pivot, interpolated between the scale ticks).
-                    Switch <em>Arrow reading</em> to <em>Calibrated</em> in the
-                    <a href="/roi-config">ROI setup</a> (Analogs step) to use it.
-                </p>
-            </section>
+            <div class="wm-status">
+                <div>
+                    <b>The dials are not read with a calibration</b>
+                    <p>To use it, choose “Calibrated needle” in the Dials step of the <a href="/roi-config">ROI setup</a>.</p>
+                </div>
+            </div>
         {% else %}
             <div id="cal-message" class="wm-status wm-toast" role="status"></div>
 
-            <section class="cal-section" id="cal-status">
-                <h2>Status</h2>
-                <div id="status-body" class="cal-status-body">Loading…</div>
-            </section>
+            <div id="cal-status" class="wm-status" role="status">
+                <div>
+                    <b id="cal-status-title">Loading</b>
+                    <p id="cal-status-text"></p>
+                    <ul id="cal-problems" hidden></ul>
+                </div>
+            </div>
 
-            <section class="cal-section" id="cal-collect">
-                <h2>1. Collect frames</h2>
-                <p class="cal-hint">Every camera image is stored while collecting. The needles have to turn for the
-                    pivot to be measured, so collect while water is used (a day of normal use is ideal).</p>
-                <div id="collect-idle">
-                    <div class="cal-target">
-                        <div class="cal-radio">
-                            <label class="wm-check"><input type="radio" name="target-type" value="hours" checked> Duration</label>
-                            <input type="number" id="target-hours" min="1" max="336" step="1" value="24" class="wm-input" aria-label="Duration in hours"> h
-                        </div>
-                        <div class="cal-radio">
-                            <label class="wm-check"><input type="radio" name="target-type" value="frames"> Count</label>
-                            <input type="number" id="target-frames" min="20" max="5000" step="10" value="500" class="wm-input" aria-label="Number of frames"> frames
-                        </div>
-                        <button id="collect-start" class="wm-btn primary">Start collecting</button>
+            <section class="cal-section" aria-labelledby="cal-collect-title">
+                <h2 id="cal-collect-title">Collect images</h2>
+                <p class="wm-muted">Every camera image is kept while collecting. The needles have to turn, so collect while water is used. A day of normal use is best. The calibration starts by itself at the end.</p>
+                <div id="collect-idle" class="cal-choices" role="radiogroup" aria-label="Collect until">
+                    <div>
+                        <label class="wm-check"><input type="radio" name="target-type" value="hours" checked> Hours</label>
+                        <input type="number" id="target-hours" min="1" max="336" step="1" value="24" class="wm-input" aria-label="Number of hours">
                     </div>
-                </div>
-                <div id="collect-running" hidden>
-                    <div class="cal-progress"><div id="collect-bar" class="cal-progress-bar"></div></div>
-                    <div class="cal-row">
-                        <span id="collect-text" class="cal-progress-text"></span>
-                        <button id="collect-stop" class="wm-btn">Stop</button>
+                    <div>
+                        <label class="wm-check"><input type="radio" name="target-type" value="frames"> Images</label>
+                        <input type="number" id="target-frames" min="20" max="5000" step="10" value="500" class="wm-input" aria-label="Number of images">
                     </div>
+                    <button type="button" id="collect-start" class="wm-btn">Start collecting</button>
+                </div>
+                <div id="collect-running" class="cal-running" hidden>
+                    <progress id="collect-bar" class="cal-progress" max="100" value="0" aria-labelledby="collect-text"></progress>
+                    <p id="collect-text"></p>
+                    <button type="button" id="collect-stop" class="wm-btn">Stop collecting</button>
                 </div>
             </section>
 
-            <section class="cal-section" id="cal-run">
-                <h2>2. Calibrate</h2>
-                <p class="cal-hint">Starts automatically when the collection target is reached.</p>
-                <div class="cal-row">
-                    <button id="run-btn" class="wm-btn" disabled>Calibrate now</button>
-                    <span id="run-text" class="cal-progress-text"></span>
+            <section class="cal-section" aria-labelledby="cal-run-title">
+                <h2 id="cal-run-title">Calibrate</h2>
+                <progress id="run-progress" class="cal-progress" max="100" value="0" aria-labelledby="run-text" hidden></progress>
+                <p id="run-text"></p>
+                <div class="step-actions">
+                    <button type="button" id="run-btn" class="wm-btn" disabled>Calibrate now</button>
                 </div>
-                <div id="run-progress" class="cal-progress" hidden><div id="run-bar" class="cal-progress-bar"></div></div>
             </section>
 
-            <section class="cal-section" id="cal-dials">
-                <h2>3. Dials</h2>
-                <p class="cal-hint">Latest reading with the calibration drawn on top: scale ticks and ellipse (white),
-                    needle tip (cyan) and pivot (cross). If a pivot is off, use <em>Set pivot</em> and click the
-                    centre of the needle hub.</p>
-                <div id="dial-grid" class="cal-dial-grid"></div>
+            <section class="cal-section" aria-labelledby="cal-dials-title">
+                <h2 id="cal-dials-title">Dials</h2>
+                <p class="wm-muted">The last reading. “Measured” is taken around the centre of the image, “Corrected” around the calibrated centre of the needle. White dots are the scale, the cross is the centre of the needle.</p>
+                <div id="dial-grid" class="cal-dials"></div>
             </section>
         {% endif %}
         </main>

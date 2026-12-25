@@ -111,6 +111,37 @@ def test_status_marks_stale_dial(setup):
     assert body["calibration"]["dials"]["analog_2"]["stale"] is True
 
 
+def test_status_compares_measured_and_corrected(setup):
+    """The needle hub is off the crop centre: without the calibration the dial reads something else."""
+    _write_calibration(setup)
+    _set_crop(setup["service"], value=3.3)
+    readings = setup["client"].get("/api/calibration/status").json()["readings"]
+    assert set(readings) == {"analog_2"}  # no crop of analog_1
+    corrected, measured = readings["analog_2"]["corrected"], readings["analog_2"]["measured"]
+    assert corrected["value"] == pytest.approx(3.3, abs=0.1)
+    assert corrected["angle"] == pytest.approx(corrected["value"] * 36, abs=0.5)
+    assert measured["angle"] == pytest.approx(measured["value"] * 36, abs=0.5)
+    assert abs(measured["value"] - 3.3) > abs(corrected["value"] - 3.3)
+
+
+@pytest.mark.parametrize("roi", [None, dict(ROI, x=0.1)])
+def test_status_has_no_corrected_value_without_a_matching_calibration(setup, roi):
+    if roi:
+        _write_calibration(setup, roi=roi)
+    _set_crop(setup["service"])
+    reading = setup["client"].get("/api/calibration/status").json()["readings"]["analog_2"]
+    assert reading["corrected"] is None and reading["measured"]["value"] >= 0
+
+
+def test_status_survives_an_incomplete_calibration(setup):
+    """The page has to stay usable, a new calibration repairs the file."""
+    (setup["dir"] / "cal.json").write_text('{"dials": {"analog_2": {"pivot_source": "manual"}}}')
+    _set_crop(setup["service"])
+    response = setup["client"].get("/api/calibration/status")
+    assert response.status_code == 200
+    assert response.json()["readings"] == {}
+
+
 def test_collect_start_400_409(setup):
     c = setup["client"]
     assert c.post("/api/calibration/collect/start", json={"type": "frames", "value": 5}).status_code == 400

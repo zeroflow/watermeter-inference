@@ -17,7 +17,7 @@ function loadMonaco() {
         clearTimeout(timer);
         init();
         // Hide loading overlay
-        document.getElementById('loading-overlay').classList.add('hidden');
+        document.getElementById('loading-overlay').hidden = true;
         // Load config and HA publish state
         loadConfig();
         loadHaPublishState();
@@ -68,19 +68,14 @@ function initMonaco() {
     // Register YAML language configuration
     monaco.languages.register({ id: 'yaml' });
 
-    // Determine theme based on current data-theme
-    const currentTheme = document.documentElement.getAttribute('data-theme');
-    const isDark = currentTheme === 'dark' ||
-                  (currentTheme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    const monacoTheme = isDark ? 'vs-dark' : 'vs';
-
     // Create editor
     editor = monaco.editor.create(document.getElementById('editor'), {
         value: '# Loading config...',
         language: 'yaml',
-        theme: monacoTheme,
+        ariaLabel: 'config.yaml',
+        fontFamily: '"B612 Mono", monospace',
         automaticLayout: true,
-        minimap: { enabled: true },
+        minimap: { enabled: false },
         fontSize: 14,
         lineNumbers: 'on',
         renderWhitespace: 'selection',
@@ -95,18 +90,11 @@ function initMonaco() {
     // In the editor the Tab key writes, so say how to get out with the keyboard
     document.getElementById('editor-tab-hint').hidden = false;
 
-    // Listen for theme changes and update Monaco editor
-    const observer = new MutationObserver((mutations) => {
-        mutations.forEach((mutation) => {
-            if (mutation.type === 'attributes' && mutation.attributeName === 'data-theme') {
-                const newTheme = document.documentElement.getAttribute('data-theme');
-                const newIsDark = newTheme === 'dark' ||
-                                 (newTheme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-                monaco.editor.setTheme(newIsDark ? 'vs-dark' : 'vs');
-            }
-        });
-    });
-    observer.observe(document.documentElement, { attributes: true });
+    applyMonacoTheme();
+    new MutationObserver(applyMonacoTheme).observe(document.documentElement, { attributeFilter: ['data-theme'] });
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyMonacoTheme);
+    // Monaco measures the characters once, possibly before the font has arrived
+    document.fonts.load('14px "B612 Mono"').then(() => monaco.editor.remeasureFonts());
 
     // Track changes
     editor.onDidChangeModelContent(trackChanges);
@@ -117,28 +105,69 @@ function initMonaco() {
     });
 }
 
-function updateStatus() {
-    const statusEl = document.getElementById('editor-status');
-    const saveBtn = document.getElementById('save-btn');
+// Monaco cannot use CSS variables, so its theme is made from the current values of the tokens
+function applyMonacoTheme() {
+    const style = getComputedStyle(document.documentElement);
+    const token = (name) => style.getPropertyValue('--' + name).trim();
+    monaco.editor.defineTheme('zaehlwerk', {
+        base: style.colorScheme === 'dark' ? 'vs-dark' : 'vs',
+        inherit: false,
+        rules: [
+            { token: '', foreground: token('ink'), background: token('plate') },
+            { token: 'comment', foreground: token('ink-2') },
+            { token: 'type', foreground: token('cabinet') }, // the keys
+        ],
+        colors: {
+            'editor.background': token('plate'),
+            'editor.foreground': token('ink'),
+            'editorCursor.foreground': token('ink'),
+            'editorLineNumber.foreground': token('ink-2'),
+            'editorLineNumber.activeForeground': token('ink'),
+            'editor.selectionBackground': token('well'),
+            'editor.inactiveSelectionBackground': token('panel'),
+            'editor.lineHighlightBorder': token('line'),
+            'editor.findMatchBackground': token('check-tint'),
+            'editor.findMatchHighlightBackground': token('well'),
+            'editorWidget.background': token('plate'),
+            'editorWidget.foreground': token('ink'),
+            'editorWidget.border': token('line-strong'),
+            'editorHoverWidget.background': token('plate'),
+            'input.background': token('plate'),
+            'input.foreground': token('ink'),
+            'input.border': token('line-strong'),
+            'menu.background': token('plate'),
+            'menu.foreground': token('ink'),
+            'menu.selectionBackground': token('well'),
+            'menu.selectionForeground': token('ink'),
+            'quickInput.background': token('plate'),
+            'quickInput.foreground': token('ink'),
+            'quickInputList.focusBackground': token('well'),
+            'quickInputList.focusForeground': token('ink'),
+            'scrollbarSlider.background': token('line'),
+            'scrollbarSlider.hoverBackground': token('line-strong'),
+            'scrollbarSlider.activeBackground': token('line-strong'),
+            'focusBorder': token('cabinet'),
+        },
+    });
+    monaco.editor.setTheme('zaehlwerk');
+}
 
-    if (hasUnsavedChanges) {
-        statusEl.textContent = 'Unsaved changes';
-        statusEl.className = 'editor-status unsaved';
-        saveBtn.disabled = false;
-    } else {
-        statusEl.textContent = 'Saved';
-        statusEl.className = 'editor-status saved';
-        saveBtn.disabled = true;
-    }
+function setStatus(text, unsaved = false) {
+    const el = document.getElementById('editor-status');
+    if (el.textContent !== text) el.textContent = text;
+    el.className = unsaved ? 'unsaved' : '';
+}
+
+function updateStatus() {
+    setStatus(hasUnsavedChanges ? 'Unsaved changes' : 'No unsaved changes', hasUnsavedChanges);
+    document.getElementById('save-btn').disabled = !hasUnsavedChanges;
 }
 
 async function loadConfig() {
     if (!editor) return; // still loading; the config follows
     if (hasUnsavedChanges && !confirm('Discard your unsaved changes and load the current configuration?')) return;
     try {
-        const statusEl = document.getElementById('editor-status');
-        statusEl.textContent = 'Loading...';
-        statusEl.className = 'editor-status';
+        setStatus('Loading');
 
         const response = await fetch('/api/config');
         const data = await response.json();
@@ -148,16 +177,17 @@ async function loadConfig() {
             originalContent = editor.getValue(); // both editors may normalize line endings
             loadedVersion = data.version;
             hideMessage(); // a conflict is solved now
+            showRefreshInterval(data.refresh);
             hasUnsavedChanges = false;
             updateStatus();
         } else {
-            showMessage('Error loading config: ' + data.message, 'error');
-            statusEl.textContent = 'Error loading';
-            statusEl.className = 'editor-status error';
+            showMessage('The configuration cannot be loaded. ' + data.message, 'error');
+            setStatus('Not loaded');
         }
     } catch (error) {
         console.error('Error loading config:', error);
-        showMessage('Error loading config: ' + error.message, 'error');
+        showMessage('The configuration cannot be loaded. ' + error.message, 'error');
+        setStatus('Not loaded');
     }
 }
 
@@ -165,14 +195,10 @@ async function saveConfig() {
     if (!hasUnsavedChanges) return;
 
     const saveBtn = document.getElementById('save-btn');
-    const statusEl = document.getElementById('editor-status');
 
     try {
         saveBtn.disabled = true;
-        saveBtn.textContent = 'Saving...';
-        saveBtn.classList.add('saving');
-        statusEl.textContent = 'Saving...';
-        statusEl.className = 'editor-status';
+        setStatus('Saving');
 
         const content = editor.getValue();
 
@@ -193,25 +219,20 @@ async function saveConfig() {
         if (data.success) {
             originalContent = content;
             loadedVersion = data.version;
-            hasUnsavedChanges = false;
-            updateStatus();
+            trackChanges(); // typing goes on during the request
             showMessage(data.message, 'success');
+            showRefreshInterval(data.refresh);
+            loadHaPublishState();
         } else {
-            showMessage('Error: ' + data.message, 'error', data.conflict); // a conflict stays until Reload
-            statusEl.textContent = 'Save failed';
-            statusEl.className = 'editor-status error';
+            showMessage('Not saved. ' + data.message, 'error', data.conflict); // a conflict stays until Reload
+            setStatus('Not saved', true);
         }
     } catch (error) {
         console.error('Error saving config:', error);
-        showMessage('Error saving config: ' + error.message, 'error');
-        statusEl.textContent = 'Save failed';
-        statusEl.className = 'editor-status error';
+        showMessage('Not saved. ' + error.message, 'error');
+        setStatus('Not saved', true);
     } finally {
-        saveBtn.textContent = 'Save Config';
-        saveBtn.classList.remove('saving');
-        if (hasUnsavedChanges) {
-            saveBtn.disabled = false;
-        }
+        saveBtn.disabled = !hasUnsavedChanges;
     }
 }
 
@@ -237,11 +258,12 @@ function hideMessage() {
 // Reset and manual value are applied after a running reading, and only then does the server answer
 async function postAfterReading(url, options = {}) {
     const waiting = setTimeout(
-        () => showMessage('Waiting for the running reading to finish…', 'info', true), 1000);
+        () => showMessage('Waiting for the running reading to finish', 'info', true), 1000);
     try {
         const response = await fetch(url, {method: 'POST', ...options});
-        if (!response.ok) throw new Error(`Status ${response.status}`);
-        return await response.json();
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || `Status ${response.status}`);
+        return data;
     } finally {
         clearTimeout(waiting);
     }
@@ -259,11 +281,11 @@ function toggleHaPublish() {
         return response.json();
     })
     .then(data => {
-        showMessage(data.message || (enabled ? 'HA publishing enabled' : 'HA publishing disabled'), 'success');
+        showMessage(enabled ? 'Readings are sent to Home Assistant.' : 'No readings are sent to Home Assistant.', 'success');
     })
     .catch(error => {
         console.error('Error toggling HA publish:', error);
-        showMessage('Error toggling HA publish: ' + error.message, 'error');
+        showMessage('The switch was not changed. ' + error.message, 'error');
         // Revert checkbox state on error
         checkbox.checked = !enabled;
     });
@@ -284,33 +306,123 @@ async function loadHaPublishState() {
     }
 }
 
-// Set meter value manually
-function setMeterValue() {
-    const input = document.getElementById('meter-value-input');
-    const value = parseFloat(input.value);
-    if (isNaN(value) || value < 0) {
-        showMessage('Please enter a valid positive number', 'error');
-        return;
+// The interval in use. A value that is not on offer gets its own entry instead of being changed silently
+function showRefreshInterval(refresh) {
+    if (!refresh) return;
+    const select = document.getElementById('refresh-interval');
+    if (![...select.options].some((option) => Number(option.value) === refresh.seconds)) {
+        const option = document.createElement('option');
+        option.value = refresh.seconds;
+        option.textContent = `${refresh.seconds} seconds`;
+        select.add(option, [...select.options].find((other) => Number(other.value) > refresh.seconds) || null);
     }
-    if (!confirm(`Set meter to ${value.toFixed(4)} m³?`)) return;
-    postAfterReading('/api/set-value', {
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({value: value})
-    })
-    .then(data => {
-        showMessage(data.message || `Meter set to ${value.toFixed(4)} m³`, 'success');
-        input.value = '';
-    })
-    .catch(error => showMessage('Error: ' + error.message, 'error'));
+    select.value = refresh.seconds;
+    select.dataset.saved = refresh.seconds;
+    document.getElementById('refresh-unusable').hidden = refresh.usable;
 }
 
-// Forget the previous value
-function resetReadings() {
-    if (!confirm('Reset previous value to unknown? The next reading will be accepted without plausibility check.')) return;
-    postAfterReading('/api/reset')
-    .then(data => showMessage(data.message || 'Reset complete', 'success'))
-    .catch(error => showMessage('Error: ' + error.message, 'error'));
+async function setRefreshInterval() {
+    const select = document.getElementById('refresh-interval');
+    const back = () => { select.value = select.dataset.saved; };
+    if (hasUnsavedChanges) { // the setting is a line of the same file
+        back();
+        showMessage('Save or reload config.yaml first: it has unsaved changes.', 'error');
+        return;
+    }
+    select.disabled = true;
+    try {
+        const seconds = Number(select.value);
+        await postAfterReading('/api/config/refresh-interval', {
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({seconds})
+        });
+        if (!hasUnsavedChanges) await loadConfig(); // the file is another one now
+        showMessage(`Home refreshes every ${seconds} seconds once it is opened again.`, 'success');
+    } catch (error) {
+        back();
+        showMessage('The interval was not changed. ' + error.message, 'error');
+    } finally {
+        select.disabled = false;
+    }
 }
+
+// ----- Correct the reading -----
+
+// The reading can change while the page is open, so it is asked for when the confirmation opens
+async function acceptedReading() {
+    const response = await fetch('/api/accepted-reading');
+    if (!response.ok) throw new Error(`Status ${response.status}`);
+    return response.json();
+}
+
+// True if the user confirms. Escape and Cancel change nothing
+function confirmCorrection(title, text, action) {
+    const dialog = document.getElementById('correct-dialog');
+    document.getElementById('correct-dialog-title').textContent = title;
+    document.getElementById('correct-dialog-text').textContent = text;
+    document.getElementById('correct-dialog-confirm').textContent = action;
+    dialog.returnValue = '';
+    return new Promise((resolve) => {
+        dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), { once: true });
+        dialog.showModal();
+    });
+}
+
+let correcting = false;
+async function correctReading(action) {
+    if (correcting) return; // a second click while the first one is on its way
+    correcting = true;
+    try {
+        await action();
+    } catch (error) {
+        showMessage('Error: ' + error.message, 'error');
+    } finally {
+        correcting = false;
+    }
+}
+
+const setMeterValue = () => correctReading(async () => {
+    const input = document.getElementById('meter-value-input');
+    const entered = window.wmNumber.read(input, {min: 0, max: 999999.9999}); // the limits of the server
+    if (entered === null) {
+        input.focus();
+        return;
+    }
+    const old = await acceptedReading();
+    const value = entered.toFixed(old.decimals);
+    const waiting = old.pending ? ' It still waits for a confirmation, which ends with this.' : '';
+    const text = (old.value === null
+        ? `No reading was accepted yet. It starts at ${value} ${old.unit}.`
+        : `Change ${old.value} to ${value} ${old.unit}?${waiting}`) + ' The next reading is checked against the new value.';
+    if (!await confirmCorrection('Set the reading?', text, 'Set reading')) return;
+    const data = await postAfterReading('/api/set-value', {
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({value: Number(value)})
+    });
+    showMessage(data.message || `The reading is set to ${value} ${old.unit}.`, 'success');
+    input.value = '';
+});
+
+const resetReadings = () => correctReading(async () => {
+    const old = await acceptedReading();
+    const text = (old.value === null
+        ? 'No reading was accepted yet. The collected history is deleted.'
+        : `The reading ${old.value} ${old.unit} and its history are forgotten.`) +
+        ' The next reading is accepted unchecked.';
+    if (!await confirmCorrection('Reset the reading?', text, 'Reset reading')) return;
+    const data = await postAfterReading('/api/reset');
+    showMessage(data.message || 'The reading was reset.', 'success');
+});
+
+document.getElementById('ha-publish-toggle').addEventListener('change', toggleHaPublish);
+document.getElementById('refresh-interval').addEventListener('change', setRefreshInterval);
+document.getElementById('reload-config-btn').addEventListener('click', loadConfig);
+document.getElementById('save-btn').addEventListener('click', saveConfig);
+document.getElementById('reset-value-btn').addEventListener('click', resetReadings);
+document.getElementById('set-value-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    setMeterValue();
+});
 
 // Warn before leaving with unsaved changes
 window.addEventListener('beforeunload', (e) => {

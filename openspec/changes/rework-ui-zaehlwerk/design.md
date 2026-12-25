@@ -123,7 +123,15 @@ Upload, generator and import leave "Getting started" and become an "Add data" se
 ### D13: ROI overlays do not follow the theme
 The style guide wants `cabinet` lines with a dark outline. The light theme's `cabinet` (`#1c5862`) is itself dark and vanishes on dark parts of a photo. The canvas therefore always uses the dark theme's value `#86c8d1` with a dark outline.
 
+The name of a region stands on a dark plate above it. The overlay of the Calibration page uses the same colour; the source of the needle centre is written as text instead of being shown by four colours, one of them red.
+
 The age of the reference image comes from the modification time of `/data/reference_raw.jpg`.
+
+### D13a: State of the ROI steps
+One step is open at a time; it, "done", "open" and "locked" are derived from one place in `roi-config.js`. A locked step shows no controls. Saving a step opens the next unfinished one, or none, so changing one step of a finished setup leaves the others alone. A changed lens or rotation correction moves the image under the regions: they are kept, and markers, digits and dials are walked through again to be checked.
+
+### D13b: Values from the server for corrections and calibration
+`GET /api/accepted-reading` returns the value a correction replaces, written with one decimal per dial. `GET /api/calibration/status` compares the last image of each dial without and with its calibration (`readings`).
 
 ### D14: Times
 The server renders `<time datetime="...">` with a zone offset and a readable fallback; a small script formats it in the browser's zone. Ages still come from the server, as `dashboard-health` requires.

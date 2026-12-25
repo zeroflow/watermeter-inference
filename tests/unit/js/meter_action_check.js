@@ -1,75 +1,143 @@
 'use strict';
-// Behavior check for reset and manual value in watermeter/static/config-editor.js: the page says that it waits.
+// Behavior check for correcting the reading in watermeter/static/config-editor.js: the confirmation names both values,
+// declining changes nothing, and the page says that it waits for a running reading.
 // Usage: node meter_action_check.js <path to config-editor.js>
 
 const assert = require('assert');
 const fs = require('fs');
+const path = require('path');
 const vm = require('vm');
 
-const settle = () => new Promise((resolve) => setImmediate(resolve));
+const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); };
+const READING = { value: '12.3000', decimals: 4, unit: 'm³', pending: false };
 
-async function run(action, answer) {
+function open({ typed = '12.5', reading = READING } = {}) {
     const elements = {};
     const makeElement = () => ({
-        value: '12.5', textContent: '', className: '', style: {}, dataset: {},
+        value: '', textContent: '', className: '', style: {}, dataset: {}, attributes: {},
         classList: { add() {}, remove() {}, toggle() {} },
-        addEventListener() {}, appendChild() {}, querySelector: () => null, querySelectorAll: () => [],
+        setAttribute(name, value) { this.attributes[name] = value; },
+        getAttribute(name) { return this.attributes[name] || null; },
+        removeAttribute(name) { delete this.attributes[name]; },
+        insertAdjacentElement(where, other) { elements[other.id] = other; },
+        addEventListener() {}, appendChild() {}, focus() {}, querySelector: () => null, querySelectorAll: () => [],
     });
     const element = (id) => (elements[id] = elements[id] || makeElement());
     const timers = new Map();
     let nextTimer = 1;
     const calls = [];
-    let respond;
+    const page = { calls, element, opened: 0, respond: null, exists: (id) => id in elements };
+    const window = { addEventListener() {} };
     const context = vm.createContext({
         console: { log() {}, error() {}, warn() {} },
-        confirm: () => true,
         setTimeout: (fn, ms) => (timers.set(nextTimer, { fn, ms }), nextTimer++),
         clearTimeout: (id) => timers.delete(id),
-        window: { addEventListener() {} },
+        window,
         document: {
-            getElementById: element, createElement: makeElement, addEventListener() {},
+            getElementById: (id) => (id.endsWith('-error') ? elements[id] || null : element(id)),
+            createElement: makeElement, addEventListener() {},
             querySelector: () => null, querySelectorAll: () => [],
             head: makeElement(), body: makeElement(), documentElement: makeElement(),
         },
-        fetch: (url, options) => {
-            calls.push([url, options.method]);
-            return new Promise((resolve) => { respond = resolve; });
+        fetch: (url, options = {}) => {
+            if (url === '/api/accepted-reading') return Promise.resolve({ ok: true, status: 200, json: async () => reading });
+            calls.push([url, options.method, options.body ? JSON.parse(options.body) : null]);
+            return new Promise((resolve) => { page.respond = resolve; });
         },
     });
-    vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), context);
+    const script = process.argv[2];
+    vm.runInContext(fs.readFileSync(path.join(path.dirname(script), 'number.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(script, 'utf8'), context);
     timers.clear();
     calls.length = 0;
-    const fire = (ms) => {
+    Object.assign(element('meter-value-input'), { id: 'meter-value-input', value: typed });
+    const dialog = element('correct-dialog');
+    dialog.addEventListener = (name, handler) => { dialog.onclose = handler; };
+    dialog.showModal = () => { page.opened += 1; };
+    page.close = async (answer) => { dialog.returnValue = answer; dialog.onclose(); await settle(); };
+    page.text = () => element('correct-dialog-text').textContent;
+    page.toast = element('message-toast');
+    page.run = async (code) => { vm.runInContext(code, context); await settle(); };
+    page.fire = (ms) => {
         for (const [id, timer] of [...timers]) {
             if (timer.ms === ms) { timers.delete(id); timer.fn(); }
         }
     };
-    const toast = element('message-toast');
+    return page;
+}
 
-    vm.runInContext(`showMessage('older', 'success'); ${action}()`, context);
-    fire(1000);
-    assert.ok(toast.textContent.includes('Waiting for the running reading'), toast.textContent);
-    fire(4000);
-    assert.ok(toast.textContent.includes('Waiting for the running reading'), 'the message has to stand while the page waits');
+async function waits(action, answer) {
+    const page = open();
+    await page.run(`showMessage('older', 'success'); ${action}()`);
+    await page.close('confirm');
+    page.fire(1000);
+    assert.ok(page.toast.textContent.includes('Waiting for the running reading'), page.toast.textContent);
+    page.fire(4000);
+    assert.ok(page.toast.textContent.includes('Waiting for the running reading'), 'the message has to stand while the page waits');
 
-    respond(answer);
+    page.respond(answer);
     await settle();
-    await settle();
-    fire(1000);
-    const shown = [toast.textContent, toast.className];
-    fire(4000);
-    assert.strictEqual(toast.textContent, '');
-    return { calls, shown };
+    page.fire(1000);
+    const shown = [page.toast.textContent, page.toast.className];
+    page.fire(4000);
+    assert.strictEqual(page.toast.textContent, '');
+    return { calls: page.calls.map(([url, method]) => [url, method]), shown };
+}
+
+async function entry(typed, sent, shown) {
+    const page = open({ typed });
+    await page.run('setMeterValue()');
+    assert.strictEqual(page.opened, 1, typed);
+    assert.ok(page.text().includes('12.3000') && page.text().includes(shown), page.text());
+    assert.match(page.text(), /next reading is checked against the new value/);
+    assert.deepStrictEqual(page.calls, [], 'nothing is sent before the confirmation');
+    await page.close('confirm');
+    assert.deepStrictEqual(page.calls, [['/api/set-value', 'POST', { value: sent }]]);
 }
 
 (async () => {
     const ok = { ok: true, status: 200, json: async () => ({ message: 'Done' }) };
     for (const [action, url] of [['resetReadings', '/api/reset'], ['setMeterValue', '/api/set-value']]) {
-        let result = await run(action, ok);
+        let result = await waits(action, ok);
         assert.deepStrictEqual(result.calls, [[url, 'POST']]);
         assert.deepStrictEqual(result.shown, ['Done', 'wm-status wm-toast']);
-        result = await run(action, { ok: false, status: 500, json: async () => ({}) });
+        result = await waits(action, { ok: false, status: 500, json: async () => ({}) });
         assert.deepStrictEqual(result.shown, ['Error: Status 500', 'wm-status wm-toast fault']);
+
+        for (const answer of ['cancel', '']) {  // the button, and Escape
+            const page = open();
+            await page.run(`${action}()`);
+            await page.close(answer);
+            assert.deepStrictEqual(page.calls, [], `${action} after "${answer}"`);
+            assert.strictEqual(page.element('meter-value-input').value, '12.5', 'the entry stays');
+        }
     }
+
+    await entry('12.5', 12.5, '12.5000');
+    await entry('12,5', 12.5, '12.5000');
+    await entry(' 12,34567 ', 12.3457, '12.3457');  // what is shown is what is sent
+
+    for (const typed of ['', 'abc', '1.234,5', '-1', '1000000']) {
+        const page = open({ typed });
+        await page.run('setMeterValue()');
+        assert.strictEqual(page.opened, 0, typed);
+        assert.deepStrictEqual(page.calls, []);
+        assert.strictEqual(page.element('meter-value-input').attributes['aria-invalid'], 'true', typed);
+        assert.ok(page.exists('meter-value-input-error'));
+    }
+
+    const none = { ...READING, value: null };
+    let page = open({ reading: none });
+    await page.run('setMeterValue()');
+    assert.match(page.text(), /No reading was accepted yet.*12\.5000/);
+    page = open({ reading: none });
+    await page.run('resetReadings()');
+    assert.match(page.text(), /No reading was accepted yet/);
+    page = open();
+    await page.run('resetReadings()');
+    assert.match(page.text(), /12\.3000.*accepted unchecked/);
+    page = open({ reading: { ...READING, pending: true } });
+    await page.run('setMeterValue()');
+    assert.match(page.text(), /waits for a confirmation/);
     console.log('meter actions: all checks passed');
 })().catch((error) => { console.error(error); process.exit(1); });

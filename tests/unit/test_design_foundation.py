@@ -174,6 +174,23 @@ def test_no_emoji(path):
     assert [(number, line.strip()) for number, line in enumerate(lines, 1) if EMOJI.search(decoded(line))] == []
 
 
+@pytest.mark.parametrize("path", sorted(TEMPLATES.glob("*.html")), ids=lambda path: path.name)
+def test_styles_are_only_in_stylesheets(path):
+    assert "<style" not in path.read_text()
+
+
+@pytest.mark.parametrize("path", STYLESHEETS, ids=lambda path: path.name)
+def test_every_css_block_is_closed(path):
+    """An open @media block would swallow the rules of all following pages."""
+    depth = 0
+    for number, line in enumerate(without_comments(path.read_text()).splitlines(), 1):
+        if line.startswith("@media"):
+            assert depth == 0, f"line {number}: the block before it is not closed"
+        depth += line.count("{") - line.count("}")
+        assert depth >= 0, f"line {number}: closes a block that is not open"
+    assert depth == 0
+
+
 # --- Shared controls ---
 
 MARKUP = [path for path in SCANNED if path.suffix in {".html", ".js"}]
@@ -317,11 +334,9 @@ def test_token_pairs(theme, front, back, minimum):
 
 def rules_with_both_colours():
     """(place, text, surface) of each CSS rule that sets a text colour and a background."""
-    sources = [(path.name, path.read_text()) for path in STYLESHEETS]
-    for path in sorted(TEMPLATES.glob("*.html")):
-        sources += [(path.name, style) for style in re.findall(r"<style>(.*?)</style>", path.read_text(), re.S)]
-    for name, css in sources:
-        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", without_comments(css)):
+    for path in STYLESHEETS:  # test_styles_are_only_in_stylesheets: there are no others
+        name = path.name
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", without_comments(path.read_text())):
             found = declarations(body)
             surface = found.get("background", found.get("background-color"))
             if "color" in found and surface:
@@ -348,7 +363,6 @@ def test_rules_that_set_text_and_surface(theme):
             unreadable.append(f"{place}: {contrast(*colours):.2f}")
     assert unreadable == []
     assert SHARED_RULES <= checked
-    assert any(place.split(":")[0].endswith(".html") for place in checked)  # the <style> blocks were read too
 
 
 # --- Number and time scripts (D11, D14) ---

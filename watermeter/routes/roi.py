@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import logging
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -13,6 +14,7 @@ from pydantic import BaseModel
 
 from .. import config_utils, watermeter_service
 from ..config_changes import CONFIG_PATH, update_running_config
+from ..health import format_age
 from ..image_pipeline import apply_fisheye_correction, rotate_image_full
 from ..inference import get_inference_service
 from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch
@@ -20,6 +22,8 @@ from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+REFERENCE_PATH = Path("/data/reference_raw.jpg")  # the frame the regions are drawn on
 
 
 # --- Pydantic models ---
@@ -63,6 +67,21 @@ class AnalogsSubmission(BaseModel):
 # --- Helper ---
 
 
+def _reference_info() -> dict | None:
+    """When the reference image was taken and how old it is by the clock of the server; None without an image."""
+    try:
+        taken = REFERENCE_PATH.stat().st_mtime
+    except OSError:
+        return None
+    now = datetime.now().astimezone()
+    seconds = max(0, int(now.timestamp() - taken))
+    return {
+        "taken_at": datetime.fromtimestamp(taken).astimezone().isoformat(timespec="seconds"),
+        "age_seconds": seconds,
+        "age": format_age(seconds),
+    }
+
+
 
 def _load_corrected_reference():
     """Load reference image with fisheye correction and rotation applied.
@@ -70,7 +89,7 @@ def _load_corrected_reference():
     Returns (img, height, width).
     Raises FileNotFoundError if the reference image does not exist or cannot be read.
     """
-    reference_path = Path("/data/reference_raw.jpg")
+    reference_path = REFERENCE_PATH
     if not reference_path.exists():
         raise FileNotFoundError(f"Reference image not found: {reference_path}")
 
@@ -124,17 +143,14 @@ async def fetch_roi_reference_image():
         # Fetch image from remote URL
         response = await fetch(image_src, 30.0)
 
-        # Save to /data/reference_raw.jpg
-        data_path = Path("/data")
-        data_path.mkdir(parents=True, exist_ok=True)
-        reference_path = data_path / "reference_raw.jpg"
+        REFERENCE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        REFERENCE_PATH.write_bytes(response.content)
 
-        with open(reference_path, "wb") as f:
-            f.write(response.content)
+        logger.info(f"Reference image saved: {REFERENCE_PATH}")
 
-        logger.info(f"Reference image saved: {reference_path}")
-
-        return JSONResponse({"success": True, "message": "Image fetched successfully"})
+        return JSONResponse(
+            {"success": True, "message": "Image fetched successfully", "reference_image": _reference_info()}
+        )
 
     except UrlRefused as e:
         reason = f"The camera address is not allowed: {e}."
@@ -203,8 +219,8 @@ async def set_image_source(request: Request):
             return JSONResponse({"success": False, "message": "URL did not return an image"})
 
         # Save image
-        Path("/data").mkdir(parents=True, exist_ok=True)
-        Path("/data/reference_raw.jpg").write_bytes(resp.content)
+        REFERENCE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        REFERENCE_PATH.write_bytes(resp.content)
 
         # Update config
         def _update(config):
@@ -225,6 +241,7 @@ async def set_image_source(request: Request):
                 "message": "Image source saved successfully",
                 "url": config_utils.redact_url(url),
                 "secret_stored": config_utils.SECRET_PLACEHOLDER in config_utils.redact_url(url),
+                "reference_image": _reference_info(),
             }
         )
 
@@ -260,7 +277,7 @@ async def corrected_reference_image():
 )
 async def get_roi_reference_image():
     """Serve the locally stored reference image."""
-    reference_path = Path("/data/reference_raw.jpg")
+    reference_path = REFERENCE_PATH
 
     if not reference_path.exists():
         return JSONResponse(
@@ -291,6 +308,7 @@ async def get_roi_config():
             "markers": detection.get("markers"),
             "digits": detection.get("digits"),
             "analogs": detection.get("analogs"),
+            "reference_image": _reference_info(),
         }
     )
 
@@ -392,7 +410,7 @@ async def fisheye_preview(submission: FisheyeSubmission):
     Applies both fisheye correction and rotation so the preview matches the actual pipeline output.
     """
     try:
-        reference_path = Path("/data/reference_raw.jpg")
+        reference_path = REFERENCE_PATH
         if not reference_path.exists():
             return JSONResponse({"success": False, "message": "No reference image"}, status_code=404)
 
@@ -429,7 +447,7 @@ async def correction_preview(submission: CorrectionPreviewSubmission):
     preview adjustments before saving.
     """
     try:
-        reference_path = Path("/data/reference_raw.jpg")
+        reference_path = REFERENCE_PATH
         if not reference_path.exists():
             return JSONResponse({"success": False, "message": "No reference image"}, status_code=404)
 

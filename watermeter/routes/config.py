@@ -54,7 +54,8 @@ async def get_config():
         config, version = await asyncio.to_thread(config_utils.load_config_and_version, CONFIG_PATH)
         content = config_utils.redact_text(config)
 
-        return JSONResponse({"success": True, "content": content, "version": version})
+        refresh = config_utils.refresh_setting(config)
+        return JSONResponse({"success": True, "content": content, "version": version, "refresh": refresh})
 
     except Exception as e:
         logger.error(f"Error reading config: {e}")
@@ -117,7 +118,8 @@ async def save_config(submission: ConfigSaveSubmission):
         if reload_result.get("mqtt_reconnected"):
             message += " (MQTT reconnected)"
 
-        return JSONResponse({"success": True, "message": message, "version": version})
+        refresh = config_utils.refresh_setting(service.config)
+        return JSONResponse({"success": True, "message": message, "version": version, "refresh": refresh})
 
     except config_utils.SecretError as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=400)

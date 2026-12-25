@@ -14,7 +14,6 @@ from pydantic import BaseModel, Field
 from .. import config_utils, watermeter_service
 from ..arrow_calibration import (
     CalibrationError,
-    DialCalibration,
     _same_roi,
     calibrate_from_archive,
     decode_image,
@@ -23,7 +22,7 @@ from ..arrow_calibration import (
     render_overlay,
     save_calibration,
 )
-from ..calibrated_arrows import analog_rois_from_config, calibration_path
+from ..calibrated_arrows import analog_rois_from_config, calibration_path, compare_readings, matching_dial
 from ..calibration_session import ROI_ID_RE, SessionBusy, SessionError
 from ..inference import get_inference_service
 
@@ -152,6 +151,18 @@ def _load_calibration_doc(config: dict):
         return None
 
 
+def _compare_readings(service, config: dict, doc: dict | None) -> dict:
+    """Per dial of the last reading: value and angle without and with the calibration."""
+    rois = analog_rois_from_config(config) or {}
+    stored = (doc or {}).get("dials") or {}
+    result = {}
+    for rid, roi in rois.items():
+        crop = _current_crop(service, rid)
+        if crop is not None:
+            result[rid] = compare_readings(crop, matching_dial(stored.get(rid), crop, roi), config.get("inference", {}))
+    return result
+
+
 def _bad_roi_id(roi_id: str):
     if not ROI_ID_RE.match(roi_id):
         return JSONResponse({"success": False, "message": f"invalid ROI id {roi_id!r}"}, status_code=400)
@@ -191,6 +202,11 @@ async def calibration_status():
             "dials": dials,
             "pivot_overrides": doc.get("pivot_overrides") or {},
         }
+    try:
+        readings = await asyncio.to_thread(_compare_readings, service, config, doc)
+    except Exception as e:  # broken geometry in the file: the page still has to offer a new calibration
+        logger.warning(f"Calibration cannot be compared: {e}")
+        readings = {}
     return JSONResponse(
         {
             "success": True,
@@ -198,6 +214,7 @@ async def calibration_status():
             "analog_ids": sorted((analog_rois_from_config(config) or {}).keys()),
             "session": service.calibration_session.status(),
             "calibration": summary,
+            "readings": readings,
         }
     )
 
@@ -233,15 +250,7 @@ async def calibration_preview(roi_id: str):
         return JSONResponse({"success": False, "message": "no reading for this dial yet"}, status_code=404)
     config = service.config
     doc = _load_calibration_doc(config) or {}
-    raw = (doc.get("dials") or {}).get(roi_id)
-    dial = None
-    if raw:
-        dial = DialCalibration.from_dict(raw)
-        rois = analog_rois_from_config(config) or {}
-        h, w = crop.shape[:2]
-        stale = roi_id in rois and not _same_roi(dial.roi, rois[roi_id])
-        if stale or abs(w - dial.crop_size[0]) > 2 or abs(h - dial.crop_size[1]) > 2:
-            dial = None
+    dial = matching_dial((doc.get("dials") or {}).get(roi_id), crop, (analog_rois_from_config(config) or {}).get(roi_id))
     inf = config.get("inference", {})
     color = inf.get("opencv_arrows", {}) or {}
     out = render_overlay(

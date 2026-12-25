@@ -49,13 +49,13 @@ Start after `harden-behind-auth` is finished. Order follows the style guide.
 
 ## 6. ROI, Calibration and Config
 
-- [ ] 6.1 Rebuild the ROI page with the image first and the steps as a list, keeping the element ids the scripts use; verify the full setup wizard on a throwaway instance (:8003)
-- [ ] 6.2 Draw the overlays as in D13 and replace question marks with "Not read yet"; verify on a bright and a dark image in both themes
-- [ ] 6.3 Show date and age of the reference image; verify a test for an existing and a missing file, and that it updates after "Reload image"
-- [ ] 6.4 Convert the MQTT step; verify that stored secrets can still be kept, replaced and cleared
-- [ ] 6.5 Convert the Calibration page with values side by side; verify with `test_calibration_page.py` and one calibration run
-- [ ] 6.6 Reorder the Config page, theme the editor and its plain text fallback, and add the refresh setting; verify that saving is possible only after a change
-- [ ] 6.7 Add "Correct the reading" with both values in the confirmation; verify point, comma, invalid input, decline, and no earlier reading
+- [x] 6.1 Rebuild the ROI page with the image first and the steps as a list, keeping the element ids the scripts use; verify the full setup wizard on a throwaway instance (:8003)
+- [x] 6.2 Draw the overlays as in D13 and replace question marks with "Not read yet"; verify on a bright and a dark image in both themes
+- [x] 6.3 Show date and age of the reference image; verify a test for an existing and a missing file, and that it updates after "Reload image"
+- [x] 6.4 Convert the MQTT step; verify that stored secrets can still be kept, replaced and cleared
+- [x] 6.5 Convert the Calibration page with values side by side; verify with `test_calibration_page.py` and one calibration run
+- [x] 6.6 Reorder the Config page, theme the editor and its plain text fallback, and add the refresh setting; verify that saving is possible only after a change
+- [x] 6.7 Add "Correct the reading" with both values in the confirmation; verify point, comma, invalid input, decline, and no earlier reading
 
 ## 7. Integration check
 
