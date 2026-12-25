@@ -23,7 +23,7 @@ from .confirmation import ConfirmationManager
 from .correction import CorrectionEngine
 from .data_collector import DataCollector
 from .health import HealthResult, HealthSnapshot, evaluate, limits_from_config
-from .image_pipeline import AlignmentResult, ImagePipeline
+from .image_pipeline import AlignmentResult, BrokenImage, ImagePipeline
 from .inference import get_inference_service
 from .leak_detector import LeakDetector
 from .low_confidence_capture import LowConfidenceCapture
@@ -1160,7 +1160,9 @@ class WatermeterService:
                     self._camera_refusal = None  # allowed, but not reachable
                 self.current_state["status"] = "error"
                 self.current_state["warnings"] = [str(e)]
-                if camera_answered:
+                if isinstance(e, BrokenImage):
+                    self._set_failure("camera", str(e))
+                elif camera_answered:
                     self._set_failure("internal", str(e))
                 else:
                     self._set_failure("camera", str(e) if isinstance(e, TimeoutError) else None)

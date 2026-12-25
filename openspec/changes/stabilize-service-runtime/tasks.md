@@ -35,5 +35,5 @@
 
 ## 6. Integration check
 
-- [ ] 6.1 Run unit, regression and integration tests and `ruff`; verify all pass
-- [ ] 6.2 Let a throwaway instance read the test image every 10 seconds for an hour while camera and broker are interrupted; verify no missed cycles beyond the interruptions and stable memory
+- [x] 6.1 Run unit, regression and integration tests and `ruff`; verify all pass
+- [x] 6.2 Let a throwaway instance read the test image every 10 seconds for an hour while camera and broker are interrupted; verify no missed cycles beyond the interruptions and stable memory

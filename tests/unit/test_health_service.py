@@ -2,13 +2,17 @@
 
 import asyncio
 from datetime import datetime, timedelta
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from tests.unit.test_consecutive_failures import make_failing_service, make_succeeding
 from watermeter import scheduling
+from watermeter.image_pipeline import ImagePipeline
 from watermeter.scheduling import SchedulingManager
+
+SNAPSHOT = Path(__file__).parent.parent / "fixtures" / "meter_snapshot.jpg"
 
 
 @pytest.fixture
@@ -49,6 +53,17 @@ def test_camera_failure_names_the_camera(service):
     service.fetch_whole_image = AsyncMock(return_value=None)
     health = read(service)
     assert health["reason"] == "pipeline_failed" and "camera" in health["message"]
+
+
+@pytest.mark.parametrize("cut", [slice(0, 0), slice(0, 1000), slice(0, -100)], ids=["empty", "start", "end missing"])
+def test_broken_image_names_the_camera(service, cut):
+    service._image_pipeline = ImagePipeline(service.config)
+    service.process_whole_image = service._image_pipeline.process_whole_image
+    service.fetch_whole_image = AsyncMock(return_value=SNAPSHOT.read_bytes()[cut])
+    health = read(service)
+    assert health["reason"] == "pipeline_failed"
+    assert health["message"].startswith("The camera did not deliver an image")
+    assert "NoneType" not in str(service.current_state["warnings"])
 
 
 def test_failure_stages(service):
