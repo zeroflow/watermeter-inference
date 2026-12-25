@@ -18,7 +18,7 @@ from typing import Callable, Dict, List, Optional
 
 import paho.mqtt.client as mqtt
 
-from .config_utils import has_broker
+from .config_utils import has_broker, mask_url
 
 logger = logging.getLogger(__name__)
 
@@ -747,7 +747,7 @@ class MqttPublisher:
         self.mqtt_client.reconnect_delay_set(min_delay=RECONNECT_MIN_S, max_delay=RECONNECT_MAX_S)
 
         broker, port = mqtt_config["broker"], mqtt_config.get("port", 1883)
-        logger.info(f"Connecting to MQTT broker {broker}:{port}")
+        logger.info(f"Connecting to MQTT broker {mask_url(broker)}:{port}")  # somebody may enter a URL with a login
         try:
             # Paho's thread would end without a message on these
             str(broker).encode("idna")

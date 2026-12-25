@@ -5,7 +5,6 @@ import base64
 import logging
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlparse
 
 import cv2
 from fastapi import APIRouter, Request
@@ -17,7 +16,7 @@ from ..config_changes import CONFIG_PATH, update_running_config
 from ..health import format_age
 from ..image_pipeline import apply_fisheye_correction, rotate_image_full
 from ..inference import get_inference_service
-from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch
+from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch, syntax_error
 
 logger = logging.getLogger(__name__)
 
@@ -161,8 +160,9 @@ async def fetch_roi_reference_image():
         logger.error(reason)
         return JSONResponse({"success": False, "message": reason}, status_code=502)
     except Exception as e:
-        logger.error(f"Error fetching reference image: {e}")
-        return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
+        reason = config_utils.describe_error(e)
+        logger.error(f"Error fetching reference image: {reason}")
+        return JSONResponse({"success": False, "message": f"Error: {reason}"}, status_code=500)
 
 
 @router.post(
@@ -197,9 +197,9 @@ async def set_image_source(request: Request):
             return JSONResponse({"success": False, "message": str(e)}, status_code=400)
 
         # Basic URL validation
-        parsed = urlparse(url)
-        if not parsed.scheme or not parsed.hostname:
-            return JSONResponse({"success": False, "message": "Invalid URL format"}, status_code=400)
+        problem = syntax_error(url)
+        if problem:
+            return JSONResponse({"success": False, "message": problem}, status_code=400)
 
         # Try to fetch the image
         try:
@@ -246,8 +246,9 @@ async def set_image_source(request: Request):
         )
 
     except Exception as e:
-        logger.error(f"Error setting image source: {e}")
-        return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
+        reason = config_utils.describe_error(e)
+        logger.error(f"Error setting image source: {reason}")
+        return JSONResponse({"success": False, "message": f"Error: {reason}"}, status_code=500)
 
 
 @router.get("/api/roi/corrected-reference-image", tags=["ROI Setup"], summary="Get corrected reference image")

@@ -1,6 +1,7 @@
 """Stored secrets are write-only: redact, restore, the routes that use them, and the log (secret-protection spec)."""
 
 import asyncio
+import json
 import logging
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -13,13 +14,15 @@ from fastapi.templating import Jinja2Templates
 import watermeter.routes.models as models_module
 import watermeter.routes.mqtt as mqtt_module
 import watermeter.routes.pages as pages_module
+from tests.unit.reading_scenarios import bench
 from watermeter import config_utils
 from watermeter.calibrated_arrows import analog_rois_from_config
 from watermeter.config_utils import SECRET_PLACEHOLDER as P
 from watermeter.config_utils import SecretError, mask_url, redact, redact_url, restore, restore_url
 from watermeter.image_pipeline import ImagePipeline
 from watermeter.model_manager import ModelManager
-from watermeter.url_guard import describe_fetch_error
+from watermeter.mqtt_publisher import MqttPublisher
+from watermeter.url_guard import check_url, describe_fetch_error, fetch
 
 PASSWORD = "Mqtt#Hidden:1"
 CAM_USER = "camowner"
@@ -814,3 +817,127 @@ class TestCameraLogs:
         response = test_client.post("/api/roi/image-source", json={"url": "http://cam.example/plain.jpg"})
         assert response.json()["secret_stored"] is False
         assert yaml.safe_load(config_file.read_text())["images"]["src"] == "http://cam.example/plain.jpg"
+
+
+# A login with a character that some URL parser refuses, with a message that quotes the login
+UNREADABLE = {
+    "full-width colon in the password": "http://camowner:camhidden\uff1a42@192.0.2.20/i.jpg",
+    "full-width colon as separator": "http://camowner\uff1acamhidden@192.0.2.20/i.jpg",
+    "full-width at sign": "http://camowner:camhidden\uff20192.0.2.20/i.jpg",
+    "character that expands to a slash": "http://camowner:camhidden\u2100@192.0.2.20/i.jpg",
+    "bracket": "http://camowner:camhidden[1@192.0.2.20/i.jpg",
+    "slash": "http://camowner:camhidden/1@192.0.2.20/i.jpg",
+    "number sign": "http://camowner:camhidden#1@192.0.2.20/i.jpg",
+    "port that is not a number": "http://camowner:camhidden@192.0.2.20:x/i.jpg",
+    "tab in the scheme": "http:/\t/camowner:camhidden@192.0.2.20/i.jpg",
+    "line break": "http://camowner:camhidden\n1@192.0.2.20/i.jpg",
+    "half of a surrogate pair": "http://camowner:camhidden\ud800@192.0.2.20/i.jpg",
+}
+
+
+class TestUnreadableCameraAddress:
+    """The parsers quote user name and password in their errors, which must reach neither the browser nor the log."""
+
+    @pytest.fixture(autouse=True)
+    def debug_log(self, caplog, camera):
+        caplog.set_level(logging.DEBUG)
+        camera.answer = httpx.ConnectError("All connection attempts failed")
+
+    @staticmethod
+    def store(config_file, mock_service, url):
+        config = yaml.safe_load(CONFIG)
+        config["images"]["src"] = url
+        config_file.write_text(yaml.safe_dump(config))
+        mock_service.config = config
+
+    @pytest.mark.parametrize("name", UNREADABLE)
+    def test_masked_as_a_whole_or_without_the_login(self, name):
+        assert_no_secret(mask_url(UNREADABLE[name]))
+
+    @pytest.mark.parametrize("name", UNREADABLE)
+    @pytest.mark.parametrize("stored", [False, True])
+    def test_wizard(self, test_client, mock_service, config_file, caplog, name, stored):
+        """Typed, or stored and sent back as the placeholder."""
+        url = UNREADABLE[name]
+        if stored:
+            self.store(config_file, mock_service, url)
+            url = redact_url(url)
+        before = config_file.read_text()
+        response = test_client.post("/api/roi/image-source", content=json.dumps({"url": url}))
+        assert response.json()["success"] is False
+        assert_no_secret(response.text)
+        assert_no_secret(caplog.text)
+        assert config_file.read_text() == before
+
+    @pytest.mark.parametrize("name", ["full-width colon in the password", "bracket", "slash", "number sign"])
+    def test_wizard_says_what_to_correct(self, test_client, config_file, camera, name):
+        response = test_client.post("/api/roi/image-source", json={"url": UNREADABLE[name]})
+        assert response.status_code == 400
+        assert "percent codes, for example %40 for @" in response.json()["message"]
+        assert camera.requests == []
+
+    @pytest.mark.parametrize("name", UNREADABLE)
+    def test_other_routes(self, test_client, mock_service, config_file, caplog, name):
+        """Reload image, the YAML editor and every answer that contains the configuration."""
+        self.store(config_file, mock_service, UNREADABLE[name])
+        content = test_client.get("/api/config").json()["content"]
+        typed = yaml.safe_dump(mock_service.config)
+        for response in (
+            test_client.post("/api/roi/fetch-image"),
+            test_client.get("/api/config"),
+            test_client.get("/api/roi/config"),
+            test_client.get("/api/mqtt/config"),
+            test_client.post("/api/config/save", json={"content": content}),
+            test_client.post("/api/config/save", json={"content": typed}),
+        ):
+            assert_no_secret(response.text)
+        assert_no_secret(caplog.text)
+
+    @pytest.mark.parametrize("name", [*UNREADABLE, "list instead of text"])
+    @pytest.mark.parametrize("separate", [False, True])
+    def test_reading_loop(self, tmp_path, monkeypatch, caplog, name, separate):
+        """State, health and everything sent to the broker."""
+        src = UNREADABLE.get(name, [CAMERA])
+
+        async def read():
+            with bench(tmp_path, monkeypatch, images={"src": src, "process_separate": separate}) as b:
+                await b.service.process_reading()
+                await b.settle()
+                b.service.refresh_health()
+                return b.service.current_state, b.client.mock_calls
+
+        state, sent = asyncio.run(read())
+        assert state["status"] == "error"
+        assert_no_secret(json.dumps(state, default=str))
+        assert_no_secret(str(sent))
+        assert_no_secret(caplog.text)
+
+    def test_unexpected_error_shows_its_type_only(self, test_client, config_file, monkeypatch, caplog):
+        """Whatever a library quotes in the future."""
+        import watermeter.routes.roi as roi_module
+
+        monkeypatch.setattr(roi_module, "syntax_error", MagicMock(side_effect=ValueError(CAMERA)))
+        response = test_client.post("/api/roi/image-source", json={"url": CAMERA})
+        assert response.status_code == 500
+        assert response.json()["message"] == "Error: ValueError"
+        assert_no_secret(caplog.text)
+
+    def test_unusable_redirect_is_not_quoted(self, camera):
+        """httpx puts the address that the camera sent into its message."""
+        camera.answer = httpx.Response(302, headers={"location": "http://camowner:camhidden/1@192.0.2.20/"})
+        with pytest.raises(httpx.HTTPError) as error:
+            asyncio.run(fetch("http://192.0.2.20/i.jpg", 5))
+        assert describe_fetch_error(error.value) == "the camera redirects to an address that is not valid"
+
+    @pytest.mark.parametrize("url", [None, 5, [CAMERA], {"a": CAMERA}])
+    def test_address_that_is_not_text(self, url):
+        with pytest.raises(httpx.InvalidURL) as error:
+            asyncio.run(check_url(url))
+        assert_no_secret(str(error.value))
+
+    def test_broker_with_a_login_is_not_logged(self, caplog):
+        """Somebody may enter a URL as the broker."""
+        config = {"mqtt": {"broker": "mqtt://camowner:camhidden@broker.example"}}
+        MqttPublisher(config, *[MagicMock() for _ in range(5)]).start()
+        assert "Connecting to MQTT broker" in caplog.text
+        assert_no_secret(caplog.text)

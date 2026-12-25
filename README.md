@@ -220,11 +220,11 @@ Private addresses (`10.x`, `172.16.x` to `172.31.x`, `192.168.x`, `fd..`) and ca
 | What | Limit |
 |------|-------|
 | Request to the web UI or API, for example a submitted image or the configuration | 10 MB |
-| Training data ZIP | 200 MB |
+| Training data ZIP | 200 MB; at most 100,000 files and 1024 MB of unpacked images |
 | Login and setup form | 16 KB |
 | Prune preview and mislabel scan waiting for confirmation | 30 minutes |
 
-A larger request is refused with HTTP 413 and nothing is stored. After 30 minutes, run the preview or scan again. The limits cannot be configured.
+A larger request is refused with HTTP 413 and nothing is stored. ZIP files with a password or with another compression than Deflate are refused. After 30 minutes, run the preview or scan again. The limits cannot be configured.
 
 ### Embedding in Home Assistant
 

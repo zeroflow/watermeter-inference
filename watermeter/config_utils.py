@@ -67,15 +67,27 @@ def config_version(path: Union[str, Path]) -> Optional[str]:
     return config_store.read_version(path)
 
 
+class ConfigUnreadable(ValueError):
+    """The config file cannot be read as YAML. The message quotes nothing of it."""
+
+
+def describe_error(exc: Exception) -> str:
+    """Text of an unexpected error for the log and the browser, after work with the config or the camera address.
+
+    Only messages that are known not to quote values are used, of any other error the type.
+    """
+    return str(exc) if isinstance(exc, (OSError, ConfigUnreadable, SecretError)) else type(exc).__name__
+
+
 def _parse(text: str, name: str, load: Callable[[str], Any]) -> Any:
     try:
         config = load(text)
     except (YAMLError, yaml.YAMLError) as exc:
         mark = getattr(exc, "problem_mark", None)
         where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
-        raise ValueError(f"{name} is not valid YAML{where}") from None
+        raise ConfigUnreadable(f"{name} is not valid YAML{where}") from None
     except Exception as exc:  # a tag such as !!int on other text; the message quotes the value
-        raise ValueError(f"{name} contains a value that cannot be read ({type(exc).__name__})") from None
+        raise ConfigUnreadable(f"{name} contains a value that cannot be read ({type(exc).__name__})") from None
     if isinstance(config, dict) and "aiote" in config:
         logger.warning(
             "Config section 'aiote' is deprecated and ignored; "
@@ -323,6 +335,8 @@ def _is_hidden(value: Any) -> bool:
 
 def _is_well_formed(url: str) -> bool:
     """False if credentials could sit outside the user info, for example after an unescaped '/' in a password."""
+    if any(char < " " or char == "\x7f" for char in url):  # urlsplit drops some of them, _split_url does not
+        return False
     try:
         parts = urlsplit(url)
         parts.port  # raises for a port that is not a number
