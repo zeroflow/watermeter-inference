@@ -28,7 +28,7 @@
                 </p>
             </section>
         {% else %}
-            <div id="cal-message" class="cal-message" hidden></div>
+            <div id="cal-message" class="wm-status wm-toast" role="status"></div>
 
             <section class="cal-section" id="cal-status">
                 <h2>Status</h2>
@@ -41,22 +41,22 @@
                     pivot to be measured, so collect while water is used (a day of normal use is ideal).</p>
                 <div id="collect-idle">
                     <div class="cal-target">
-                        <label class="cal-radio">
-                            <input type="radio" name="target-type" value="hours" checked>
-                            Duration <input type="number" id="target-hours" min="1" max="336" step="1" value="24"> h
-                        </label>
-                        <label class="cal-radio">
-                            <input type="radio" name="target-type" value="frames">
-                            Count <input type="number" id="target-frames" min="20" max="5000" step="10" value="500"> frames
-                        </label>
-                        <button id="collect-start" class="btn btn-primary">Start collecting</button>
+                        <div class="cal-radio">
+                            <label class="wm-check"><input type="radio" name="target-type" value="hours" checked> Duration</label>
+                            <input type="number" id="target-hours" min="1" max="336" step="1" value="24" class="wm-input" aria-label="Duration in hours"> h
+                        </div>
+                        <div class="cal-radio">
+                            <label class="wm-check"><input type="radio" name="target-type" value="frames"> Count</label>
+                            <input type="number" id="target-frames" min="20" max="5000" step="10" value="500" class="wm-input" aria-label="Number of frames"> frames
+                        </div>
+                        <button id="collect-start" class="wm-btn primary">Start collecting</button>
                     </div>
                 </div>
                 <div id="collect-running" hidden>
                     <div class="cal-progress"><div id="collect-bar" class="cal-progress-bar"></div></div>
                     <div class="cal-row">
                         <span id="collect-text" class="cal-progress-text"></span>
-                        <button id="collect-stop" class="btn btn-secondary">Stop</button>
+                        <button id="collect-stop" class="wm-btn">Stop</button>
                     </div>
                 </div>
             </section>
@@ -65,7 +65,7 @@
                 <h2>2. Calibrate</h2>
                 <p class="cal-hint">Starts automatically when the collection target is reached.</p>
                 <div class="cal-row">
-                    <button id="run-btn" class="btn btn-primary" disabled>Calibrate now</button>
+                    <button id="run-btn" class="wm-btn" disabled>Calibrate now</button>
                     <span id="run-text" class="cal-progress-text"></span>
                 </div>
                 <div id="run-progress" class="cal-progress" hidden><div id="run-bar" class="cal-progress-bar"></div></div>

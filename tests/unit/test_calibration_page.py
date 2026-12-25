@@ -67,7 +67,7 @@ def test_calibration_page_renders_in_calibrated_mode(test_client, real_templates
     resp = test_client.get("/calibration")
     assert resp.status_code == 200
     assert "/static/calibration.js" in resp.text
-    assert 'class="nav-item active"' in resp.text or "nav-item active" in resp.text
+    assert '<a href="/calibration" aria-current="page">' in resp.text
 
 
 def test_calibration_page_shows_hint_when_mode_off(test_client, real_templates):

@@ -33,7 +33,7 @@ async function confirm(action, kind, status) {
         const expired = await confirm(action, kind, 409);
         assert.strictEqual(expired(`${kind}-results`).style.display, 'none', `${kind}: outdated result still shown`);
         assert.strictEqual(expired(`${kind}-status`).textContent, 'Do it again.');
-        assert.ok(expired(`${kind}-status`).className.includes('error'));
+        assert.ok(expired(`${kind}-status`).className.includes('fault'));
 
         const failed = await confirm(action, kind, 500);
         assert.strictEqual(failed(`${kind}-results`).style.display, 'block');

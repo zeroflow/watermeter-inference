@@ -1,1 +1,9 @@
 /* Styles that only one page needs, one section per page. Shared components are in zaehlwerk.css. */
+
+/* Login, setup and account */
+.auth-page { padding: 16px; display: flex; align-items: center; justify-content: center; }
+.auth-card { display: grid; gap: 16px; width: 100%; max-width: 400px; padding: 32px; background: var(--plate); border: 1px solid var(--line); border-radius: var(--radius-2); }
+.auth-form { position: relative; display: grid; gap: 16px; }
+.auth-page a { color: var(--cabinet); }
+.account-content { display: grid; gap: 32px; }
+.account-section { display: grid; gap: 12px; max-width: 480px; }

@@ -50,7 +50,7 @@ async function run(action, answer) {
     fire(1000);
     assert.ok(toast.textContent.includes('Waiting for the running reading'), toast.textContent);
     fire(4000);
-    assert.ok(toast.className.includes('info'), 'the message has to stand while the page waits');
+    assert.ok(toast.textContent.includes('Waiting for the running reading'), 'the message has to stand while the page waits');
 
     respond(answer);
     await settle();
@@ -58,7 +58,7 @@ async function run(action, answer) {
     fire(1000);
     const shown = [toast.textContent, toast.className];
     fire(4000);
-    assert.strictEqual(toast.className, 'message-toast');
+    assert.strictEqual(toast.textContent, '');
     return { calls, shown };
 }
 
@@ -67,9 +67,9 @@ async function run(action, answer) {
     for (const [action, url] of [['resetReadings', '/api/reset'], ['setMeterValue', '/api/set-value']]) {
         let result = await run(action, ok);
         assert.deepStrictEqual(result.calls, [[url, 'POST']]);
-        assert.deepStrictEqual(result.shown, ['Done', 'message-toast success']);
+        assert.deepStrictEqual(result.shown, ['Done', 'wm-status wm-toast']);
         result = await run(action, { ok: false, status: 500, json: async () => ({}) });
-        assert.deepStrictEqual(result.shown, ['Error: Status 500', 'message-toast error']);
+        assert.deepStrictEqual(result.shown, ['Error: Status 500', 'wm-status wm-toast fault']);
     }
     console.log('meter actions: all checks passed');
 })().catch((error) => { console.error(error); process.exit(1); });

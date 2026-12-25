@@ -96,7 +96,7 @@ def test_setup_page_is_a_card_without_the_nav(client):
     assert resp.status_code == 200
     assert 'name="password"' in resp.text
     assert 'name="confirm"' in resp.text
-    assert "app-nav" not in resp.text
+    assert "wm-rail" not in resp.text
     assert 'action="/setup"' in resp.text
 
 
@@ -116,7 +116,7 @@ def test_login_page_has_recovery_link(configured):
     assert 'action="/login"' in resp.text
     assert auth.README_RECOVERY_URL in resp.text
     assert "Forgot it?" in resp.text
-    assert "app-nav" not in resp.text
+    assert "wm-rail" not in resp.text
 
 
 def test_wrong_password_is_refused(configured):
@@ -263,7 +263,7 @@ def test_upgrade_notice_shown_when_meter_data_exists(client, auth_path, marker):
     auth_path.parent.mkdir(parents=True)
     (auth_path.parent / marker).write_bytes(b"x")
     resp = client.get("/setup")
-    assert 'class="auth-notice"' in resp.text
+    assert 'id="upgrade-notice"' in resp.text
     assert auth.README_AUTH_URL in resp.text
     assert "MQTT publishing keeps running" in resp.text
 
@@ -271,7 +271,7 @@ def test_upgrade_notice_shown_when_meter_data_exists(client, auth_path, marker):
 def test_upgrade_notice_absent_on_fresh_install(client):
     """A fresh install has no notice."""
     resp = client.get("/setup")
-    assert "auth-notice" not in resp.text
+    assert "upgrade-notice" not in resp.text
     assert auth.README_AUTH_URL not in resp.text
 
 
@@ -498,7 +498,7 @@ def test_account_page_has_forms_nav_and_no_session_details(logged_in):
     assert resp.status_code == 200
     for needle in ('name="current"', 'name="new"', 'name="confirm"', 'action="/logout"', "/static/account.js"):
         assert needle in resp.text
-    assert "app-nav" in resp.text
+    assert "wm-rail" in resp.text
     assert resp.headers["cache-control"] == "no-store"
     lowered = resp.text.lower()
     assert "expires" not in lowered

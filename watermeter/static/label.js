@@ -91,7 +91,7 @@ async function loadNextImage() {
 
         // Hide message
         const message = document.getElementById('message');
-        message.style.display = 'none';
+        message.textContent = '';
 
     } catch (error) {
         console.error('Error loading next image:', error);
@@ -159,12 +159,11 @@ async function submitLabel(label) {
 function showMessage(text, type) {
     const message = document.getElementById('message');
     message.textContent = text;
-    message.className = 'message ' + type;
-    message.style.display = 'block';
+    message.className = 'wm-status wm-toast' + (type === 'error' ? ' fault' : '');
 
     if (type === 'success') {
         setTimeout(() => {
-            message.style.display = 'none';
+            message.textContent = '';
         }, 2000);
     }
 }
@@ -245,7 +244,10 @@ function acceptLabelHint() {
 
 // Event listener for Enter key and Tab (hint accept)
 document.getElementById('label-input').addEventListener('keydown', function(e) {
-    if (e.key === 'Tab' && document.getElementById('label-hint').style.display !== 'none') {
+    // Only the first Tab accepts the suggestion: the next one moves on, and Shift+Tab always goes back
+    const hint = document.getElementById('label-hint');
+    if (e.key === 'Tab' && !e.shiftKey && hint.style.display !== 'none' &&
+        this.value !== document.getElementById('label-hint-value').textContent) {
         e.preventDefault();
         acceptLabelHint();
     }

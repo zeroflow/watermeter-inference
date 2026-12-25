@@ -52,7 +52,8 @@ const type = (text) => run(`editor.setValue(${JSON.stringify(text)}); trackChang
     assert.deepStrictEqual(saves.map((s) => s.version), ['v1', 'v2']);
     assert.strictEqual(run('editor.getValue()'), 'a: 3');
     timers.forEach((timer) => timer && timer.ms === 4000 && timer.fn());
-    assert.ok(element('message-toast').className.includes('error'), 'the conflict has to stay visible');
+    assert.ok(element('message-toast').textContent.includes('changed somewhere else'), 'the conflict has to stay visible');
+    assert.ok(element('message-toast').className.includes('fault'));
 
     await run('loadConfig()');  // not confirmed
     assert.strictEqual(run('editor.getValue()'), 'a: 3');
@@ -60,7 +61,7 @@ const type = (text) => run(`editor.setValue(${JSON.stringify(text)}); trackChang
     answers = [{ success: true, content: 'a: 9', version: 'v9' }];
     await run('loadConfig()');
     assert.strictEqual(run('editor.getValue()'), 'a: 9');
-    assert.strictEqual(element('message-toast').className, 'message-toast');
+    assert.strictEqual(element('message-toast').textContent, '');
     type('a: 10');
     answers = [{ success: true, message: 'saved', version: 'v10' }];
     await run('saveConfig()');

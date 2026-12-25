@@ -191,12 +191,12 @@ const MqttConfig = (function () {
         btn.addEventListener('click', function () {
             _clearPassword = !_clearPassword;
             input.value = '';
-            input.classList.remove('error');
+            input.removeAttribute('aria-invalid');
             _renderPassword();
             _renderBrokerLock();
         });
         input.addEventListener('input', function () {
-            input.classList.remove('error');
+            input.removeAttribute('aria-invalid');
             _clearPassword = false;  // typing replaces the password instead
             _renderPassword();
             _renderBrokerLock();
@@ -211,7 +211,7 @@ const MqttConfig = (function () {
     function _askForPassword(data) {
         const input = document.getElementById('mqtt-password');
         if (!data.password_required || !input) return;
-        input.classList.add('error');
+        input.setAttribute('aria-invalid', 'true');
         input.focus();
     }
 
@@ -227,7 +227,7 @@ const MqttConfig = (function () {
                 const resultEl = document.getElementById('mqtt-save-result');
                 if (resultEl) {
                     resultEl.textContent = data.message || 'The settings cannot be loaded.';
-                    resultEl.className = 'error';
+                    resultEl.className = 'wm-status fault';
                 }
                 return;
             }
@@ -293,7 +293,7 @@ const MqttConfig = (function () {
         // Clear previous errors
         ['mqtt-broker', 'mqtt-port', 'mqtt-password'].forEach(function (id) {
             const el = document.getElementById(id);
-            if (el) el.classList.remove('error');
+            if (el) el.removeAttribute('aria-invalid');
         });
         if (resultEl) {
             resultEl.textContent = '';
@@ -311,21 +311,21 @@ const MqttConfig = (function () {
 
         if (needsBroker && !broker) {
             const el = document.getElementById('mqtt-broker');
-            if (el) el.classList.add('error');
+            if (el) el.setAttribute('aria-invalid', 'true');
             if (resultEl) {
                 resultEl.textContent = 'Broker address is required for MQTT trigger mode.';
-                resultEl.className = 'error';
+                resultEl.className = 'wm-status fault';
             }
             valid = false;
         }
 
         if (portStr && (isNaN(port) || port < 1 || port > 65535)) {
             const el = document.getElementById('mqtt-port');
-            if (el) el.classList.add('error');
+            if (el) el.setAttribute('aria-invalid', 'true');
             if (resultEl) {
                 const msg = 'Port must be between 1 and 65535.';
                 resultEl.textContent = valid ? msg : resultEl.textContent + ' ' + msg;
-                resultEl.className = 'error';
+                resultEl.className = 'wm-status fault';
             }
             valid = false;
         }
@@ -388,7 +388,7 @@ const MqttConfig = (function () {
 
                 if (resultEl) {
                     resultEl.textContent = data.message || 'Settings saved.';
-                    resultEl.className = 'success';
+                    resultEl.className = 'wm-status';
                 }
 
                 // In setup mode, show setup-complete
@@ -399,14 +399,14 @@ const MqttConfig = (function () {
             } else {
                 if (resultEl) {
                     resultEl.textContent = data.message || 'Save failed.';
-                    resultEl.className = 'error';
+                    resultEl.className = 'wm-status fault';
                 }
                 _askForPassword(data);
             }
         } catch (e) {
             if (resultEl) {
                 resultEl.textContent = 'Save failed: ' + e.message;
-                resultEl.className = 'error';
+                resultEl.className = 'wm-status fault';
             }
         } finally {
             if (saveBtn) {
@@ -451,7 +451,7 @@ const MqttConfig = (function () {
         if (!broker) {
             if (resultEl) {
                 resultEl.textContent = 'Broker address is required.';
-                resultEl.className = 'error';
+                resultEl.className = 'wm-status fault';
             }
             return;
         }
@@ -481,19 +481,19 @@ const MqttConfig = (function () {
                 }
                 if (resultEl) {
                     resultEl.textContent = msg;
-                    resultEl.className = warned ? 'warning' : 'success';
+                    resultEl.className = warned ? 'wm-status check' : 'wm-status';
                 }
             } else {
                 if (resultEl) {
                     resultEl.textContent = data.message || 'Connection failed.';
-                    resultEl.className = 'error';
+                    resultEl.className = 'wm-status fault';
                 }
                 _askForPassword(data);
             }
         } catch (e) {
             if (resultEl) {
                 resultEl.textContent = 'Connection error: ' + e.message;
-                resultEl.className = 'error';
+                resultEl.className = 'wm-status fault';
             }
         } finally {
             if (btn) {

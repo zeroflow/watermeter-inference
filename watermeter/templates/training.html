@@ -1,3 +1,4 @@
+{% import '_icons.html' as icons %}
 <!DOCTYPE html>
 <html lang="en" data-theme="auto">
 <head>
@@ -13,6 +14,7 @@
         }
 
         .section {
+            min-width: 0;
             background: var(--bg-surface-raised);
             border-radius: 12px;
             padding: 20px 16px;
@@ -92,21 +94,6 @@
 
         .queue-item .queue-info span {
             color: var(--text-dark);
-        }
-
-        .queue-item .btn-remove {
-            padding: 4px 10px;
-            font-size: 11px;
-            background: var(--bg-surface);
-            color: var(--text-dark);
-            border: 1px solid var(--border-input);
-            border-radius: 4px;
-            cursor: pointer;
-            flex-shrink: 0;
-        }
-
-        .queue-item .btn-remove:hover {
-            background: var(--bg-inset);
         }
 
         /* Log section at bottom */
@@ -318,53 +305,13 @@
             gap: 16px;
         }
 
-        .form-group {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-
-        .form-group label {
-            font-size: 13px;
-            font-weight: 600;
-            color: var(--text-dark);
-        }
-
-        .form-group input,
-        .form-group select,
-        .form-group textarea {
-            padding: 10px 12px;
-            border: 2px solid var(--border-input);
-            border-radius: 8px;
-            font-size: 14px;
-            background: var(--bg-input);
-            color: var(--text-dark);
-            transition: border-color 0.2s;
-        }
-
-        .form-group input:focus,
-        .form-group select:focus,
-        .form-group textarea:focus {
-            outline: none;
-            border-color: var(--primary);
-        }
-
-        .form-group textarea {
-            resize: vertical;
-            min-height: 60px;
-        }
-
-        .form-group.full-width {
+        .wm-field.full-width {
             grid-column: 1 / -1;
         }
 
         /* Architecture combobox */
         .arch-combobox {
             position: relative;
-        }
-        .arch-combobox input[type="text"] {
-            width: 100%;
-            box-sizing: border-box;
         }
         .arch-dropdown {
             display: none;
@@ -419,7 +366,7 @@
             border-bottom: 1px solid var(--border);
         }
 
-        .form-group .hint {
+        .wm-field .hint {
             font-size: 12px;
             color: var(--text-light);
         }
@@ -429,19 +376,6 @@
             display: flex;
             flex-wrap: wrap;
             gap: 12px;
-        }
-
-        .btn-danger {
-            background: var(--bg-surface);
-            color: var(--text-dark);
-            border: 1px solid var(--border-input);
-            padding: 10px 20px;
-            border-radius: 8px;
-            cursor: pointer;
-            font-size: 14px;
-        }
-        .btn-danger:hover {
-            background: var(--bg-inset);
         }
 
         /* Training Progress */
@@ -633,16 +567,6 @@
             color: var(--info-text);
         }
 
-        .model-actions .btn-viewlog {
-            background: var(--bg-light);
-            color: var(--text-dark);
-            border: 1px solid var(--border);
-        }
-
-        .model-actions .btn-viewlog:hover {
-            background: var(--bg-light);
-        }
-
         /* Log viewer modal */
         .log-modal-overlay {
             display: none;
@@ -684,19 +608,6 @@
             font-size: 16px;
         }
 
-        .log-modal-close {
-            background: none;
-            border: none;
-            font-size: 20px;
-            cursor: pointer;
-            color: var(--text-light);
-            padding: 4px 8px;
-        }
-
-        .log-modal-close:hover {
-            color: var(--text-dark);
-        }
-
         .log-modal-body {
             padding: 16px 20px;
             overflow-y: auto;
@@ -715,86 +626,14 @@
 
         .model-actions {
             display: flex;
+            flex-wrap: wrap;
             gap: 8px;
+            min-width: 230px; /* two buttons side by side */
         }
 
         .model-actions button {
-            padding: 4px 8px;
-            font-size: 12px;
-            border: none;
-            border-radius: 6px;
-            cursor: pointer;
-            font-weight: 500;
-            transition: background 0.2s;
-            text-align: center;
+            flex: 1 1 40%;
             white-space: nowrap;
-            flex: 1;
-        }
-
-        .model-actions .btn-activate {
-            background: var(--primary);
-            color: var(--text-on-primary);
-        }
-
-        .model-actions .btn-activate:hover {
-            background: var(--primary-dark);
-        }
-
-        .model-actions .btn-activate:disabled {
-            background: var(--bg-light);
-            color: var(--text-light);
-            cursor: not-allowed;
-        }
-
-        .model-actions .btn-delete {
-            background: var(--bg-surface);
-            color: var(--text-dark);
-            border: 1px solid var(--border-input);
-        }
-
-        .model-actions .btn-delete:hover:not(:disabled) {
-            background: var(--bg-inset);
-        }
-
-        .model-actions .btn-delete:disabled {
-            background: var(--bg-light);
-            color: var(--text-light);
-            cursor: not-allowed;
-        }
-
-        .btn-archive {
-            padding: 4px 10px;
-            font-size: 0.8rem;
-            border-radius: 4px;
-            border: 1px solid var(--border-input);
-            background: var(--bg-surface);
-            color: var(--text-light);
-            cursor: pointer;
-        }
-
-        .btn-archive:hover {
-            background: var(--bg-alt);
-        }
-
-        .btn-archive:disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
-        }
-
-        .model-actions .btn-benchmark {
-            background: var(--bg-surface);
-            color: var(--text-dark);
-            border: 1px solid var(--border-input);
-        }
-
-        .model-actions .btn-benchmark:hover {
-            background: var(--bg-inset);
-        }
-
-        .model-actions .btn-benchmark:disabled {
-            background: var(--bg-light);
-            color: var(--text-light);
-            cursor: not-allowed;
         }
 
         /* Benchmark Progress */
@@ -844,24 +683,10 @@
             display: flex;
             gap: 16px;
         }
-        .mode-toggle label {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            cursor: pointer;
-            font-weight: normal;
-        }
         .checkbox-group {
             display: flex;
             flex-wrap: wrap;
             gap: 12px;
-        }
-        .checkbox-group label {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            cursor: pointer;
-            font-weight: normal;
         }
         .tag-list {
             display: flex;
@@ -893,20 +718,6 @@
             gap: 6px;
             margin-top: 6px;
         }
-        .quick-add button {
-            padding: 4px 10px;
-            font-size: 11px;
-            border: 1px solid var(--border);
-            background: var(--bg-alt);
-            color: var(--text-dark);
-            border-radius: 4px;
-            cursor: pointer;
-        }
-        .quick-add button:hover {
-            background: var(--primary);
-            color: var(--text-on-primary);
-            border-color: var(--primary);
-        }
         .matrix-summary {
             padding: 12px;
             background: var(--bg-alt);
@@ -924,44 +735,6 @@
             margin: 0;
         }
 
-        /* Message Toast */
-        .message {
-            position: fixed;
-            top: 20px;
-            right: 20px;
-            padding: 16px 24px;
-            border-radius: 8px;
-            font-weight: 500;
-            z-index: 1000;
-            display: none;
-            animation: slideIn 0.3s ease;
-        }
-
-        @keyframes slideIn {
-            from {
-                transform: translateX(400px);
-                opacity: 0;
-            }
-            to {
-                transform: translateX(0);
-                opacity: 1;
-            }
-        }
-
-        .message.success {
-            background: var(--success-bg);
-            border: 1px solid var(--success);
-            color: var(--success-text);
-            display: block;
-        }
-
-        .message.error {
-            background: var(--danger-bg);
-            border: 1px solid var(--danger);
-            color: var(--danger-text);
-            display: block;
-        }
-
         /* Tabs for model types */
         .tabs {
             display: flex;
@@ -971,9 +744,11 @@
         }
 
         .tab {
+            min-height: 44px;
             padding: 10px 20px;
             background: none;
             border: none;
+            font-family: inherit;
             font-size: 14px;
             font-weight: 500;
             color: var(--text-light);
@@ -1026,10 +801,8 @@
                 flex-direction: column;
             }
 
-            .form-actions .btn {
+            .form-actions .wm-btn {
                 width: 100%;
-                justify-content: center;
-                padding: 14px 20px;
             }
 
             .progress-metrics {
@@ -1048,9 +821,8 @@
                 gap: 12px;
             }
 
-            .progress-header .btn {
+            .progress-header .wm-btn {
                 width: 100%;
-                justify-content: center;
             }
 
             .log-viewer {
@@ -1124,10 +896,7 @@
             }
 
             .model-actions button {
-                flex: 1;
                 min-width: 0;
-                padding: 10px 4px;
-                font-size: 12px;
             }
 
             .tabs {
@@ -1140,27 +909,6 @@
                 white-space: nowrap;
             }
 
-            /* Toast messages */
-            .message {
-                left: 12px;
-                right: 12px;
-                top: 12px;
-                padding: 12px 16px;
-            }
-        }
-
-        .btn-sm {
-            padding: 4px 10px;
-            font-size: 0.8rem;
-            border-radius: 4px;
-            border: 1px solid var(--border-input);
-            background: var(--bg-surface);
-            color: var(--text-dark);
-            cursor: pointer;
-        }
-
-        .btn-sm:hover {
-            background: var(--bg-alt);
         }
 
         .stats-actions {
@@ -1188,7 +936,7 @@
             </div>
         </header>
 
-        <div id="message" class="message"></div>
+        <div id="message" class="wm-status wm-toast" role="status"></div>
 
         <main class="training-content">
             <!-- Getting Started Guide -->
@@ -1230,15 +978,15 @@
 
                         <div class="upload-area">
                             <label for="data-type-select">Upload as:</label>
-                            <select id="data-type-select">
+                            <select id="data-type-select" class="wm-input">
                                 <option value="digits">Digits</option>
                                 <option value="arrows">Analog / Arrows</option>
                             </select>
-                            <input type="file" id="training-data-zip" accept=".zip">
-                            <button id="upload-data-btn" class="btn btn-primary"
+                            <input type="file" id="training-data-zip" accept=".zip" aria-label="ZIP file" class="wm-file">
+                            <button id="upload-data-btn" class="wm-btn"
                                     onclick="uploadTrainingData()">Upload ZIP</button>
                         </div>
-                        <div id="upload-status" style="margin-top: 8px; font-size: 14px;"></div>
+                        <div id="upload-status" role="status"></div>
                         <div id="upload-progress" style="display:none">
                             <progress id="upload-progress-bar" max="100" value="0"></progress>
                             <span id="upload-progress-text"></span>
@@ -1254,26 +1002,26 @@
                            Good as a starting point — combine with real photos for best results.</p>
                         <form id="synthetic-form" onsubmit="startSyntheticGeneration(event)">
                             <div class="form-grid">
-                                <div class="form-group">
+                                <div class="wm-field">
                                     <label for="synth-type">Type</label>
-                                    <select id="synth-type">
+                                    <select id="synth-type" class="wm-input">
                                         <option value="digits">Digits</option>
                                         <option value="arrows">Arrows</option>
                                         <option value="both" selected>Both</option>
                                     </select>
                                 </div>
-                                <div class="form-group">
+                                <div class="wm-field">
                                     <label for="synth-count">Images per Class</label>
-                                    <input type="number" id="synth-count" value="500" min="1" max="10000" step="1">
+                                    <input type="number" id="synth-count" value="500" min="1" max="10000" step="1" class="wm-input">
                                 </div>
-                                <div class="form-group">
+                                <div class="wm-field">
                                     <label for="synth-seed">Seed</label>
-                                    <input type="number" id="synth-seed" value="42" min="0" step="1">
+                                    <input type="number" id="synth-seed" value="42" min="0" step="1" class="wm-input">
                                 </div>
                             </div>
                             <div class="form-actions">
-                                <button type="submit" class="btn btn-primary" id="synth-generate-btn">Generate</button>
-                                <button type="button" class="btn btn-danger" id="synth-delete-btn"
+                                <button type="submit" class="wm-btn" id="synth-generate-btn">Generate</button>
+                                <button type="button" class="wm-btn" id="synth-delete-btn"
                                         onclick="deleteSyntheticData()">Delete Synthetic Data</button>
                             </div>
                         </form>
@@ -1326,8 +1074,8 @@
                     </div>
                 </div>
                 <div class="stats-actions">
-                    <a href="/training/explore" class="btn btn-primary" style="text-decoration:none">Explore &amp; Tune</a>
-                    <button class="btn btn-sm" id="dedup-btn" onclick="runDedup()" title="Remove near-duplicate images from the input queue">
+                    <a href="/training/explore" class="wm-btn">Explore &amp; Tune</a>
+                    <button class="wm-btn" id="dedup-btn" onclick="runDedup()" title="Remove near-duplicate images from the input queue">
                         Deduplicate Input Queue
                     </button>
                     <span id="dedup-status" class="dedup-status"></span>
@@ -1339,33 +1087,33 @@
                 <div class="training-header">
                     <h2>Start Training</h2>
                     <div class="mode-toggle">
-                        <label><input type="radio" name="training-mode-select" value="single" checked onchange="onTrainingModeToggle(this.value)"> Single</label>
-                        <label><input type="radio" name="training-mode-select" value="matrix" onchange="onTrainingModeToggle(this.value)"> Matrix</label>
+                        <label class="wm-check"><input type="radio" name="training-mode-select" value="single" checked onchange="onTrainingModeToggle(this.value)"> Single</label>
+                        <label class="wm-check"><input type="radio" name="training-mode-select" value="matrix" onchange="onTrainingModeToggle(this.value)"> Matrix</label>
                     </div>
                 </div>
                 <form id="training-form" onsubmit="startTraining(event)">
                     <div class="form-grid">
                         <!-- Single mode: Model Type -->
-                        <div class="form-group single-only">
+                        <div class="wm-field single-only">
                             <label for="model-type">Model Type</label>
-                            <select id="model-type" required onchange="onModelTypeChange()">
+                            <select id="model-type" required onchange="onModelTypeChange()" class="wm-input">
                                 <option value="digits">Digits</option>
                                 <option value="arrows">Arrows</option>
                             </select>
                         </div>
                         <!-- Single mode: Architecture -->
-                        <div class="form-group single-only">
+                        <div class="wm-field single-only">
                             <label for="arch-search">Architecture</label>
                             <input type="hidden" id="architecture" value="resnet18">
                             <div class="arch-combobox">
-                                <input type="text" id="arch-search" placeholder="Search timm models..." value="ResNet-18" autocomplete="off">
+                                <input type="text" id="arch-search" placeholder="Search timm models..." value="ResNet-18" autocomplete="off" class="wm-input">
                                 <div class="arch-dropdown" id="arch-dropdown"></div>
                             </div>
                         </div>
                         <!-- Single mode: Resolution -->
-                        <div class="form-group single-only">
+                        <div class="wm-field single-only">
                             <label for="resolution">Resolution</label>
-                            <select id="resolution" required>
+                            <select id="resolution" required class="wm-input">
                                 <option value="128" selected>128px</option>
                                 <option value="160">160px</option>
                                 <option value="192">192px</option>
@@ -1374,73 +1122,73 @@
                         </div>
 
                         <!-- Matrix mode: Model Types (checkboxes) -->
-                        <div class="form-group matrix-only" id="matrix-model-types" style="display:none">
+                        <div class="wm-field matrix-only" id="matrix-model-types" style="display:none">
                             <label>Model Types</label>
                             <div class="checkbox-group">
-                                <label><input type="checkbox" value="digits" checked onchange="onMatrixModelTypeChange(); updateMatrixSummary()"> Digits</label>
-                                <label><input type="checkbox" value="arrows" onchange="onMatrixModelTypeChange(); updateMatrixSummary()"> Arrows</label>
+                                <label class="wm-check"><input type="checkbox" value="digits" checked onchange="onMatrixModelTypeChange(); updateMatrixSummary()"> Digits</label>
+                                <label class="wm-check"><input type="checkbox" value="arrows" onchange="onMatrixModelTypeChange(); updateMatrixSummary()"> Arrows</label>
                             </div>
                         </div>
                         <!-- Matrix mode: Architectures (tags) -->
-                        <div class="form-group full-width matrix-only" id="matrix-architectures" style="display:none">
+                        <div class="wm-field full-width matrix-only" id="matrix-architectures" style="display:none">
                             <label>Architectures</label>
                             <div id="matrix-arch-tags" class="tag-list"></div>
                             <div class="arch-combobox" id="matrix-arch-combobox">
-                                <input type="text" id="matrix-arch-search" placeholder="Search and add models..." autocomplete="off">
+                                <input type="text" id="matrix-arch-search" placeholder="Search and add models..." autocomplete="off" class="wm-input">
                                 <div class="arch-dropdown" id="matrix-arch-dropdown"></div>
                             </div>
                             <div class="quick-add">
-                                <button type="button" onclick="matrixAddGroup('Lightweight')">+ Lightweight</button>
-                                <button type="button" onclick="matrixAddGroup('Medium')">+ Medium</button>
-                                <button type="button" onclick="matrixAddGroup('Heavy')">+ Heavy</button>
-                                <button type="button" onclick="matrixAddGroup('all')">+ All Curated</button>
+                                <button type="button" class="wm-btn small" onclick="matrixAddGroup('Lightweight')">+ Lightweight</button>
+                                <button type="button" class="wm-btn small" onclick="matrixAddGroup('Medium')">+ Medium</button>
+                                <button type="button" class="wm-btn small" onclick="matrixAddGroup('Heavy')">+ Heavy</button>
+                                <button type="button" class="wm-btn small" onclick="matrixAddGroup('all')">+ All Curated</button>
                             </div>
                         </div>
                         <!-- Matrix mode: Resolutions (checkboxes) -->
-                        <div class="form-group matrix-only" id="matrix-resolutions" style="display:none">
+                        <div class="wm-field matrix-only" id="matrix-resolutions" style="display:none">
                             <label>Resolutions</label>
                             <div class="checkbox-group">
-                                <label><input type="checkbox" value="128" checked onchange="updateMatrixSummary()"> 128</label>
-                                <label><input type="checkbox" value="160" onchange="updateMatrixSummary()"> 160</label>
-                                <label><input type="checkbox" value="192" onchange="updateMatrixSummary()"> 192</label>
-                                <label><input type="checkbox" value="224" onchange="updateMatrixSummary()"> 224</label>
+                                <label class="wm-check"><input type="checkbox" value="128" checked onchange="updateMatrixSummary()"> 128</label>
+                                <label class="wm-check"><input type="checkbox" value="160" onchange="updateMatrixSummary()"> 160</label>
+                                <label class="wm-check"><input type="checkbox" value="192" onchange="updateMatrixSummary()"> 192</label>
+                                <label class="wm-check"><input type="checkbox" value="224" onchange="updateMatrixSummary()"> 224</label>
                             </div>
                         </div>
 
                         <!-- Shared params (both modes) -->
-                        <div class="form-group">
+                        <div class="wm-field">
                             <label for="seeds">Seeds</label>
-                            <input type="text" id="seeds" value="42" required placeholder="42, 67, 69" oninput="updateMatrixSummary()">
+                            <input type="text" id="seeds" value="42" required placeholder="42, 67, 69" oninput="updateMatrixSummary()" class="wm-input">
                             <span class="hint">Comma-separated (e.g., 42, 67, 69)</span>
                         </div>
-                        <div class="form-group">
+                        <div class="wm-field">
                             <label for="epochs">Epochs</label>
-                            <input type="number" id="epochs" value="20" min="1" max="100" required>
+                            <input type="number" id="epochs" value="20" min="1" max="100" required class="wm-input">
                         </div>
-                        <div class="form-group">
+                        <div class="wm-field">
                             <label for="learning-rate">Learning Rate</label>
-                            <input type="number" id="learning-rate" value="0.0003" min="0.000001" max="1.0" step="any">
+                            <input type="number" id="learning-rate" value="0.0003" min="0.000001" max="1.0" step="any" class="wm-input">
                             <span class="hint">Default: 3e-4 (good for fine-tuning)</span>
                         </div>
-                        <div class="form-group" id="training-mode-group" style="display: none;">
+                        <div class="wm-field" id="training-mode-group" style="display: none;">
                             <label for="training-mode">Training Mode</label>
-                            <select id="training-mode" onchange="onTrainingModeChange()">
+                            <select id="training-mode" onchange="onTrainingModeChange()" class="wm-input">
                                 <option value="continuous">Regression (Sigmoid)</option>
                                 <option value="discrete">Klassifikation (100 Klassen)</option>
                             </select>
                         </div>
-                        <div class="form-group" id="step-size-group" style="display: none;">
+                        <div class="wm-field" id="step-size-group" style="display: none;">
                             <label for="step-size">Step Size</label>
-                            <select id="step-size">
+                            <select id="step-size" class="wm-input">
                                 <option value="1.0">1.0</option>
                                 <option value="0.5">0.5</option>
                                 <option value="0.2">0.2</option>
                                 <option value="0.1">0.1</option>
                             </select>
                         </div>
-                        <div class="form-group full-width">
+                        <div class="wm-field full-width">
                             <label for="notes">Notes (optional)</label>
-                            <textarea id="notes" placeholder="Training notes..."></textarea>
+                            <textarea id="notes" placeholder="Training notes..." class="wm-input"></textarea>
                         </div>
                     </div>
 
@@ -1453,10 +1201,10 @@
                     </div>
 
                     <div class="form-actions">
-                        <button type="submit" id="start-training-btn" class="btn btn-primary">
+                        <button type="submit" id="start-training-btn" class="wm-btn primary">
                             Start Training
                         </button>
-                        <label class="single-only" style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-dark); cursor: pointer;">
+                        <label class="wm-check single-only">
                             <input type="checkbox" id="auto-benchmark" checked>
                             Auto-benchmark after training
                         </label>
@@ -1469,7 +1217,7 @@
                 <h2>Training Queue <span class="badge badge-idle" id="queue-count-badge">0</span></h2>
                 <div id="queue-container"></div>
                 <div style="margin-top: 12px;">
-                    <button class="btn btn-secondary" onclick="clearQueue()" id="clear-queue-btn">
+                    <button class="wm-btn" onclick="clearQueue()" id="clear-queue-btn">
                         Clear Queue
                     </button>
                 </div>
@@ -1483,7 +1231,7 @@
                 </h2>
                 <div class="progress-header">
                     <div class="progress-status" id="progress-model-info"></div>
-                    <button id="cancel-training-btn" class="btn btn-secondary" onclick="cancelTraining()">
+                    <button id="cancel-training-btn" class="wm-btn" onclick="cancelTraining()">
                         Cancel
                     </button>
                 </div>
@@ -1541,7 +1289,7 @@
                     <div class="progress-status">
                         <span id="benchmark-message">Initializing...</span>
                     </div>
-                    <button id="cancel-benchmark-btn" class="btn btn-secondary" onclick="cancelBenchmark()">
+                    <button id="cancel-benchmark-btn" class="wm-btn" onclick="cancelBenchmark()">
                         Cancel
                     </button>
                 </div>
@@ -1571,7 +1319,7 @@
             <section class="section" id="models-section">
                 <div class="training-header">
                     <h2>Models</h2>
-                    <button class="btn btn-primary" id="benchmark-all-btn" onclick="startBenchmarkAll()">Benchmark All</button>
+                    <button class="wm-btn" id="benchmark-all-btn" onclick="startBenchmarkAll()">Benchmark All</button>
                 </div>
                 <div class="tabs">
                     <button class="tab active" data-type="all" onclick="filterModels('all')">All</button>
@@ -1598,7 +1346,7 @@
         <div class="log-modal" onclick="event.stopPropagation()">
             <div class="log-modal-header">
                 <h3 id="log-modal-title">Training Log</h3>
-                <button class="log-modal-close" onclick="closeLogModal()">&times;</button>
+                <button class="wm-btn small" onclick="closeLogModal()" aria-label="Close">{{ icons.icon('x') }}</button>
             </div>
             <div class="log-modal-body" id="log-modal-body">
                 <div class="log-line">Loading...</div>

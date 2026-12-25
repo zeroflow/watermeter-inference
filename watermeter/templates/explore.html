@@ -9,6 +9,7 @@
         /* --- Layout --- */
         .explore-header {
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             gap: 16px;
             margin-bottom: 20px;
@@ -26,15 +27,6 @@
             display: flex;
             align-items: center;
             gap: 8px;
-        }
-
-        .explore-type-select select {
-            padding: 6px 12px;
-            border-radius: 6px;
-            border: 1px solid var(--border-input);
-            background: var(--bg-input);
-            color: var(--text-dark);
-            font-size: 0.9rem;
         }
 
         .explore-layout {
@@ -85,6 +77,8 @@
 
         .image-panel-header {
             display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
             justify-content: space-between;
             align-items: center;
             margin-bottom: 12px;
@@ -148,45 +142,11 @@
         /* --- Bulk Action Bar --- */
         .bulk-actions {
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             gap: 8px;
             font-size: 0.85rem;
         }
-
-        .bulk-actions a {
-            color: var(--primary);
-            cursor: pointer;
-            text-decoration: none;
-            font-size: 0.8rem;
-        }
-
-        .bulk-actions a:hover { text-decoration: underline; }
-
-        .btn-bulk-move {
-            padding: 4px 10px;
-            font-size: 0.8rem;
-            border-radius: 4px;
-            border: 1px solid var(--border-input);
-            background: var(--bg-alt);
-            color: var(--text-dark);
-            cursor: pointer;
-        }
-
-        .btn-bulk-move:hover { background: var(--bg-surface); }
-        .btn-bulk-move:disabled { opacity: 0.5; cursor: not-allowed; }
-
-        .btn-bulk-delete {
-            padding: 4px 10px;
-            font-size: 0.8rem;
-            border-radius: 4px;
-            border: 1px solid var(--border-input);
-            background: var(--bg-surface);
-            color: var(--text-dark);
-            cursor: pointer;
-        }
-
-        .btn-bulk-delete:hover { background: var(--bg-inset); }
-        .btn-bulk-delete:disabled { opacity: 0.5; cursor: not-allowed; }
 
         .load-more-row {
             text-align: center;
@@ -202,6 +162,7 @@
         /* --- Tools Bar --- */
         .tools-bar {
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             gap: 12px;
             padding: 16px;
@@ -225,16 +186,7 @@
             padding: 16px;
         }
 
-        .tool-status {
-            padding: 12px 16px;
-            border-radius: 8px;
-            margin-bottom: 12px;
-            font-size: 0.9rem;
-        }
-
-        .tool-status.scanning { background: var(--info-bg); }
-        .tool-status.complete { background: var(--success-bg); }
-        .tool-status.error { background: var(--danger-bg); color: var(--danger-text); }
+        .tool-status { margin-bottom: 12px; }
 
         /* Reuse mislabel card styles */
         .mislabel-grid {
@@ -291,38 +243,8 @@
             gap: 8px;
         }
 
-        .btn-sm {
-            padding: 4px 10px;
-            font-size: 0.8rem;
-            border-radius: 4px;
-            border: 1px solid var(--border-input);
-            background: var(--bg-surface);
-            color: var(--text-dark);
-            cursor: pointer;
-        }
-
-        .btn-sm:hover { background: var(--bg-alt); }
-
-        /* Toast message */
-        .message {
-            display: none;
-            position: fixed;
-            top: 16px;
-            right: 16px;
-            padding: 12px 20px;
-            border-radius: 8px;
-            font-size: 0.9rem;
-            z-index: 1000;
-            animation: slideIn 0.2s ease;
-        }
-
-        .message.success { display: block; background: var(--success-bg); color: var(--success-text); border: 1px solid var(--success); }
-        .message.error { display: block; background: var(--danger-bg); color: var(--danger-text); border: 1px solid var(--danger); }
-
-        @keyframes slideIn { from { transform: translateY(-10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-
         @media (max-width: 768px) {
-            .explore-layout { grid-template-columns: 1fr; }
+            .explore-layout { grid-template-columns: minmax(0, 1fr); }
             .class-sidebar { max-height: 200px; }
         }
     </style>
@@ -330,14 +252,14 @@
 <body>
     {% include '_nav.html' %}
     <div class="container">
-        <div id="message" class="message"></div>
+        <div id="message" class="wm-status wm-toast" role="status"></div>
 
         <div class="explore-header">
             <a href="/training" class="back-link">&larr; Back to Training</a>
             <h1>Explore &amp; Tune</h1>
             <div class="explore-type-select">
                 <label for="explore-type">Type:</label>
-                <select id="explore-type" onchange="onTypeChange()">
+                <select id="explore-type" onchange="onTypeChange()" class="wm-input">
                     <option value="digits">Digits</option>
                     <option value="arrows">Arrows</option>
                 </select>
@@ -353,16 +275,16 @@
                 <div class="image-panel-header">
                     <h3 id="image-panel-title">Select a class</h3>
                     <div class="bulk-actions" id="bulk-actions" style="display:none">
-                        <a href="javascript:void(0)" onclick="bulkSelectAll()">Select All</a>
-                        <a href="javascript:void(0)" onclick="bulkDeselectAll()">Deselect All</a>
-                        <button class="btn-bulk-move" id="btn-bulk-move" disabled onclick="bulkMoveToInput()">Send to Labeling</button>
-                        <button class="btn-bulk-delete" id="btn-bulk-delete" disabled onclick="bulkDelete()">Delete</button>
+                        <button class="wm-btn small" onclick="bulkSelectAll()">Select All</button>
+                        <button class="wm-btn small" onclick="bulkDeselectAll()">Deselect All</button>
+                        <button class="wm-btn small" id="btn-bulk-move" disabled onclick="bulkMoveToInput()">Send to Labeling</button>
+                        <button class="wm-btn small" id="btn-bulk-delete" disabled onclick="bulkDelete()">Delete</button>
                     </div>
                     <span id="image-panel-page" style="font-size:0.85rem;color:var(--text-light)"></span>
                 </div>
                 <div id="image-grid" class="image-grid"></div>
                 <div id="load-more-row" class="load-more-row" style="display:none">
-                    <button class="btn btn-sm" onclick="loadMoreImages()">Load More</button>
+                    <button class="wm-btn small" onclick="loadMoreImages()">Load More</button>
                 </div>
                 <div id="image-empty" class="empty-state">Click a class to browse its images.</div>
             </div>
@@ -371,38 +293,38 @@
         <!-- Tools Bar -->
         <div class="tools-bar">
             <span class="tools-label">Tools:</span>
-            <button class="btn btn-primary" id="mislabel-scan-btn" onclick="startMislabelScan()">Scan for Mislabels</button>
-            <button class="btn btn-primary" id="prune-preview-btn" onclick="startPrunePreview()">Preview Pruning</button>
+            <button class="wm-btn" id="mislabel-scan-btn" onclick="startMislabelScan()">Scan for Mislabels</button>
+            <button class="wm-btn" id="prune-preview-btn" onclick="startPrunePreview()">Preview Pruning</button>
         </div>
 
         <!-- Mislabel Results -->
         <div id="mislabel-results-section" class="tool-results" style="display:none">
-            <div id="mislabel-status" class="tool-status"></div>
+            <div id="mislabel-status" class="wm-status tool-status" role="status"></div>
             <div id="mislabel-results" style="display:none">
                 <div class="tool-actions">
                     <span id="mislabel-count"></span>
                     <div>
-                        <button class="btn btn-sm" onclick="toggleAllMislabels(true)">Select All</button>
-                        <button class="btn btn-sm" onclick="toggleAllMislabels(false)">Deselect All</button>
+                        <button class="wm-btn small" onclick="toggleAllMislabels(true)">Select All</button>
+                        <button class="wm-btn small" onclick="toggleAllMislabels(false)">Deselect All</button>
                     </div>
                 </div>
                 <div id="mislabel-grid" class="mislabel-grid"></div>
                 <div class="tool-actions">
                     <div></div>
-                    <button class="btn btn-primary" id="mislabel-confirm-btn" onclick="confirmMislabels()">Move Selected to Input Queue</button>
+                    <button class="wm-btn primary" id="mislabel-confirm-btn" onclick="confirmMislabels()">Move Selected to Input Queue</button>
                 </div>
             </div>
         </div>
 
         <!-- Prune Results -->
         <div id="prune-results-section" class="tool-results" style="display:none">
-            <div id="prune-status" class="tool-status"></div>
+            <div id="prune-status" class="wm-status tool-status" role="status"></div>
             <div id="prune-results" style="display:none">
                 <div id="prune-summary" style="font-weight:600;margin-bottom:8px"></div>
                 <div id="prune-class-list" class="prune-class-list"></div>
                 <div class="tool-actions">
                     <div></div>
-                    <button class="btn btn-primary" id="prune-confirm-btn" onclick="confirmPrune()">Confirm &amp; Delete</button>
+                    <button class="wm-btn" id="prune-confirm-btn" onclick="confirmPrune()">Confirm &amp; Delete</button>
                 </div>
             </div>
         </div>

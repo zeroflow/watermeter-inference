@@ -110,7 +110,7 @@ def pictures(browser, base, password, out) -> None:
             page.screenshot(path=out / f"lost-{width}-{theme}.png")
             fits = page.evaluate(
                 "() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll("
-                "'.app-banner, .health-banner')].every(e => { const r = e.getBoundingClientRect();"
+                "'.wm-banners .wm-status, .health-banner')].every(e => { const r = e.getBoundingClientRect();"
                 "return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })"
             )
             check(fits, f"banners fit at {width} px ({theme})")
