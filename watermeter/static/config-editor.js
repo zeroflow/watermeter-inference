@@ -265,7 +265,10 @@ async function postAfterReading(url, options = {}) {
     try {
         const response = await fetch(url, {method: 'POST', ...options});
         const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.message || `Status ${response.status}`);
+        if (!response.ok) {
+            // applied: the change is used, but could not be stored
+            throw Object.assign(new Error(data.message || `Status ${response.status}`), {applied: data.applied === true});
+        }
         return data;
     } finally {
         clearTimeout(waiting);
@@ -389,7 +392,7 @@ async function correctReading(action) {
     try {
         await action();
     } catch (error) {
-        showMessage('Error: ' + error.message, 'error');
+        showMessage('Error: ' + error.message, 'error', error.applied); // long, and nothing else on the page says it
     } finally {
         correcting = false;
     }

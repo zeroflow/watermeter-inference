@@ -614,6 +614,8 @@ def _status(
             counts = "There is no accepted value."
         elif confirmation:
             counts = "The value shown is not confirmed."
+        elif health.reason == "value_not_stored":
+            counts = "The value shown is the last accepted one and counts until a restart."
         else:
             counts = "The value shown is the last accepted one and can be out of date."
         hint = health.hint

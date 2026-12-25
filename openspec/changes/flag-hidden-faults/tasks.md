@@ -29,12 +29,18 @@ Each group is for one fresh agent and lands with its tests and docs. Do them in 
 
 ## 4. Storage (F4, F6, D4, D5)
 
-- [ ] 4.1 Content in memory, last error and retry in `StateStore`; verify tests: failed save then a save of one field only, failed clear, retry after an accepted and after a rejected reading, a waiting confirmation is never stored, directory that cannot be created, a rollover on a full disk followed by space and a restart (one cycle), and the lost-value marker with a failed save
-- [ ] 4.2 Reason `value_not_stored`; verify that the value is still published, the problem ends after the retry, and other problems come first
-- [ ] 4.3 Answer 500 with cause and `applied` for setting and resetting; verify route tests, and in a browser that the Config page shows the error
-- [ ] 4.4 Make the renaming of a damaged `state.json` one helper, also used by metrics, failure history and collection counters; verify every kind of damage in `reliability_damaged.py data`, a wrong type in each section, a read-only directory, and that a file without read permission is not renamed, and that the tests for `value_lost` still pass
-- [ ] 4.5 Go on without a log file that cannot be opened; verify that the service starts and says so, and remove the expected failures of 2.1
-- [ ] 4.6 README: health table and what to do; verify with `reliability_disk.py data-full` and `readonly` that the problem appears and ends, and that no value is lost once there is space again
+- [x] 4.1 Content in memory, last error and retry in `StateStore`; verify tests: failed save then a save of one field only, failed clear, retry after an accepted and after a rejected reading, a waiting confirmation is never stored, directory that cannot be created, a rollover on a full disk followed by space and a restart (one cycle), and the lost-value marker with a failed save
+- [x] 4.2 Reason `value_not_stored`; verify that the value is still published, the problem ends after the retry, and other problems come first
+- [x] 4.3 Answer 500 with cause and `applied` for setting and resetting; verify route tests, and in a browser that the Config page shows the error
+- [x] 4.4 Make the renaming of a damaged `state.json` one helper, also used by metrics, failure history and collection counters; verify every kind of damage in `reliability_damaged.py data`, a wrong type in each section, a read-only directory, and that a file without read permission is not renamed, and that the tests for `value_lost` still pass
+- [x] 4.5 Go on without a log file that cannot be opened; verify that the service starts and says so, and remove the expected failures of 2.1
+- [x] 4.6 README: health table and what to do; verify with `reliability_disk.py data-full` and `readonly` that the problem appears and ends, and that no value is lost once there is space again
+
+Notes for the next groups:
+
+- `json_files.py` writes and checks the JSON files; `cause()` gives the text of an error without the path. A failed write of `collection_counts.json` still raises into the reading, and `DataCollector` still ends the start if the training directory cannot be created: both belong to 5.1.
+- `failure_history.json` is only read when an alignment fails, so a damaged one is put aside then, not at the start.
+- `reliability_disk.py` and `reliability_damaged.py` need two changes to run now: the start value entered by hand, and a camera that sends other bytes each time.
 
 ## 5. Training images and recognition (F7, F9, D7, D8)
 

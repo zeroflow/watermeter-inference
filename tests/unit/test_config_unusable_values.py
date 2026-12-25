@@ -45,10 +45,6 @@ ROI = {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2}
 _, JPEG = cv2.imencode(".jpg", np.random.default_rng(1).integers(0, 255, (60, 60, 3), np.uint8))
 JPEG = JPEG.tobytes()
 
-# A log file that cannot be opened still ends the start: its own task (group 4 of flag-hidden-faults)
-LOG_FILE_LATER = {("logging.file", name) for name in ("text", "negative", "fraction", "nan", "infinite")}
-
-
 CAUGHT = ("MQTT", "Publishing", "Error evaluating", "Inference failed", "confirmation")
 
 
@@ -302,7 +298,7 @@ def failures(run, config, cases):
     for path, name in cases:
         setting = ".".join(map(str, path))
         result = run(with_value(config, path, VALUES[name]))
-        if result and (setting, name) not in LOG_FILE_LATER:
+        if result:
             failed[f"{setting} {name}"] = result
     return [f"{case}: {result}" for case, result in failed.items()]
 

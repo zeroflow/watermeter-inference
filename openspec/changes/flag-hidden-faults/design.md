@@ -100,7 +100,13 @@ Alternative: notice clock jumps and correct all times. More code, and it has to 
 ### D4: A value that is not stored (F4)
 `StateStore` keeps the content it wants on disk and the last error. `save` and `clear` first update that content, then write. After an error the store counts as not stored, and later calls build on the content in memory, not on the old file. Every reading that ends, accepted or not, tries again. A value that waits for a confirmation is not part of it, because it was never given to the store. `published_value` and `last_reset` of the value change are part of the content, so a cycle announced on a full disk is stored with the next successful try. If the service restarts before that, the cycle is announced again; the problem is on all that time.
 
-Health reason `value_not_stored`, below all others: "The reading is current, but it cannot be stored: No space left on device. After a restart an older value comes back." A failing directory at the start is handled the same way instead of ending the start.
+Health reason `value_not_stored`, below all others: "The meter value cannot be stored (No space left on device), so a restart brings back an older one or none." It also covers a reset and a start without a value, so it does not call the reading current. It is on at once, without a grace period. A directory that cannot be created is handled the same way at the start instead of ending it.
+
+- **Nothing to store, nothing to write.** As long as no value was accepted, set or reset, a try only creates the directory and writes a temporary file of 4 KB there. It never writes or deletes `state.json`: a disk that is mounted late can bring a good one.
+- **At the start** the directory is tried in the same way. Otherwise a restart on a full disk would show the older value with the problem off until the next accepted reading, which is the case the review found.
+- **With a lost value** (`value_lost` of the value change): a value that counts ends the loss in memory, also if it cannot be stored. The reason is then `value_not_stored`, because the lost value matters no more, only the missing storage. The damaged copy stays until a value is really stored. After a restart before that, `value_lost` is on again, which is true: the new value is gone too.
+- **Deleting the damaged copy** is part of storing. If it fails, the value counts as not stored and it is tried again; otherwise a later reset could leave the copy alone and report a loss.
+- **Log:** once when it begins or the cause changes, and once when it ends.
 
 Setting the value: it is applied and published, but the answer is 500 with `success: false`, `applied: true` and the cause. The Config page already shows the message of a failed answer. Reset behaves the same. A reset over MQTT has no answer; the health result shows it.
 
@@ -111,7 +117,9 @@ Setting the value: it is applied and published, but the answer is 500 with `succ
 | Problem only after several failures | The fault is certain at once, and only a restart shows the damage |
 
 ### D5: Damaged statistics (F6)
-The value change puts a damaged `state.json` aside. Its renaming becomes one helper that reads a JSON file and checks its structure. On damage it renames the file to `<name>.damaged`, replacing an older copy, logs a warning and returns nothing. `metrics.json`, `failure_history.json` and `collection_counts.json` use it. A file that cannot be read because of permissions is not damaged: it stays, and the statistics start empty. If only one section has a wrong type, the file counts as damaged as a whole.
+The value change puts a damaged `state.json` aside. Its renaming becomes one helper that reads a JSON file and checks its structure. On damage it renames the file to `<name>.damaged`, replacing an older copy, logs a warning and returns nothing. `metrics.json`, `failure_history.json` and `collection_counts.json` use it. A file that cannot be read because of permissions is not damaged: it is not renamed, and the statistics start empty. The next save replaces it, as before. If only one section has a wrong type, the file counts as damaged as a whole. Single events of the metrics with an unusable time are dropped, as before.
+
+The helper is a module of its own, `json_files.py`. It also writes: the value change left three copies of "temporary file, then replace", and `collection_counts.json` was written in place, so a full disk cut it off. Writing creates the directory if it is missing, so metrics and failure history no longer end the start without one.
 
 For `state.json` nothing changes: there the copy is also the marker for `value_lost`. Alternative: repair section by section; more code for numbers that nobody needs for the reading.
 
@@ -130,7 +138,7 @@ The two places that work on the file itself, the editor and the comments, keep s
 
 **Evidence:** a prototype set every known setting to six bad values. 14 settings stopped the start, 7 more the health result, 4 more Home. That run becomes the test (task 2.1). With readings, broker and more values it found 88 settings. None of the 45 configs checked has an unusable value; the full schema would have refused four of them for unknown keys.
 
-- **Log file:** if it cannot be opened, the service logs to the container log and says so. This is in `watermeter_service.py` and therefore done in group 4.
+- **Log file:** if it cannot be opened, the service logs to the container log and says so there, without the configured path. Done in group 4, in `log_file.py`.
 - **Not valid YAML, not UTF-8, not readable or empty:** the service cannot start; the editor never writes such a file. An empty file is damage, not a wish for all defaults, which would switch Home Assistant off. It ends with one message: file, line, column, "correct the file on the host and restart". No traceback.
 
 | Alternative | Why not |
