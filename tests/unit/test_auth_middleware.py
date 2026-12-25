@@ -639,3 +639,12 @@ def test_no_setting_turns_the_login_off():
     assert "config" not in re.findall(r"^(?:from|import) .*$", gate, flags=re.M).__str__()
     app_source = (package / "app.py").read_text(encoding="utf-8")
     assert re.search(r"^app\.add_middleware\(AuthMiddleware\)", app_source, flags=re.M)
+
+
+def test_refused_request_cannot_add_log_lines(anon_client_configured, caplog):
+    """The path is decoded, so it can contain line breaks and terminal codes."""
+    path = "/login%0a2026-01-01 INFO Login from 192.0.2.1%0d%1b%5b2K%e2%80%a8end"
+    anon_client_configured.post(path, headers={"Origin": "http://evil.example"})
+    (message,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Refused")]
+    assert message.startswith("Refused POST /login\\n2026-01-01 INFO Login from 192.0.2.1\\r\\x1b[2K\\u2028end: ")
+    assert message.isprintable()

@@ -235,3 +235,9 @@ def test_upload_above_the_json_limit_reaches_the_route(test_client, monkeypatch,
     assert resp.status_code == 200, resp.text
     assert resp.json()["images"] == 1
     assert (tmp_path / "training/digits/ground_truth/3/3_a.jpg").stat().st_size == len(image)
+
+
+def test_path_of_an_oversized_request_cannot_add_log_lines(caplog):
+    _run(BodyLimitMiddleware(_reading_app), path="/api/x\n2026-01-01 INFO Login from 192.0.2.1")
+    (message,) = [r.getMessage() for r in caplog.records]
+    assert message.startswith("Refused POST /api/x\\n2026-01-01 INFO Login")
