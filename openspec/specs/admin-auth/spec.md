@@ -76,11 +76,15 @@ A login SHALL last 30 days, renew while it is used, and survive browser and cont
 - **THEN** a logged-in browser stays logged in
 
 ### Requirement: Logout
-The owner SHALL be able to log out from every page. The UI SHALL state that changing the password is the way to end sessions on other devices.
+The owner SHALL be able to log out on the Account page, which SHALL be linked from every page. The UI SHALL state that changing the password is the way to end sessions on other devices.
 
 #### Scenario: Logout
 - **WHEN** the owner presses Logout
 - **THEN** the browser's session ends and the login page appears
+
+#### Scenario: From any page
+- **WHEN** the owner is on any page of the UI
+- **THEN** the Account page can be opened with one action
 
 ### Requirement: Password change ends other sessions
 The owner SHALL be able to change the password after entering the current one. All other sessions SHALL end. A change MUST NOT overwrite a password that was reset in the meantime.

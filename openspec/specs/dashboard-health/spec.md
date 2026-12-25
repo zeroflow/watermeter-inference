@@ -7,11 +7,11 @@ Lets a dashboard user see at a glance whether the displayed reading is current a
 ## Requirements
 
 ### Requirement: Health banner
-The dashboard SHALL show a banner with the plain-language reason while the health result is a problem, and none otherwise.
+The dashboard SHALL show the plain-language reason as the fault state of its single status line while the health result is a problem, and no fault otherwise.
 
 #### Scenario: Rejected readings
 - **WHEN** readings are rejected repeatedly
-- **THEN** the banner says so and tells the user what to check
+- **THEN** the status line says so and tells the user what to check
 
 ### Requirement: Age of the reading
 The dashboard SHALL show how long ago the displayed value was accepted, calculated on the server.
@@ -21,7 +21,7 @@ The dashboard SHALL show how long ago the displayed value was accepted, calculat
 - **THEN** the displayed age is still correct
 
 ### Requirement: Connection loss
-Every page SHALL show a "connection lost" banner after several failed checks in a row and remove it when the server answers again. An expired session SHALL lead to the login page instead.
+Every page SHALL show a "connection lost" banner after several failed checks in a row and remove it when the server answers again. On the dashboard it SHALL replace the status line while it is shown. An expired session SHALL lead to the login page instead.
 
 #### Scenario: Server restarts
 - **WHEN** the server is down for a minute and returns
@@ -30,6 +30,10 @@ Every page SHALL show a "connection lost" banner after several failed checks in 
 #### Scenario: Short glitch
 - **WHEN** a single check fails
 - **THEN** no banner appears
+
+#### Scenario: Connection lost on the dashboard
+- **WHEN** the connection is lost while the dashboard shows an accepted reading
+- **THEN** the page no longer calls the reading accepted, and the old value stays visible
 
 ### Requirement: Returning to a background tab
 When a tab becomes visible again, it SHALL check the server immediately before it shows a problem.
