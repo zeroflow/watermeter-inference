@@ -23,14 +23,14 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 ## Features
 
 - **AI-Powered Reading**: Digit classification and analog arrow regression using OpenVINO inference; supports CPU and Intel GPU
-- **Calibrated Arrow Reading** (`inference.arrows_mode: calibrated`, switchable on the ROI page): geometric needle reading around the calibrated pivot (parallax-corrected), interpolated between the detected scale ticks. The **Calib** tab collects frames (duration or frame target), calibrates automatically, shows a per-dial overlay preview and lets you correct a needle pivot by click
+- **Calibrated Arrow Reading** (`inference.arrows_mode: calibrated`, switchable on the ROI page): geometric needle reading around the calibrated pivot (parallax-corrected), interpolated between the detected scale ticks. The **Calib** tab collects frames (duration or frame target), calibrates automatically, shows a per-dial overlay preview and lets you correct the centre of a needle
 - **Live Dashboard**: Real-time meter readings via HTMX polling, confidence color-coding, and per-position image previews
 - **Model Training**: Built-in web UI backed by PyTorch and timm; 16 architectures across 3 tiers; training queue with auto-benchmark after each job
 - **Smart Validation**: Multi-stage correction engine — spatial consistency checks, cross-arrow validation, temporal plausibility limits
 - **MQTT Integration**: Publishes readings and status to Home Assistant via paho-mqtt v2; supports MQTT Discovery (20 entities auto-configured)
 - **Benchmarking**: Evaluate models against labeled ground truth datasets; persistent benchmark results per model
 - **Interactive Labeling**: Browser-based labeling UI with keyboard shortcuts, mislabel detection, and deduplication
-- **ROI Configuration**: 5-step visual wizard for defining digit, analog arrow, and alignment marker regions
+- **ROI Configuration**: visual setup in steps for the camera, lens and rotation, alignment markers, digits, dials and MQTT. Regions are drawn by mouse or touch, or entered as coordinates. Each step can be changed later on its own
 - **Leak Detection**: Continuous consumption monitoring using a rate history ring buffer; configurable threshold and window
 - **User Confirmation**: Route uncertain readings to Home Assistant for manual verification; configurable timeout and fallback
 - **One-Shot CLI Mode**: Single-image inference without running the full service (`python -m watermeter --one-shot`)
@@ -157,7 +157,7 @@ The whole web UI and API sit behind one admin password. There is no switch to tu
 
 The MQTT password and credentials in the camera URL are write-only. The web UI and the API show the placeholder `__stored_secret__` instead of the value, and the log shows `***`.
 
-- **Keep, replace, clear.** Leave the placeholder (or the empty password field that says "Password set") to keep the stored value, enter a new value to replace it, or use Clear next to the password field. In the config editor, delete the line to clear it.
+- **Keep, replace, clear.** Leave the placeholder (or the empty password field that says "A password is set") to keep the stored value, enter a new value to replace it, or use "Clear password" below the field. In the config editor, delete the line to clear it.
 - **Another server.** A stored secret is used only with the broker or camera it was saved for. After changing the address or port, enter it again.
 - **Environment references** such as `${MQTT_PASSWORD}` are not secret themselves and stay visible. In the MQTT username and password, only names that start with `MQTT_` can be saved or tested. Once a broker is saved, the web UI keeps a stored reference but does not add or change one: do that in `config.yaml` on the host and restart the container. The connection test uses references only as they are saved and only with the saved broker, so on the first setup save first and test then.
 - **What a reference does.** The service and the connection test use the value of the variable, and `config.yaml` keeps the reference. This works only in `mqtt.username` and `mqtt.password`. In every other field `${...}` is ordinary text, because the web UI, the log and MQTT show those fields. See the example [below](#mqtt-login-from-the-environment).
@@ -264,6 +264,7 @@ All endpoints below except `/health` need a logged-in session (see [Authenticati
 
 ```
 GET  /api/status                          Current reading and system state (full JSON)
+GET  /api/accepted-reading                Value the next reading is checked against, one decimal per dial
 POST /api/trigger                         Trigger an immediate reading cycle
 POST /api/arrows/calibrate                Calibrate the arrow dials from the raw-image archive
 GET  /api/arrows/calibration              Current arrow calibration and its report
