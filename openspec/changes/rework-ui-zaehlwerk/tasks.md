@@ -14,7 +14,7 @@ Start after `harden-behind-auth` is finished. Order follows the style guide.
 
 ## 2. Home
 
-- [ ] 2.1 Return structured findings from `calculate_total` and store them in the service state (D6); verify tests for kind, position and expected value, and that notes, MQTT payloads and existing API fields are unchanged
+- [x] 2.1 Return structured findings from `calculate_total` and store them in the service state (D6); verify tests for kind, position and expected value, and that notes, MQTT payloads and existing API fields are unchanged
 - [ ] 2.2 Add `reading_view.py` (D5); verify a table test over all service states for status order, texts and marked position, plus one that feeds every existing warning through it
 - [ ] 2.3 Test the register columns for 1 to 6 digits and 0 to 6 dials, a reading of 0, a rejected reading, a pending confirmation and a restart without images
 - [ ] 2.4 Rebuild `dashboard.html` and `status_fragment.html` with register and status line, and adapt `test_status_fragment.py`; verify exactly one status element in every state

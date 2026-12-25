@@ -7,6 +7,7 @@ import logging
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
+from .findings import note
 from .meter_state import MeterState
 from .position_utils import calculate_total, get_position_ids
 from .rate_tracker import RateTracker
@@ -272,7 +273,9 @@ class CorrectionEngine:
                     f"(conf={old_conf:.2f}\u2192{best_alt['confidence']:.2f}, "
                     f"signals={best_score}/{min_signal_agreement})"
                 )
-                corrections.append(msg)
+                corrections.append(
+                    note(msg, "corrected", position=pid, value=str(old_class), expected=str(best_alt["class"]))
+                )
                 logger.info(msg)
 
         return corrections

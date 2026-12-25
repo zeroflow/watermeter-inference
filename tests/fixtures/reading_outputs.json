@@ -1,0 +1,587 @@
+{
+ "accepted with findings: first reading": {
+  "status": "ok",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 1,
+  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "accepted with findings: nothing to report": {
+  "status": "ok",
+  "total_value": 12.301,
+  "warnings": [],
+  "published": 1,
+  "sha256": "75fe20cb123804fc44d344b8a593372834a091d315b76210be8d992d78951bd1"
+ },
+ "accepted with findings: dials do not match": {
+  "status": "warning",
+  "total_value": 12.301,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.49)",
+   "analog_1=3.5 (half=True) vs analog_2=0.1 (upper=False)"
+  ],
+  "published": 1,
+  "sha256": "8daa2c0c3f8c35221415bd667cf8f44ea04ebbb584de445c11696e8feb9b2faf"
+ },
+ "accepted with findings: low confidence": {
+  "status": "warning",
+  "total_value": 12.3011,
+  "warnings": [
+   "Low confidence: digit_3 = 2 (50.0%)",
+   "Low confidence: analog_2 = 0.1 (41.0%)"
+  ],
+  "published": 1,
+  "sha256": "f68b282a499cfbb8f52b9f30ef504d346700f86cbb190a98b637606d5bc35517"
+ },
+ "accepted with findings: small step back": {
+  "status": "warning",
+  "total_value": 12.3011,
+  "warnings": [
+   "Minor reverse (jitter): 12.3011 → 12.3010, holding previous value"
+  ],
+  "published": 1,
+  "sha256": "29f70562e5ecfc22a7eef06ffe292397b4b670a15635ad9b6da896db84c7bc41"
+ },
+ "accepted with findings: half positions": {
+  "status": "ok",
+  "total_value": 12.306,
+  "warnings": [],
+  "published": 1,
+  "sha256": "711fb482b739ce481b486e9f2c9981d7541c3818341f89d3752dbe3a54a9d7eb"
+ },
+ "accepted with findings: several findings": {
+  "status": "warning",
+  "total_value": 12.3061,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.44)",
+   "analog_1=3.5 (half=True) vs analog_2=0.6 (upper=False)",
+   "Low confidence: analog_1 = 3.5 (30.0%)"
+  ],
+  "published": 1,
+  "sha256": "35fc51eb079cb9b25a0aebadc5ab4135c0ae7963f7ed1907aa52858de3ad7dca"
+ },
+ "rejected: accepted": {
+  "status": "ok",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 1,
+  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "rejected: step back 1": {
+  "status": "rejected",
+  "total_value": 12.2,
+  "warnings": [
+   "Reverse detected: 12.3000 → 12.2000"
+  ],
+  "published": 1,
+  "sha256": "6196b3c210d5d5e01a7e499bfc14dc57d612b537d83f7cf48ea09d7461acb3d4"
+ },
+ "rejected: step back 2": {
+  "status": "rejected",
+  "total_value": 12.2,
+  "warnings": [
+   "Reverse detected: 12.3000 → 12.2000"
+  ],
+  "published": 1,
+  "sha256": "e0b68392b15e7cbf633a04e58cba3d44c67c1641f8daedef21d6758beddcb01e"
+ },
+ "rejected: step back 3": {
+  "status": "rejected",
+  "total_value": 12.2,
+  "warnings": [
+   "Reverse detected: 12.3000 → 12.2000"
+  ],
+  "published": 1,
+  "sha256": "a5638f75a5c1685dbc0bda170a61f2af014289956353e659a9b3da50cd330690"
+ },
+ "rejected: step back 4": {
+  "status": "rejected",
+  "total_value": 12.2,
+  "warnings": [
+   "Reverse detected: 12.3000 → 12.2000"
+  ],
+  "published": 1,
+  "sha256": "8572d48870dc56196364cb246d62c2cf536a36d4996894560b9692ba0945f578"
+ },
+ "rejected: step back 5": {
+  "status": "rejected",
+  "total_value": 12.2,
+  "warnings": [
+   "Reverse detected: 12.3000 → 12.2000",
+   "STUCK: 5 consecutive rejections. Previous value: 12.3000, Current: 12.2000. Consider using /reset if previous value is incorrect."
+  ],
+  "published": 1,
+  "sha256": "44fe6ea27031364122ce4e0179c8dcb780503671d27777135adae9beb1b45b6b"
+ },
+ "rejected: lower value taken over": {
+  "status": "warning",
+  "total_value": 12.2,
+  "warnings": [
+   "Re-anchoring baseline 12.3000 → 12.2000 after 6 consistent readings"
+  ],
+  "published": 1,
+  "sha256": "5f6e490d65cfb18fb9afa4290ff9cb017c00d0bd20dbc77d56f960bced6441a6"
+ },
+ "rejected: jump": {
+  "status": "rejected",
+  "total_value": 15.9,
+  "warnings": [
+   "Change per reading too high: 3.7000 m³ (max: 0.15)"
+  ],
+  "published": 1,
+  "sha256": "02bc6f08c883f36dff95dcbd54d44c2f7f5cc2e0c61de93b0db033f374be8f69"
+ },
+ "rejected: digit between two": {
+  "status": "rejected",
+  "total_value": 15.9,
+  "warnings": [
+   "NAN digit inconsistent with previous value"
+  ],
+  "published": 1,
+  "sha256": "6180cbc019b5e0f2582b38e6940fb5f9a2a084bb70bc1870d2969d2c0af7216b"
+ },
+ "rejected: digit failed": {
+  "status": "rejected",
+  "total_value": 15.9,
+  "warnings": [
+   "digit_2: inference error"
+  ],
+  "published": 1,
+  "sha256": "8c627cc4ead6a622ae288657c843f010dd30709bd000ff89140e4640a65aadbd"
+ },
+ "rejected: digit unreadable": {
+  "status": "rejected",
+  "total_value": 15.9,
+  "warnings": [
+   "digit_2: no reading (?)"
+  ],
+  "published": 1,
+  "sha256": "683f5698ae030095c50518b05f4ffd4b681e8680e2161ef13fa250896b43fde7"
+ },
+ "rejected: digit missing": {
+  "status": "rejected",
+  "total_value": 15.9,
+  "warnings": [
+   "digit_2: missing prediction",
+   "STUCK: 5 consecutive rejections. Previous value: 12.2000, Current: unresolved. Consider using /reset if previous value is incorrect."
+  ],
+  "published": 1,
+  "sha256": "7afbaae666d8f1c0b77b187637c01c986a1f18eadf6480f046680cca1129ac5b"
+ },
+ "rejected: dial failed": {
+  "status": "rejected",
+  "total_value": 15.9,
+  "warnings": [
+   "analog_2: inference error",
+   "STUCK: 6 consecutive rejections. Previous value: 12.2000, Current: unresolved. Consider using /reset if previous value is incorrect."
+  ],
+  "published": 1,
+  "sha256": "ff352b092907e3f71904f3e740374ccf9e92143361816ad1bb10e3bd45812de7"
+ },
+ "rejected: dial unreadable": {
+  "status": "rejected",
+  "total_value": 15.9,
+  "warnings": [
+   "analog_2: no reading (NaN)",
+   "STUCK: 7 consecutive rejections. Previous value: 12.2000, Current: unresolved. Consider using /reset if previous value is incorrect."
+  ],
+  "published": 1,
+  "sha256": "ceab1253ef9403ffdeded3beb829f50931fbebab8773ba7f89238fa07cae2283"
+ },
+ "rejected: dial missing": {
+  "status": "rejected",
+  "total_value": 15.9,
+  "warnings": [
+   "analog_2: missing prediction",
+   "STUCK: 8 consecutive rejections. Previous value: 12.2000, Current: unresolved. Consider using /reset if previous value is incorrect."
+  ],
+  "published": 1,
+  "sha256": "bc45969fdc7ac31476012075c1d6826b1593800a8befa21eb73115d17c81c93c"
+ },
+ "rejected: accepted again": {
+  "status": "ok",
+  "total_value": 12.2,
+  "warnings": [],
+  "published": 1,
+  "sha256": "512ea4cb960e4b2586602e2f7c9e94954e4025e942aa4a29af261d9e0ea085e2"
+ },
+ "rolling digit: before the roll": {
+  "status": "ok",
+  "total_value": 12.99,
+  "warnings": [],
+  "published": 1,
+  "sha256": "1d648fbf12799e071c9e676203e36cd2c1a0f9f88a51bc782a67f53992077792"
+ },
+ "rolling digit: digit rolls late": {
+  "status": "warning",
+  "total_value": 13.005,
+  "warnings": [
+   "integer part from carry context: 012 → 013"
+  ],
+  "published": 1,
+  "sha256": "fd3dc897cca812feae6ff34e8263f452faa900479a318048cfd41d059e7177e2"
+ },
+ "rolling digit: digit between two": {
+  "status": "warning",
+  "total_value": 13.006,
+  "warnings": [
+   "integer part from carry context: 01? → 013"
+  ],
+  "published": 1,
+  "sha256": "ce7ca5fe59ffa588622ea603f8c811cedb89aa2624719f913b50613a2a645ff2"
+ },
+ "first reading unresolved: no earlier value": {
+  "status": "rejected",
+  "total_value": null,
+  "warnings": [
+   "unresolved NAN digit without carry context"
+  ],
+  "published": 0,
+  "sha256": "138a22b93e213b96cf6e750e3263f057850e5f094de5e67621da4d17ce49293f"
+ },
+ "higher after downtime: accepted": {
+  "status": "ok",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 1,
+  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "higher after downtime: higher 1": {
+  "status": "rejected",
+  "total_value": 13.5,
+  "warnings": [
+   "Change per reading too high: 1.2000 m³ (max: 0.15)"
+  ],
+  "published": 1,
+  "sha256": "4f6784a1f2ffaf96fa71f9b14901afb74b471ea990f2e585ecfe0cd44d44d23d"
+ },
+ "higher after downtime: higher 2": {
+  "status": "rejected",
+  "total_value": 13.5,
+  "warnings": [
+   "Change per reading too high: 1.2000 m³ (max: 0.15)"
+  ],
+  "published": 1,
+  "sha256": "386202a310a4d80108a9a9b295fb5edf3fc71ca01e3c234000de234d6ac0e785"
+ },
+ "higher after downtime: higher 3": {
+  "status": "rejected",
+  "total_value": 13.5,
+  "warnings": [
+   "Change per reading too high: 1.2000 m³ (max: 0.15)"
+  ],
+  "published": 1,
+  "sha256": "7912591f1a199e8243764432d4e4b2e6741095c996192f1f149f57c26c72b343"
+ },
+ "higher after downtime: higher 4": {
+  "status": "rejected",
+  "total_value": 13.5,
+  "warnings": [
+   "Change per reading too high: 1.2000 m³ (max: 0.15)"
+  ],
+  "published": 1,
+  "sha256": "c1967f2b1ca3e719e5b1b7befa60483b6daaaeefd49bbc7eca0b7be05ea70f68"
+ },
+ "higher after downtime: higher 5": {
+  "status": "rejected",
+  "total_value": 13.5,
+  "warnings": [
+   "Change per reading too high: 1.2000 m³ (max: 0.15)",
+   "STUCK: 5 consecutive rejections. Previous value: 12.3000, Current: 13.5000. Consider using /reset if previous value is incorrect."
+  ],
+  "published": 1,
+  "sha256": "7cfd43c6f3e8db672192a71e5c8f38913873137b7b8f3d3e851ceb575c566c6a"
+ },
+ "higher after downtime: higher 6": {
+  "status": "warning",
+  "total_value": 13.5,
+  "warnings": [
+   "Re-anchoring baseline 12.3000 → 13.5000 after 6 consistent higher readings (6.0 h since last accepted)"
+  ],
+  "published": 1,
+  "sha256": "8b8ad3c50fa64f934c7edf3f1442f5b495d55bc770759cdd8b0964de409fb420"
+ },
+ "consumption: accepted": {
+  "status": "ok",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 1,
+  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "consumption: high without history": {
+  "status": "warning",
+  "total_value": 12.4,
+  "warnings": [
+   "Rate spike: 6.00 m³/h (avg: N/A, max: 1.5)"
+  ],
+  "published": 1,
+  "sha256": "3753c3eb7ed23f7c83e6dcac7afc20ea074cbb833d6b1435b2fdeaa8eaa0c787"
+ },
+ "consumption: running on": {
+  "status": "ok",
+  "total_value": 12.45,
+  "warnings": [],
+  "published": 1,
+  "sha256": "cabad8b7f387d10cd822a805deaba61b71bcd3f3eada18c179e7782528750045"
+ },
+ "consumption: leak": {
+  "status": "ok",
+  "total_value": 12.5,
+  "warnings": [],
+  "published": 1,
+  "sha256": "9030674ccc923ad40f322931bff60982a4b20dd8b49e1ebb39c215daaaa33c1d"
+ },
+ "consumption: much later": {
+  "status": "warning",
+  "total_value": 12.501,
+  "warnings": [
+   "Sustained consumption: 0.387 m³/h over 31 min (3 consecutive readings above 0.05 m³/h)"
+  ],
+  "published": 1,
+  "sha256": "7a4133f671bd601181db8f81184bd531f452f5bf1aa5b8e6d9b66c719a15c417"
+ },
+ "consumption: spike": {
+  "status": "warning",
+  "total_value": 12.6,
+  "warnings": [
+   "Rate spike: 5.94 m³/h (avg: 0.00, max: 1.5)"
+  ],
+  "published": 1,
+  "sha256": "d79ece305b41c178059e9d8ee0ec00a3b3e1d417b15a1df9c1917718c095854e"
+ },
+ "too fast: accepted": {
+  "status": "ok",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 1,
+  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "too fast: fast": {
+  "status": "warning",
+  "total_value": 12.4,
+  "warnings": [
+   "Rate spike: 6.00 m³/h (avg: N/A, max: 1.5)"
+  ],
+  "published": 1,
+  "sha256": "3753c3eb7ed23f7c83e6dcac7afc20ea074cbb833d6b1435b2fdeaa8eaa0c787"
+ },
+ "too fast: too fast on average": {
+  "status": "rejected",
+  "total_value": 12.5,
+  "warnings": [
+   "Rate per hour too high: 6.00 m³/h (avg: 6.00, max: 1.5)"
+  ],
+  "published": 1,
+  "sha256": "aa72e4bcc0f71a15eaa7224d7627be664b3053bc9e3a000401ec6c7cbb2f0266"
+ },
+ "corrected: accepted": {
+  "status": "ok",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 1,
+  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "corrected: digit corrected": {
+  "status": "warning",
+  "total_value": 12.3,
+  "warnings": [
+   "Corrected digit_3: 1→2 (conf=0.50→0.40, signals=1/1)",
+   "Low confidence: digit_3 = 2 (40.0%)"
+  ],
+  "published": 1,
+  "sha256": "0a234e52727053dc05f58b4ebbb86e143590910a1b54415ffc2b90bbbdb30a03"
+ },
+ "confirmation: accepted": {
+  "status": "ok",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 1,
+  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "confirmation: waiting": {
+  "status": "pending_confirmation",
+  "total_value": 12.401,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.41)"
+  ],
+  "published": 1,
+  "sha256": "d25c51cd054453d6cb20c5575df96845794c2e20205f6c273bb9f37d5d6befeb"
+ },
+ "confirmation: skipped while waiting": {
+  "status": "pending_confirmation",
+  "total_value": 12.401,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.41)"
+  ],
+  "published": 0,
+  "sha256": "e694e052f1e091f35649684a674cc4a48de10f5d96803b8434445cfce3320746"
+ },
+ "confirmation: confirmed": {
+  "status": "ok",
+  "total_value": 12.401,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.41)"
+  ],
+  "published": 1,
+  "sha256": "89c44a367d8f8158752314bf2db4cc5ee5ebe01be7c738d78bbc1f7efb31b1a7"
+ },
+ "confirmation: waiting again": {
+  "status": "pending_confirmation",
+  "total_value": 12.402,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.42)"
+  ],
+  "published": 1,
+  "sha256": "905a646c3f18fab04bfdfb98b1662ff2659f50bb28d73c1772978036236ad639"
+ },
+ "confirmation: declined": {
+  "status": "rejected",
+  "total_value": 12.402,
+  "warnings": [
+   "Reading rejected by user"
+  ],
+  "published": 1,
+  "sha256": "75998343162ea4aa21481a8f9d4f558018bd011afd08c6da11d08d03c422ec68"
+ },
+ "confirmation: waiting for the third time": {
+  "status": "pending_confirmation",
+  "total_value": 12.403,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.43)"
+  ],
+  "published": 1,
+  "sha256": "474b9321fc37168c20dac7fe1c928250767f9f27326dacecbb818b9cd5384940"
+ },
+ "confirmation: corrected by hand": {
+  "status": "ok",
+  "total_value": 12.304,
+  "warnings": [
+   "User corrected: 12.4030 -> 12.3040"
+  ],
+  "published": 1,
+  "sha256": "3fbb40502a506529ca618f38f8dccc743c5ee90dc3ace2f9d13f237df32da80c"
+ },
+ "confirmation: waiting for the fourth time": {
+  "status": "pending_confirmation",
+  "total_value": 12.406,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.46)"
+  ],
+  "published": 1,
+  "sha256": "cd50da29be2f35d4ea76af0b701f3795bf1c9f01ffa390b5e6e3774542ec2430"
+ },
+ "confirmation: timed out": {
+  "status": "timeout",
+  "total_value": 12.406,
+  "warnings": [
+   "Confirmation timed out -- reading discarded"
+  ],
+  "published": 1,
+  "sha256": "90794f477707c3e1263bf4b8a5ef2eeca9c5f97a3d792a5cbd18b126c255837e"
+ },
+ "failures: accepted": {
+  "status": "ok",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 1,
+  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "failures: camera": {
+  "status": "error",
+  "total_value": 12.3,
+  "warnings": [
+   "Failed to fetch whole image"
+  ],
+  "published": 0,
+  "sha256": "b2fa0998a3e4dd86b777f395d381e407e59cb07365bbff5aa2f964e3aaf92379"
+ },
+ "failures: alignment": {
+  "status": "alignment_failed",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 0,
+  "sha256": "39ccb8e1a63960233edf7cb13ef14d83cc9b9fb2ab351800ca15fcc127b0c52d"
+ },
+ "failures: recognition": {
+  "status": "inference_failed",
+  "total_value": 12.3,
+  "warnings": [
+   "model crashed"
+  ],
+  "published": 0,
+  "sha256": "c2c0af57f281b0188cb9d0168ef0589e547e79e5b6c6a89192053c85e4ff6847"
+ },
+ "failures: internal": {
+  "status": "error",
+  "total_value": 12.3,
+  "warnings": [
+   "'confidence'"
+  ],
+  "published": 0,
+  "sha256": "db43aa3e6b894cecbc31a4db791fc49c7353f923f698d3a4ab7a188207fd5eb9"
+ },
+ "failures: manual value": {
+  "status": "ok",
+  "total_value": 20.5,
+  "warnings": [],
+  "published": 1,
+  "sha256": "d66bddfed3e63885bdfaf68c31936ef56aa05b9787b512c86d85c4dd8e4f1ce0"
+ },
+ "failures: reading below the manual value": {
+  "status": "rejected",
+  "total_value": 12.3,
+  "warnings": [
+   "Reverse detected: 20.5000 → 12.3000"
+  ],
+  "published": 1,
+  "sha256": "d61cf5277ef4ec1e6b192cb007fe57c8219412505c39fb2271e36bfb892babb4"
+ },
+ "failures: reset": {
+  "status": "rejected",
+  "total_value": 12.3,
+  "warnings": [
+   "Reverse detected: 20.5000 → 12.3000"
+  ],
+  "published": 0,
+  "sha256": "98df92adb743de879bbdc885d85c4f5858f3398d3a7752a663eeb77e2f2019a4"
+ },
+ "failures: first after the reset": {
+  "status": "ok",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 1,
+  "sha256": "9d92ac72b2f833ed3a19ea5b722a937410a27c7b737f6021758212bcd3e72d70"
+ },
+ "after a manual value: manual value": {
+  "status": "ok",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 1,
+  "sha256": "4a2b83adda5de41661607f1eba23a72743fcb8d4a27c287a05a2ea2728709b26"
+ },
+ "after a manual value: high without history": {
+  "status": "warning",
+  "total_value": 12.4,
+  "warnings": [
+   "Rate per hour high (no history): 6.00 m³/h (max: 1.5)"
+  ],
+  "published": 1,
+  "sha256": "a928b51d690b2613b943c3114ed810f399bcc6b95460222e8f3bafed7776583a"
+ },
+ "confirmation without broker: accepted": {
+  "status": "ok",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 1,
+  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "confirmation without broker: cannot be asked": {
+  "status": "pending_confirmation",
+  "total_value": 12.401,
+  "warnings": [
+   "analog_1/analog_2 inconsistent (0.41)"
+  ],
+  "published": 0,
+  "sha256": "42bf7462283ac176df9f8971b9c9eb254ccb6ac3b6c50e1676fdc30579ad7752"
+ }
+}

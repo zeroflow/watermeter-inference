@@ -8,6 +8,7 @@ rate above a configurable threshold.
 import logging
 from typing import Optional
 
+from .findings import note
 from .rate_tracker import RateTracker
 
 logger = logging.getLogger(__name__)
@@ -62,7 +63,11 @@ class LeakDetector:
         total_time_min = total_time_s / 60
         avg_rate = ((tail[-1][0] - tail[0][0]) / total_time_s) * 3600
 
-        return (
+        return note(
             f"Sustained consumption: {avg_rate:.3f} m³/h over {total_time_min:.0f} min "
-            f"({min_readings} consecutive readings above {threshold} m³/h)"
+            f"({min_readings} consecutive readings above {threshold} m³/h)",
+            "possible_leak",
+            rate=avg_rate,
+            minutes=round(total_time_min),
+            readings=min_readings,
         )
