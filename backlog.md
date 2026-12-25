@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-100
+Next ID: BL-101
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -317,3 +317,4 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 - **BL-97** `idea` — **Interrupted training vanishes after a restart**: if the container runs out of memory during a training, it restarts and readings continue, but the running job and the queue are lost without a message. The Training page should say that the job was interrupted.
 - **BL-98** `idea` — **Rate history after a declined reading**: a declined first value stays in the rate history once, and declining after the baseline was moved loses the earlier history. Only installations with `confirmation.enabled` are affected (found by reading the code).
 - **BL-99** `idea` — **Benchmark of discrete arrow models with a missing class**: it stops with "Unsupported num_classes" (found by reading the code).
+- **BL-100** `idea` — **Crops sent to labelling**: `/api/submit-training` stores every call as a new file, so the same image can be sent twice after a reload of Home, and two calls for one position in the same second overwrite each other (found by reading the code). Refuse identical images and never overwrite.
