@@ -11,6 +11,7 @@ Extracts common training/benchmark logic to avoid duplication:
 """
 
 import logging
+import os
 import random
 from pathlib import Path
 from typing import List, Tuple
@@ -18,6 +19,8 @@ from typing import List, Tuple
 import numpy as np
 import torch
 from torchvision import transforms
+from torchvision.datasets import ImageFolder
+from torchvision.datasets.folder import IMG_EXTENSIONS
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +95,30 @@ def create_transforms(resolution: int) -> Tuple[transforms.Compose, transforms.C
 
 
 # --- Dataset splitting ---
+
+
+class LabelledImages(ImageFolder):
+    """ImageFolder that leaves out class folders without images, which ImageFolder refuses.
+
+    Moving or deleting the last image of a class leaves its folder behind. The classes that have images are
+    numbered without gaps, as if the folder did not exist; ``skipped`` names the others.
+    """
+
+    def find_classes(self, directory):
+        classes, _ = super().find_classes(directory)
+        filled = [name for name in classes if self._has_images(os.path.join(directory, name))]
+        self.skipped = [name for name in classes if name not in filled]
+        if not filled:
+            raise ValueError("No training images found. Label images first.")
+        return filled, {name: index for index, name in enumerate(filled)}
+
+    @staticmethod
+    def _has_images(folder) -> bool:
+        return any(
+            name.lower().endswith(IMG_EXTENSIONS)
+            for _, _, names in os.walk(folder, followlinks=True)
+            for name in names
+        )
 
 
 def stratified_split(dataset, train_ratio: float = 0.8) -> Tuple[List[int], List[int]]:
