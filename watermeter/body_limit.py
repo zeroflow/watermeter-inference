@@ -11,8 +11,6 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .log_text import one_line
-
 logger = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = 10 * 1024 * 1024
@@ -85,7 +83,7 @@ class BodyLimitMiddleware:
 
     @staticmethod
     async def _refuse(scope: Scope, receive: Receive, send: Send, message: str) -> None:
-        logger.warning(one_line(f"Refused {scope['method']} {scope['path']}: {message}"))
+        logger.warning(f"Refused {scope['method']} {scope['path']}: {message}")
         response: Response
         if scope["path"].startswith("/api/"):
             # The page scripts show "message"; the ZIP upload shows "detail"
