@@ -5,11 +5,11 @@ Each group is for one fresh agent and lands with its tests and docs. Groups 1 to
 ## 1. Published value (D1, D7)
 
 - [ ] 1.1 Add `last_reset` to `StateStore`, keep it and `published_value` on a reset; verify round trip, an old file without the key, reset, and that `StateStore` of the current release reads the new file
-- [ ] 1.2 Publish the accepted value and detect a new cycle; remove `allow_decrease` and the clamp, also in `confirmation.py`; verify sequences for correction, reverse flow, rollover, rollover plus restart, reset with the same and with a new meter, manual value, and update from a file with a held value
+- [ ] 1.2 Publish by the rule of D1 (hold a small excess, follow a large one) and detect a new cycle; verify sequences for an excess below, at and above the limit, several small steps back, the end of a hold, a restart during a hold, a slightly lower value entered by hand, reverse flow, rollover, rollover plus restart, reset with the same and with a new meter, manual value, and update from a file with a held value
 - [ ] 1.3 Send the state class `total` and the `last_reset` template for both usage sensors; verify the discovery payload, and that the state carries no `last_reset` before the first cycle
 - [ ] 1.4 Verify the statistics: a test with a small copy of the recorder's sum rule that gives the results of the table in design.md for the messages of 1.2
-- [ ] 1.5 Remove the finding "Home Assistant shows another value"; rename `published_high_water`; verify `test_reading_view.py` and that no text or comment still says that the value never falls
-- [ ] 1.6 README: upgrade note, negative bar, `utility_meter`, when to use Reset; verify that the text next to Reset on the Config page agrees
+- [ ] 1.5 Keep the finding "Home Assistant shows another value" for the time of a hold, with both values and when it ends; rename `published_high_water`; verify `test_reading_view.py` and that no text or comment still says that the value never falls
+- [ ] 1.6 README: upgrade note, when the value is held and when it falls, negative bar, `utility_meter`, when to use Reset; verify that the text next to Reset on the Config page agrees
 
 ## 2. Forming the value (D3, D4)
 
@@ -48,7 +48,7 @@ Each group is for one fresh agent and lands with its tests and docs. Groups 1 to
 ## 7. Final check
 
 - [ ] 7.1 Add `scripts/replay_archive.py`: recognise archived frames once, save the result, replay it through the current rules and print counts and differences, never readings; remove `replay_plausibility.py` and `replay_cascade.py`; verify it on a copy of three frames
-- [ ] 7.2 Replay the whole archive with the code before this change and after it, in all three dial modes, every frame and every fifth; verify that the new result is not worse than "Measured effect" in design.md, and record the comparison there
+- [ ] 7.2 Replay the whole archive with the code before this change and after it, in all three dial modes, every frame and every fifth, accepted and published value separately; verify that the new result is not worse than "Measured effect" in design.md, and record the comparison there
 - [ ] 7.3 Run the attack scenarios of the review for R1 to R8, starting from a value entered by hand where the first reading is not the subject; verify that all pass, except those where the reading is refused by decision (first value, wheel between digits), which must end as a reported problem
 - [ ] 7.4 Run unit, regression and export tests and `ruff`; verify all pass
 - [ ] 7.5 Start a throwaway instance with a throwaway broker, upgrade its `/data` from the last release, and let it read the test image; verify the discovery and state messages. A real Home Assistant (throwaway container) shows the usage entity with its old id and history, a correction and a rollover with the right statistics

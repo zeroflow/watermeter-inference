@@ -6,7 +6,7 @@ The production readiness review found eleven ways in which the published value i
 
 ## What Changes
 
-- Home Assistant always gets the accepted value. It may fall when an error is corrected; it is no longer held at the highest value ever sent.
+- Home Assistant gets the accepted value. It falls only when it was too high by more than the limit per reading (0.15 m³); a smaller excess is held until the meter has caught up, and the status names it. A value entered by hand always applies at once.
 - The water usage entity changes from `total_increasing` to `total`. A rollover of the meter and a new meter are announced with `last_reset`, so long-term statistics stay right.
 - A doubtful step up is accepted only when three readings in a row agree.
 - A digit counts as read only if the model clearly prefers it to every other digit.

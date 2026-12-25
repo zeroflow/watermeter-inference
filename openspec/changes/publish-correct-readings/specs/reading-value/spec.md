@@ -7,19 +7,34 @@ Defines how a meter value is formed from digits and dials, when it is accepted, 
 ## ADDED Requirements
 
 ### Requirement: Home Assistant gets the accepted value
-The published water usage SHALL be the last accepted value. It SHALL follow a correction downwards. A refused reading and a value that waits for a confirmation SHALL NOT change it.
+The published water usage SHALL be the last accepted value, except while a small excess is held. A value entered by hand SHALL always be published at once. A refused reading and a value that waits for a confirmation SHALL NOT change the published value.
 
-#### Scenario: Correction downwards
-- **WHEN** 12.4400 was accepted by mistake and the baseline is then corrected to 12.3400
+#### Scenario: Large correction downwards
+- **WHEN** 13.3400 was accepted by mistake and the baseline is then corrected to 12.3400
 - **THEN** Home Assistant gets 12.3400
+
+#### Scenario: Lower value entered by hand
+- **WHEN** 12.4400 is published and the owner enters 12.3400
+- **THEN** Home Assistant gets 12.3400 at once
+
+#### Scenario: Update of an install with a held value
+- **WHEN** the version before held 13.4400 in Home Assistant while 12.3400 was accepted
+- **THEN** the first accepted reading after the update publishes the accepted value
+
+### Requirement: A small excess is held
+If the accepted value is lower than the published one by no more than the limit per reading, the published value SHALL stay until the accepted one reaches it. The status SHALL name both values, and the raw sensor SHALL carry the unrounded accepted reading. A larger excess SHALL be corrected downwards.
+
+#### Scenario: Small excess
+- **WHEN** 12.4400 was accepted by mistake and the baseline is then corrected to 12.3400
+- **THEN** Home Assistant keeps 12.4400, the raw sensor gets 12.3400, and the status names both values
+
+#### Scenario: End of a hold
+- **WHEN** 12.4400 is held and the accepted value then reaches 12.4500
+- **THEN** Home Assistant gets 12.4500 and the status no longer names a difference
 
 #### Scenario: Reverse flow
 - **WHEN** the meter runs back from 12.3500 to 12.3000 and stays there
-- **THEN** Home Assistant gets 12.3000 as soon as the lower value is accepted
-
-#### Scenario: Update of an install with a held value
-- **WHEN** the version before held 12.4400 in Home Assistant while 12.3400 was accepted
-- **THEN** the first accepted reading after the update publishes the accepted value
+- **THEN** 12.3000 is accepted after the usual number of agreeing readings, and Home Assistant keeps 12.3500
 
 ### Requirement: Long-term statistics stay right
 A correction SHALL count in the long-term statistics of Home Assistant as its difference. A rollover of the meter SHALL be recognised as consumption and announced as a new meter cycle. After a reset, a first value below 90 % of the last published one SHALL be announced as a new meter cycle, and a higher one SHALL NOT.
