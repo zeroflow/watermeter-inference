@@ -43,6 +43,9 @@ def test_warnings_mqtt_payloads_and_status_fields_are_unchanged(tmp_path, monkey
     The texts for the reasons of the alignment came later; without them the output is still the same.
     Eight entries were changed by hand for the published value: during a hold the raw sensor gets the accepted value,
     and a clearly lower first value after a reset carries last_reset.
+    Eleven more and three new ones belong to the rules for the digits (whole_number.py): the hint of STUCK names the
+    Config page instead of a reset; "jump" is refused because its last wheel can be turning, so the readings after it
+    keep the accepted total; "digit corrected" needs no correction any more, because an unclear digit follows the dials.
     """
     recorded = json.loads(GOLDEN.read_text())
     with patch.dict(health.ALIGNMENT_TEXTS, clear=True):
@@ -56,7 +59,7 @@ CONFIG = {"images": {"process_separate": False}, "detection": {"digits": {"count
 
 
 def findings_of(digits, dials, previous_value=None):
-    total, raw = calculate_total(CONFIG, predictions(digits, dials), previous_value=previous_value)
+    total, raw = calculate_total(CONFIG, predictions(digits, dials), previous_value=previous_value, hours=5 / 60)
     assert [f["text"] for f in raw["findings"]] == raw["notes"]
     return total, [{k: v for k, v in f.items() if k != "text"} for f in raw["findings"]]
 

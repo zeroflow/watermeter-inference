@@ -742,3 +742,17 @@ def test_recalculate_with_replacement_logs_quietly(caplog):
         engine._recalculate_with_replacement(predictions, 'analog_1', '7.0', {})
     levels = [r.levelno for r in caplog.records if "Calculated total" in r.message]
     assert levels and all(level == logging.DEBUG for level in levels)
+
+
+def test_corrected_digit_loses_what_the_classifier_read():
+    """Otherwise the total would still be formed from the digit before the correction."""
+    engine = make_engine()
+    engine.config["correction"]["min_signal_agreement"] = 1
+    engine._meter_state.previous_value = 145.0
+    predictions = {f"digit_{i}": {"class": c, "confidence": 0.95, "model": "digits", "digit": c} for i, c in enumerate("135", 1)}
+    alternatives = [{"class": "3", "confidence": 0.4}, {"class": "4", "confidence": 0.35}]
+    predictions["digit_2"].update(confidence=0.4, top_k=alternatives)
+    predictions |= {f"analog_{i}": {"class": "2.0", "confidence": 0.9, "model": "arrows"} for i in (1, 2, 3, 4)}
+    assert engine.correct_predictions(predictions, 135.2222, {})
+    assert predictions["digit_2"]["class"] == "4" and "digit" not in predictions["digit_2"]
+    assert predictions["digit_1"]["digit"] == "1"

@@ -227,8 +227,8 @@ def test_unresolvable_rejection_keeps_displayed_total():
     assert svc.current_state["last_rejected_reasons"]
 
 
-def test_unresolvable_reading_resets_reanchor_candidates():
-    """Spec A2: any non-reverse rejection (incl. unresolvable) clears re-anchor candidates."""
+def test_unresolvable_reading_keeps_reanchor_candidates():
+    """A frame that cannot be resolved says nothing about the baseline: the agreeing readings before it still count."""
     svc = _make_reading_service(previous_value=56.5999)
     svc.run_inference = AsyncMock(return_value=_live_predictions())
     for _ in range(5):
@@ -237,11 +237,10 @@ def test_unresolvable_reading_resets_reanchor_candidates():
         return_value=_live_predictions(digits=("0", "8", "NAN"), arrows=("1.0", "0.0", "0.0", "0.0"))
     )
     asyncio.run(svc.process_reading())
-    assert svc.current_state["status"] == "rejected"
+    assert svc.current_state["status"] == "rejected" and svc.previous_value == pytest.approx(56.5999)
     svc.run_inference = AsyncMock(return_value=_live_predictions())
     asyncio.run(svc.process_reading())
-    assert svc.current_state["status"] == "rejected"
-    assert svc.previous_value == pytest.approx(56.5999)
+    assert svc.previous_value == pytest.approx(56.5003)
 
 
 def test_set_manual_value_resets_reanchor_candidates():
@@ -259,10 +258,10 @@ def test_set_manual_value_resets_reanchor_candidates():
 
 
 @pytest.mark.parametrize("correction_enabled", [False, True])
-def test_run_inference_keeps_bin_width(monkeypatch, correction_enabled):
-    """Final review C1: a discrete classifier's bin_width must survive into the per-position predictions."""
+def test_run_inference_keeps_bin_width_and_read_digit(monkeypatch, correction_enabled):
+    """What the total needs besides the class must survive into the per-position predictions."""
     arrow = {"class": "3.0", "confidence": 0.9, "bin_width": 1.0}
-    digit = {"class": "5", "confidence": 0.9}
+    digit = {"class": "5", "confidence": 0.9, "digit": None}
     inference = MagicMock()
     inference.predict_from_bytes = MagicMock(side_effect=lambda model, _b, **_kw: dict(arrow if model == "arrows" else digit))
     inference.predict_detailed_from_bytes = MagicMock(
@@ -276,3 +275,4 @@ def test_run_inference_keeps_bin_width(monkeypatch, correction_enabled):
 
     assert predictions["analog_1"]["bin_width"] == 1.0
     assert "bin_width" not in predictions["digit_1"]
+    assert predictions["digit_1"]["digit"] is None and "digit" not in predictions["analog_1"]

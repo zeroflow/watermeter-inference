@@ -10,6 +10,7 @@ import math
 from typing import Dict, List, Optional, Tuple
 
 from .findings import note, to_finding
+from .whole_number import find_whole_number, to_digits
 
 logger = logging.getLogger(__name__)
 
@@ -44,11 +45,6 @@ def get_position_ids(config: Dict) -> Tuple[List[str], List[str]]:
         arrow_ids = [f"analog_{i + 1}" for i in range(analog_count)]
 
     return digit_ids, arrow_ids
-
-
-# A wheel showing the next/previous integer is only an early/late roll when the
-# arrow fraction is this close to the wrap (0.1 dial at >= 8 or < 2).
-ROLL_WINDOW = 0.2
 
 
 def _round_half_up(x: float) -> int:
@@ -93,76 +89,42 @@ def arrow_pair_deviations(arrows: List[float], ints: List[int]) -> List[float]:
     return [min(diff, 10 - diff) for diff in diffs]
 
 
-def _to_digits(value: int, count: int) -> List[int]:
-    value %= 10**count
-    return [int(c) for c in str(value).zfill(count)]
+SURE = 0.8  # confidence that makes a digit clear if the classifier did not say which digit it has read
 
 
-def _matches(raw_digits: List[Optional[int]], candidate: List[int]) -> bool:
-    return all(r is None or r == c for r, c in zip(raw_digits, candidate))
-
-
-def resolve_digits(
-    raw_digits: List[Optional[int]],
-    frac: float,
-    previous_value: Optional[float],
-    has_arrows: bool,
-    notes: List[str],
-    digit_ids: Optional[List[str]] = None,
-) -> Optional[List[int]]:
-    """Resolve the integer part. ``None`` entries are NAN digits. Returns None if unresolvable."""
-    count = len(raw_digits)
-    ids = digit_ids or [f"digit_{i + 1}" for i in range(count)]
-    if count == 0:
-        return []
-    has_nan = any(d is None for d in raw_digits)
-
-    if previous_value is None or not has_arrows:
-        if has_nan:
-            nan_id = ids[raw_digits.index(None)]
-            notes.append(
-                note("unresolved NAN digit without carry context", "digit_unresolved", position=nan_id, value="NAN")
-            )
-            return None
-        return [int(d) for d in raw_digits if d is not None]
-
-    p_int = int(math.floor(previous_value))
-    p_frac = previous_value - p_int
-    expected = p_int + 1 if frac < p_frac - 0.5 else p_int
-
-    chosen: Optional[int] = None
-    if _matches(raw_digits, _to_digits(expected, count)):
-        chosen = expected
-    elif frac >= 1 - ROLL_WINDOW and _matches(raw_digits, _to_digits(expected + 1, count)):
-        chosen = expected
-    elif frac < ROLL_WINDOW and expected > 0 and _matches(raw_digits, _to_digits(expected - 1, count)):
-        chosen = expected
-
-    if chosen is not None:
-        resolved = _to_digits(chosen, count)
-        if resolved != raw_digits:
-            shown = "".join("?" if d is None else str(d) for d in raw_digits)
-            used = "".join(map(str, resolved))
-            changed = [i for i in range(count) if raw_digits[i] != resolved[i]]
-            notes.append(
-                note(
-                    f"integer part from carry context: {shown} → {used}",
-                    "digits_from_dials",
-                    position=ids[changed[-1]],
-                    value="NAN" if raw_digits[changed[-1]] is None else str(raw_digits[changed[-1]]),
-                    expected=str(resolved[changed[-1]]),
-                    shown=shown,
-                    used=used,
-                )
-            )
-        return resolved
-    if has_nan:
-        nan_id = ids[raw_digits.index(None)]
-        notes.append(
-            note("NAN digit inconsistent with previous value", "digit_contradicts", position=nan_id, value="NAN")
-        )
+def _read_digit(prediction: Dict, config: Dict) -> Optional[int]:
+    """The digit that counts as read, or None if the model has no clear favourite among the digits."""
+    if "digit" in prediction:
+        return None if prediction["digit"] is None else int(prediction["digit"])
+    needed = min(config.get("inference", {}).get("confidence_threshold", SURE), SURE)
+    if prediction["class"] == "NAN" or prediction.get("confidence", 1.0) < needed:
         return None
-    return [int(d) for d in raw_digits if d is not None]
+    return int(prediction["class"])
+
+
+def _open_number_note(
+    predictions: Dict[str, Dict],
+    digit_ids: List[str],
+    read: List[Optional[int]],
+    frac: float,
+    possible: List[int],
+) -> str:
+    """Why the whole number stays open. It names the digit that would decide."""
+    count = len(read)
+    ambiguous = len(possible) > 1
+    if ambiguous:
+        low, high = (to_digits(number, count) for number in possible[:2])
+        i = max(i for i in range(count) if low[i] != high[i])
+    else:
+        i = read.index(None) if None in read else count - 1
+    position = digit_ids[i]
+    cls = str(predictions[position]["class"])
+    if ambiguous:
+        values = [round(number % 10**count + frac, 4) for number in possible[:2]]
+        text = f"{position} does not decide between {values[0]:.4f} and {values[1]:.4f}"
+        return note(text, "digit_ambiguous", position=position, value=cls, possible=values)
+    unclear = "NAN digit" if cls == "NAN" else f"{position}={cls}"
+    return note(f"{unclear} inconsistent with previous value", "digit_contradicts", position=position, value=cls)
 
 
 def calculate_total(
@@ -170,10 +132,12 @@ def calculate_total(
     predictions: Dict[str, Dict],
     previous_value: Optional[float] = None,
     *,
+    hours: Optional[float] = None,
     log_level: int = logging.INFO,
 ) -> Tuple[Optional[float], Dict]:
     """
-    Calculate the meter total, carry-aware (see docs/plans/2026-10-04-reading-plausibility-cascade-design.md).
+    Calculate the meter total, carry-aware (see docs/plans/2026-10-04-reading-plausibility-cascade-design.md
+    for the dials and whole_number.py for the digits).
 
     Shared implementation used by WatermeterService, CorrectionEngine and the one-shot CLI.
 
@@ -183,13 +147,15 @@ def calculate_total(
             predictions also carry "bin_width" (their class is the floor of the needle position) and are
             centred by half a bin; continuous (regressor/OpenCV) predictions are used as-is.
         previous_value: Last accepted reading, used to resolve NAN digits and rolling wheels.
+        hours: Time since it was accepted; None if unknown. After a gap several whole numbers can be possible.
         log_level: Level of the "Calculated total" line (INFO on the main path, which replay scripts
             parse; hypothesis evaluation such as the correction engine passes DEBUG).
 
     Returns:
         (total or None if unresolvable,
          {"digits": resolved digits, "arrows": arrow floats (centred if discrete), "notes": [...],
-          "findings": the notes as data, "raw_total": float or None})
+          "findings": the notes as data, "raw_total": float or None,
+          "clear": every digit counts as read, "rolled_over": the meter passed its highest value since the previous})
     """
     digit_ids, arrow_ids = get_position_ids(config)
     notes: List[str] = []
@@ -244,7 +210,15 @@ def calculate_total(
     def unresolved() -> Tuple[None, Dict]:
         logger.warning(f"Reading unresolved: {'; '.join(notes)}")
         findings = [to_finding(n) for n in notes]
-        return None, {"digits": [], "arrows": arrows, "notes": notes, "findings": findings, "raw_total": None}
+        return None, {
+            "digits": [],
+            "arrows": arrows,
+            "notes": notes,
+            "findings": findings,
+            "raw_total": None,
+            "clear": False,
+            "rolled_over": False,
+        }
 
     if invalid:
         return unresolved()
@@ -265,19 +239,59 @@ def calculate_total(
                     expected=round(expected[i], 4),
                 )
             )
-    frac = sum(v * 10 ** (-(i + 1)) for i, v in enumerate(ints))
-    digits = resolve_digits(raw_digits, frac, previous_value, bool(arrows), notes, digit_ids)
-    if digits is None:
-        return unresolved()
+    frac = round(sum(v * 10 ** (-(i + 1)) for i, v in enumerate(ints)), len(ints))
+    # Unrounded: the finest dial with its fraction
+    raw_frac = sum(v * 10 ** (-(i + 1)) for i, v in enumerate([*ints[:-1], *arrows[-1:]]))
+    read = [_read_digit(predictions[image_id], config) for image_id in digit_ids]
+    rolled_over = False
+
+    if previous_value is None or not arrows:  # nothing to compare with: the digits count as they are shown
+        if None in raw_digits:
+            position = digit_ids[raw_digits.index(None)]
+            text = "unresolved NAN digit without carry context"
+            notes.append(note(text, "digit_unresolved", position=position, value="NAN"))
+            return unresolved()
+        digits = [d for d in raw_digits if d is not None]
+    else:
+        number, possible = find_whole_number(read, frac, previous_value, hours, config.get("plausibility", {}))
+        if number is None:
+            notes.append(_open_number_note(predictions, digit_ids, read, frac, possible))
+            return unresolved()
+        rolled_over = number >= 10 ** len(read) > previous_value
+        if number < 0:  # a step back across zero: the value stops there
+            number, frac, raw_frac = 0, 0.0, 0.0
+        digits = to_digits(number, len(read))
+        # An unclear digit is shown as the class says; only a different result is worth a note
+        classes = [str(predictions[image_id]["class"]) for image_id in digit_ids]
+        seen = [str(d) if d is not None else "?" if cls == "NAN" else cls for d, cls in zip(read, classes)]
+        used = [str(d) for d in digits]
+        if seen != used:
+            shown_text, used_text = "".join(seen), "".join(used)
+            i = max(i for i in range(len(used)) if seen[i] != used[i])
+            notes.append(
+                note(
+                    f"integer part from carry context: {shown_text} → {used_text}",
+                    "digits_from_dials",
+                    position=digit_ids[i],
+                    value=classes[i],
+                    expected=used[i],
+                    shown=shown_text,
+                    used=used_text,
+                )
+            )
 
     integer = sum(d * 10 ** (len(digits) - 1 - i) for i, d in enumerate(digits))
     total = round(integer + frac, len(arrows))
-    if arrows:
-        coarse = sum(v * 10 ** (-(i + 1)) for i, v in enumerate(ints[:-1]))
-        raw_total = integer + coarse + arrows[-1] * 10 ** (-len(arrows))
-    else:
-        raw_total = float(integer)
+    raw_total = float(integer + raw_frac)
 
     logger.log(log_level, f"Calculated total: {total:.4f} m³")
     findings = [to_finding(n) for n in notes]
-    return total, {"digits": digits, "arrows": arrows, "notes": notes, "findings": findings, "raw_total": raw_total}
+    return total, {
+        "digits": digits,
+        "arrows": arrows,
+        "notes": notes,
+        "findings": findings,
+        "raw_total": raw_total,
+        "clear": None not in read,
+        "rolled_over": rolled_over,
+    }

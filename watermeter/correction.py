@@ -264,6 +264,7 @@ class CorrectionEngine:
                 old_conf = pred["confidence"]
                 pred["class"] = best_alt["class"]
                 pred["confidence"] = best_alt["confidence"]
+                pred.pop("digit", None)  # it belongs to the class before
                 pred["corrected_from"] = old_class
                 pred["corrected_confidence"] = old_conf
                 pred["correction_signals"] = best_score

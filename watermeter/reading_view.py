@@ -156,12 +156,28 @@ def _digit_unresolved(f: dict, c: _Context) -> Item:
     )
 
 
+_ENDS_ALONE = "Readings count again when the digit is clear."
+_ENTER_NOW = "To end this now, enter the value of the meter on the Config page."
+
+
+def _digit_ambiguous(f: dict, c: _Context) -> Item:
+    position = c.label(f["position"])
+    low, high = f["possible"]
+    return Item(
+        f"{position} is not certain",
+        f"{position} can be between two digits. Since the last accepted value, {c.number(low)} and {c.number(high)} "
+        f"are both possible. {_ENDS_ALONE}",
+        _ENTER_NOW,
+        f["position"],
+    )
+
+
 def _digit_contradicts(f: dict, c: _Context) -> Item:
     position = c.label(f["position"])
     return Item(
-        f"{position} is between two digits",
-        f"{position} shows no clear digit, and the other digits do not fit the last value.",
-        "Compare the images with the meter. If the value is wrong, correct it on the Config page.",
+        f"{position} is not certain",
+        f"{position} shows no clear digit or is just turning, and the digits do not fit the last value. {_ENDS_ALONE}",
+        _ENTER_NOW,
         f["position"],
     )
 
@@ -310,6 +326,7 @@ SENTENCES: dict[str, Callable[[dict, _Context], Item]] = {
     "half_mismatch": _half_mismatch,
     "digits_from_dials": _digits_from_dials,
     "digit_unresolved": _digit_unresolved,
+    "digit_ambiguous": _digit_ambiguous,
     "digit_contradicts": _digit_contradicts,
     "not_read": _not_read,
     "low_confidence": _low_confidence,
@@ -334,9 +351,10 @@ SENTENCES: dict[str, Callable[[dict, _Context], Item]] = {
 _FIRST = ("declined", "confirmation_timed_out", "no_models")
 _LEAK = ("possible_leak",)
 _POSITIONS = ("dials_mismatch", "half_mismatch", "digits_from_dials", "corrected", "digit_unresolved")
-_POSITIONS += ("digit_contradicts", "not_read")
+_WAITS_FOR_DIGIT = ("digit_ambiguous", "digit_contradicts")
+_POSITIONS += (*_WAITS_FOR_DIGIT, "not_read")
 _LOW_CONFIDENCE = ("low_confidence",)
-_PREVENTS = ("digit_unresolved", "digit_contradicts", "not_read", "below_previous", "jump_too_high", "flow_too_high")
+_PREVENTS = ("digit_unresolved", *_WAITS_FOR_DIGIT, "not_read", "below_previous", "jump_too_high", "flow_too_high")
 # The user decided about the value: this does not need a look
 _BY_HAND = ("manual_value", "corrected_by_user")
 # Worth knowing, but nothing to do: a note does not need a look either
@@ -391,6 +409,8 @@ def _rejected(state: dict, findings: list[dict], context: _Context) -> tuple[Ite
     action = "Compare the images with the meter. "
     if value is not None:
         action += f"If {context.number(value)} is right, set it on the Config page."
+    elif context.value and any(f.get("kind") in _WAITS_FOR_DIGIT for f in causes):
+        action += _ENTER_NOW
     elif context.value:
         action += "If the value is wrong, correct it on the Config page."
     else:

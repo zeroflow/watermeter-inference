@@ -176,7 +176,7 @@ def test_mqtt_reset_during_a_reading_runs_before_the_waiting_reading(service, ca
         service.previous_value = 1.0
         service.processing_lock = asyncio.Lock()
         baselines = []
-        service.evaluate_plausibility.side_effect = lambda total: (
+        service.evaluate_plausibility.side_effect = lambda total, raw_values: (
             baselines.append(service.previous_value) or service.evaluate_plausibility.return_value
         )
         publisher = make_publisher(service)
@@ -393,7 +393,7 @@ def test_restart_keeps_the_consumption_rate(config_file, tmp_path):
     after = WatermeterService(str(config_file))
     assert after._rate_tracker.history == before._rate_tracker.history
     assert after._check_sustained_consumption()
-    verdict = after.evaluate_plausibility(1.7)
+    verdict = after.evaluate_plausibility(1.7, {})
     assert not verdict.is_valid and "avg: 4.00" in verdict.warnings[0]
 
 

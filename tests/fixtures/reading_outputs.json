@@ -108,10 +108,10 @@
   "total_value": 12.2,
   "warnings": [
    "Reverse detected: 12.3000 → 12.2000",
-   "STUCK: 5 consecutive rejections. Previous value: 12.3000, Current: 12.2000. Consider using /reset if previous value is incorrect."
+   "STUCK: 5 consecutive rejections. Previous value: 12.3000, Current: 12.2000. If the previous value is wrong, enter the right one on the Config page."
   ],
   "published": 1,
-  "sha256": "44fe6ea27031364122ce4e0179c8dcb780503671d27777135adae9beb1b45b6b"
+  "sha256": "2810369a03e02951f366d627bcf1f618017c9ef5c1abfc87964b91355aa28857"
  },
  "rejected: lower value taken over": {
   "status": "warning",
@@ -124,79 +124,79 @@
  },
  "rejected: jump": {
   "status": "rejected",
-  "total_value": 15.9,
+  "total_value": 12.2,
   "warnings": [
-   "Change per reading too high: 3.7000 m³ (max: 0.15)"
+   "digit_3=5 inconsistent with previous value"
   ],
   "published": 1,
-  "sha256": "02bc6f08c883f36dff95dcbd54d44c2f7f5cc2e0c61de93b0db033f374be8f69"
+  "sha256": "ac066910a266545c017e5aeb1f53e8cf1a27b75f5ea23f06e35638094403e22c"
  },
  "rejected: digit between two": {
   "status": "rejected",
-  "total_value": 15.9,
+  "total_value": 12.2,
   "warnings": [
    "NAN digit inconsistent with previous value"
   ],
   "published": 1,
-  "sha256": "b6fbaa378d8d20d77985c50e93c99d749489e661af87aa42eeefcd4d570df13f"
+  "sha256": "744f89d3e16c14264d98c9fea15094c6cb3f98ffa3d854ed6bb9ba1c88846dc9"
  },
  "rejected: digit failed": {
   "status": "rejected",
-  "total_value": 15.9,
+  "total_value": 12.2,
   "warnings": [
    "digit_2: inference error"
   ],
   "published": 1,
-  "sha256": "e4ec64b08b987cb3f57fb3c3fe4cbaee3f9bb4008552719c2553e7b919937d77"
+  "sha256": "617e9bcf599daaa9c0483cdfc3f38c7d2f14c0496ca62e26d719df09cee6c1c8"
  },
  "rejected: digit unreadable": {
   "status": "rejected",
-  "total_value": 15.9,
+  "total_value": 12.2,
   "warnings": [
    "digit_2: no reading (?)"
   ],
   "published": 1,
-  "sha256": "aa80aed00593d9b6726689f4d21a4a0fa307689a52db1d5acb7e57c7ce893abc"
+  "sha256": "cd2bf683f9e3d7ba33b387e5008303b06dee5b31d62e123bbb24e129c92a2f89"
  },
  "rejected: digit missing": {
   "status": "rejected",
-  "total_value": 15.9,
+  "total_value": 12.2,
   "warnings": [
    "digit_2: missing prediction",
-   "STUCK: 5 consecutive rejections. Previous value: 12.2000, Current: unresolved. Consider using /reset if previous value is incorrect."
+   "STUCK: 5 consecutive rejections. Previous value: 12.2000, Current: unresolved. If the previous value is wrong, enter the right one on the Config page."
   ],
   "published": 1,
-  "sha256": "bf37b4adf13bf03d89e4ace3666d4258bf78a9ff2dbfa5f689d3edb27ba61025"
+  "sha256": "d952092a72928f1ca46f25c4398cb530ef8bbdfecd74caad5a09517f46e61104"
  },
  "rejected: dial failed": {
   "status": "rejected",
-  "total_value": 15.9,
+  "total_value": 12.2,
   "warnings": [
    "analog_2: inference error",
-   "STUCK: 6 consecutive rejections. Previous value: 12.2000, Current: unresolved. Consider using /reset if previous value is incorrect."
+   "STUCK: 6 consecutive rejections. Previous value: 12.2000, Current: unresolved. If the previous value is wrong, enter the right one on the Config page."
   ],
   "published": 1,
-  "sha256": "a76a4e33a6e6d9753fd36ca5e355949b667cff8028f69b26cc870b25c0b34b8f"
+  "sha256": "fc1862dc12f37537aa8ea37020c5beb7c257d8c78f74523904a983560e93715e"
  },
  "rejected: dial unreadable": {
   "status": "rejected",
-  "total_value": 15.9,
+  "total_value": 12.2,
   "warnings": [
    "analog_2: no reading (NaN)",
-   "STUCK: 7 consecutive rejections. Previous value: 12.2000, Current: unresolved. Consider using /reset if previous value is incorrect."
+   "STUCK: 7 consecutive rejections. Previous value: 12.2000, Current: unresolved. If the previous value is wrong, enter the right one on the Config page."
   ],
   "published": 1,
-  "sha256": "3c347340d59c044a8100e88a3fd1664bef11049f7a81513761978305ca85a978"
+  "sha256": "acd78c5ec12ad724542eac4d5af974d8bd51666f61545f0f207ccc15890c653d"
  },
  "rejected: dial missing": {
   "status": "rejected",
-  "total_value": 15.9,
+  "total_value": 12.2,
   "warnings": [
    "analog_2: missing prediction",
-   "STUCK: 8 consecutive rejections. Previous value: 12.2000, Current: unresolved. Consider using /reset if previous value is incorrect."
+   "STUCK: 8 consecutive rejections. Previous value: 12.2000, Current: unresolved. If the previous value is wrong, enter the right one on the Config page."
   ],
   "published": 1,
-  "sha256": "dc73c815e3de6e9dc702bdd951fd6336f6b8bc6301060cb817fad36cccefa02d"
+  "sha256": "a6a11e9e41f8b63b045bfa9d8864b7a5b68e42e2e1b1265044a58afc8d894d8f"
  },
  "rejected: accepted again": {
   "status": "ok",
@@ -287,10 +287,10 @@
   "total_value": 13.5,
   "warnings": [
    "Change per reading too high: 1.2000 m³ (max: 0.15)",
-   "STUCK: 5 consecutive rejections. Previous value: 12.3000, Current: 13.5000. Consider using /reset if previous value is incorrect."
+   "STUCK: 5 consecutive rejections. Previous value: 12.3000, Current: 13.5000. If the previous value is wrong, enter the right one on the Config page."
   ],
   "published": 1,
-  "sha256": "7cfd43c6f3e8db672192a71e5c8f38913873137b7b8f3d3e851ceb575c566c6a"
+  "sha256": "c5a268cb0070ae9fc1ad49d5f1ea163e0b9e9aa12f957dda92a3142a6ad89fbb"
  },
  "higher after downtime: higher 6": {
   "status": "warning",
@@ -300,6 +300,22 @@
   ],
   "published": 1,
   "sha256": "8b8ad3c50fa64f934c7edf3f1442f5b495d55bc770759cdd8b0964de409fb420"
+ },
+ "two values after downtime: accepted": {
+  "status": "ok",
+  "total_value": 12.3,
+  "warnings": [],
+  "published": 1,
+  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+ },
+ "two values after downtime: two values possible": {
+  "status": "rejected",
+  "total_value": 12.3,
+  "warnings": [
+   "digit_3 does not decide between 13.9500 and 14.9500"
+  ],
+  "published": 1,
+  "sha256": "283f9e639ddcac72b7fce926f73f6145c30d63e21d305df46e9312fccddd41f2"
  },
  "consumption: accepted": {
   "status": "ok",
@@ -385,11 +401,21 @@
   "status": "warning",
   "total_value": 12.3,
   "warnings": [
-   "Corrected digit_3: 1→2 (conf=0.50→0.40, signals=1/1)",
-   "Low confidence: digit_3 = 2 (40.0%)"
+   "integer part from carry context: 011 → 012",
+   "Low confidence: digit_3 = 1 (50.0%)"
   ],
   "published": 1,
-  "sha256": "0a234e52727053dc05f58b4ebbb86e143590910a1b54415ffc2b90bbbdb30a03"
+  "sha256": "f0b1f4bdcab6c7592f564c1b63100b1b3e68bd3407193e444b7ffaa508530b6b"
+ },
+ "corrected: dial corrected": {
+  "status": "warning",
+  "total_value": 12.3,
+  "warnings": [
+   "Corrected analog_1: 2.1→3.1 (conf=0.50→0.40, signals=1/1)",
+   "Low confidence: analog_1 = 3.1 (40.0%)"
+  ],
+  "published": 1,
+  "sha256": "da56e14c84d58714bcfc4171d4ac238c576528202ca73558828106406aa9ad99"
  },
  "confirmation: accepted": {
   "status": "ok",

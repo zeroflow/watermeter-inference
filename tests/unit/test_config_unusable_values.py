@@ -224,7 +224,7 @@ def run(config, tmp_path, monkeypatch):
         service._pending_confirmation = None
         if service._setup_missing():
             return None  # nothing is read, and Home and Home Assistant say so
-        assert pending or failure or service.current_state["status"] == "rejected"
+        assert pending or failure or service.current_state["status"] in ("rejected", "warning")
         return f"reading: {failure} {service.current_state.get('failure_detail')}" if failure else None
 
     async def steps(bad):

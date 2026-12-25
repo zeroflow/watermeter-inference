@@ -240,6 +240,11 @@ async def _higher_after_downtime(b):
         yield f"higher {number + 1}", b.read(digits=("0", "1", "3"), dials=("5.0", "0.0", "0.0", "0.0"), after=3600)
 
 
+async def _two_values_after_downtime(b):
+    yield "accepted", b.read()
+    yield "two values possible", b.read(digits=("0", "1", "4"), dials=("9.5", "5.0", "0.0", "0.0"), after=5 * 86400)
+
+
 async def _consumption(b):
     yield "accepted", b.read()
     yield "high without history", b.read(dials=("4.0", "0.0", "0.0", "0.0"), after=60)
@@ -258,6 +263,8 @@ async def _too_fast(b):
 async def _corrected(b):
     yield "accepted", b.read()
     yield "digit corrected", b.read(digits=("0", "1", "1"), confidence={"digit_3": 0.5}, top_k=ALTERNATIVE)
+    alternative = {"analog_1": [{"class": "3.1", "confidence": 0.4}]}
+    yield "dial corrected", b.read(dials=("2.1", "0.0", "0.0", "0.0"), confidence={"analog_1": 0.5}, top_k=alternative)
 
 
 async def _confirmation(b):
@@ -302,6 +309,7 @@ SCENARIOS = {
     "rolling digit": (_rolling_digit, {}),
     "first reading unresolved": (_first_reading_unresolved, {}),
     "higher after downtime": (_higher_after_downtime, {}),
+    "two values after downtime": (_two_values_after_downtime, {}),
     "consumption": (_consumption, {}),
     "too fast": (_too_fast, {}),
     "corrected": (_corrected, {"correction": SIGNALS}),

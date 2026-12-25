@@ -53,10 +53,13 @@ The unlimited clamp in `publish_to_mqtt` is replaced by this rule. The rule (`pu
 
 A new cycle is detected when the rule is applied, from the last published value:
 
-- it falls by more than half of the meter's range (10 to the number of digits), or
+- the accepted reading has passed the highest value of the meter (D4 knows this, because it counts on past the range),
+- it falls from the last tenth of the meter's range (10 to the number of digits) by more than half of the range, or
 - the owner has reset the value and the new one is below 90 % of the last published.
 
-Then `last_reset` becomes the current time with its offset. It is stored and sent with every message from then on, never before the first cycle. Any other fall is a correction. The first rule also works for meters with dials only, whose range is 1, and repairs an install that is stuck at its maximum since a rollover.
+Then `last_reset` becomes the current time with its offset. It is stored and sent with every message from then on, never before the first cycle. Any other fall is a correction. The first rule also works for meters with dials only, whose range is 1, and for a rollover during a downtime, however large the fall is. The second one is for the cases where only the value is known: a rollover entered by hand, a meter without dials, and an install that is stuck at its maximum since a rollover.
+
+Group 1 had only "falls by more than half of the range". Then 712 corrected to 112 counted as a rollover, and the statistics gained 112 instead of losing 600. "Ends near zero" is not required, because a stuck install can have gone on for a long time. **What remains:** a value from the last tenth that was wrong by more than half of the range, such as 912 corrected to 112, still counts as a rollover. The value alone cannot tell the two apart.
 
 | Alternative | Why not |
 |---|---|
@@ -88,6 +91,16 @@ The digits classifier returns, besides class and confidence, the digit it has re
 | Require confidence only for a re-anchor | A second rule for the same question |
 | Use the two most likely digits of a NAN wheel | A confident NAN leaves only noise for the rest |
 
+Measured on all labelled digits of the archive (2,877 digits and 1,150 images of a wheel between two digits). The debug model was trained on many of them, so its numbers are an upper bound:
+
+| | debug model | pretrained model |
+|---|---|---|
+| Digits that count as read | 2,865 (99.6 %), 1 of them wrong | 1,569 (55 %), 673 of them wrong |
+| For comparison: confidence of the class ≥ 0.8 | 2,700 (93.8 %), 1 wrong | 1,569, 673 wrong |
+| Wheels between two digits that count as a digit | 20 (1.7 %) | 538 (47 %) |
+
+The rule gains the digits that a turning wheel blurs, at no cost in errors. It does not help against the pretrained model, which was trained on synthetic images only, never says NAN here and is wrong with high confidence. The README already warns not to trust its readings.
+
 A prediction without this field (a corrected one, or a test) counts with a confidence of at least 0.8, or below that if `inference.confidence_threshold` is lower. Meters without dials keep today's digit rule, but an unclear digit does not count for a re-anchor.
 
 ### D4: One function decides the whole number
@@ -96,13 +109,19 @@ A prediction without this field (a corrected one, or a test) counts with a confi
 `possible_use = max(max_rate_per_reading, max_rate_per_hour / 10 × hours)`: with the defaults 0.15 m³ per reading and 3.6 m³ per day. Another whole m³ is thus possible after about six hours.
 
 1. If nothing has moved (within `reverse_tolerance`) and the digits fit, the value is the same.
-2. Collect every `k` that fits and lies between the previous value and `possible_use` above it.
+2. Collect every `k` that fits and lies between the previous value and `possible_use` above it. The number just below the previous value also counts if it fits and the step back is at most `max_rate_per_reading`: the previous value may have been a little too high.
 3. **One:** take it.
 4. **Several:** if all digits are read and `f` lies between 0.1 and 0.9, take the number they show. Otherwise refuse, reason `digit_ambiguous`.
-5. **None:** take the number just below the previous value if it fits and the step back is at most `max_rate_per_reading`. Otherwise take the next one above it if it fits. The plausibility check judges both.
+5. **None:** take the next one above the previous value if it fits. The plausibility check judges it.
 6. **Still none:** the digits as shown, if all are read and `f` lies between 0.1 and 0.9. Otherwise refuse, reason `digit_contradicts`.
 
-An accepted value at or above the range is reduced by it. A meter with dials only takes the first candidate, because it cannot show more.
+A value at or above the range is reduced by it, and the reading is marked as a rollover for the plausibility check and D1. A step back across zero stops at 0. A meter with dials only takes the first candidate that is not a step back, because it cannot show more.
+
+The first plan looked at the number below only if no other one was possible. After a gap, a step back of 0.05 with the wheel between two digits would then have been read as almost 1 m³ of use.
+
+The rules are in `whole_number.py`. Tested for every hundredth, 1 to 4 dials, wheels that turn early, exactly or late, and also across 999: with 5 minutes since the last reading every result is right and none is refused; after 5 hours and 5 days it is right or refused.
+
+**Limit of rule 1:** dials that stand where they stood count as no use, also after a gap in which exactly 1 or 2 m³ were used and the wheel cannot be read. With four dials that is very unlikely. With a single dial it happens in about one of ten such gaps.
 
 The time is unknown without a stored time, or if that lies in the future (wrong clock). It then counts as one day.
 
@@ -214,6 +233,15 @@ Invented household (0.45 m³ a day, misreads in 1.4 % of the readings, four kind
 | every hour, normal | 11.2–11.4 % → 11.9–12.0 % | 2.0–2.4 % → 1.8–2.0 % |
 
 After a gap the longest refusal was 21 hours at 5 minutes, at most 18 hours before. The remaining wrong cases are gaps with fast flow and wheels that turn earlier than 0.9.
+
+### After group 2 (D3 and D4, without D2)
+
+The planner's scripts, run on the code before group 2 and after it:
+
+- **Archive:** the same readings are accepted and refused as before (calibrated 5 refused, model 112, opencv 0). No digit error occurs in it, so D3 and D4 change nothing there; the steps of 0.1 m³ wait for D2.
+- **Debug log:** 4 m³ too low for 6.6 hours, 1.6 of them without a problem reported → 0.4 hours, all reported.
+- **Invented household, off by more than 0.5 m³ without a problem reported:** every minute 0–40 % → 0 %; every 5 minutes 0–12 % → 0 %; every 5 minutes with gaps 0.1–12 % → 0.05–0.13 %; every hour 3.2–3.8 % → 2.7–3.1 %. (The numbers before include the high-water mark, as in the table above.)
+- **Refused:** every minute 3.0–3.8 % → 2.1 %; every 5 minutes 3.3–3.5 % → 2.4 %; with gaps 3.3–3.6 % → 2.5–3.2 %. The longest refusal after a gap was 19 hours at 5 minutes.
 
 ## Risks / Trade-offs
 

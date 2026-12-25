@@ -444,6 +444,8 @@ class WatermeterService:
                     }
                     if "bin_width" in result:
                         predictions[image_id]["bin_width"] = result["bin_width"]
+                    if "digit" in result:
+                        predictions[image_id]["digit"] = result["digit"]
                 else:
                     result = get_inference_service().predict_from_bytes(image_class, image_bytes, image_id=image_id)
                     predictions[image_id] = {
@@ -455,6 +457,8 @@ class WatermeterService:
                     }
                     if "bin_width" in result:  # discrete classifier arrows: floored class bin (calculate_total)
                         predictions[image_id]["bin_width"] = result["bin_width"]
+                    if "digit" in result:  # the digit that counts as read, see whole_number.py
+                        predictions[image_id]["digit"] = result["digit"]
                 logger.debug(f"{image_id}: {result['class']} ({result['confidence']:.3f})")
             except Exception as e:
                 logger.error(f"Inference failed for {image_id}: {e}")
@@ -472,14 +476,23 @@ class WatermeterService:
 
     def calculate_total(self, predictions: Dict[str, Dict]) -> Tuple[Optional[float], Dict]:
         """Carry-aware total using the last accepted value as context (None if unresolvable)."""
-        return _calculate_total_impl(self.config, predictions, previous_value=self.previous_value)
+        hours = None
+        if self.last_update_time is not None:
+            hours = (datetime.now() - self.last_update_time).total_seconds() / 3600
+        return _calculate_total_impl(self.config, predictions, previous_value=self.previous_value, hours=hours)
 
-    def evaluate_plausibility(self, new_value: float) -> PlausibilityResult:
+    def evaluate_plausibility(self, new_value: float, raw_values: Dict) -> PlausibilityResult:
         """Plausibility verdict plus the baseline to adopt (held / new / re-anchored value)."""
-        return self._plausibility_checker.evaluate(new_value, self.previous_value, self.last_update_time)
+        return self._plausibility_checker.evaluate(
+            new_value,
+            self.previous_value,
+            self.last_update_time,
+            clear=raw_values.get("clear", True),
+            rolled_over=raw_values.get("rolled_over", False),
+        )
 
     def _reset_reanchor_candidates(self) -> None:
-        """Drop re-anchor candidates (reset, manual set, or a non-reverse rejection)."""
+        """Drop re-anchor candidates (reset, manual set)."""
         if hasattr(self, "_plausibility_checker"):
             self._plausibility_checker.reset_reanchor()
 
@@ -941,7 +954,6 @@ class WatermeterService:
                         is_valid=False, warnings=resolution_notes or ["Reading could not be resolved"]
                     )
                     resolution_notes = []  # already carried as rejection reasons
-                    self._reset_reanchor_candidates()  # spec A2: non-reverse rejection
                 else:
                     # 3b. Value correction (BL-04)
                     correction_warnings = self.correct_predictions(predictions, total_value, raw_values)
@@ -957,9 +969,8 @@ class WatermeterService:
                     if total_value is None:
                         plausibility = PlausibilityResult(is_valid=False, warnings=resolution_notes)
                         resolution_notes = []
-                        self._reset_reanchor_candidates()  # spec A2: non-reverse rejection
                     else:
-                        plausibility = self.evaluate_plausibility(total_value)
+                        plausibility = self.evaluate_plausibility(total_value, raw_values)
 
                 self._set_failure(None)
                 is_valid = plausibility.is_valid
@@ -1078,7 +1089,8 @@ class WatermeterService:
                     )
                     # An unconfirmed value is not stored: a restart goes back to the last confirmed one
                     if not confirmation_reason:
-                        follow_accepted(self._state, accepted_value, self.config)
+                        rolled_over = raw_values.get("rolled_over", False)
+                        follow_accepted(self._state, accepted_value, self.config, rolled_over=rolled_over)
                         self._save_state()
                     if confirmation_reason:
                         # Hold HA publish -- store snapshots for revert on reject/timeout
@@ -1142,7 +1154,7 @@ class WatermeterService:
                         stuck_msg = note(
                             f"STUCK: {self.consecutive_rejections} consecutive rejections. "
                             f"Previous value: {prev_shown}, Current: {shown}. "
-                            f"Consider using /reset if previous value is incorrect.",
+                            f"If the previous value is wrong, enter the right one on the Config page.",
                             "rejected_in_a_row",
                             count=self.consecutive_rejections,
                         )
