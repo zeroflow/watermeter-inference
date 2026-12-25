@@ -24,7 +24,7 @@ Constraints from the code:
 Alternative: convert everything in one commit. Rejected, because each push is published and the change is too large to review at once.
 
 ### D2: `_theme.html` loads all shared head assets
-It is already in the head of every page and a test enforces that. It gets the stylesheets, font preload and favicon, all with `?v={{ build_id() }}`. Page scripts get the same suffix. Today only Home has it, so other pages could combine new HTML with cached CSS after an update.
+It is already in the head of every page and a test enforces that. It gets the stylesheets, font preload and favicon, all with `?v={{ build_id() }}`. Page scripts get the same suffix. Font files and htmx carry the version of their package in the file name instead: a preload only counts if its URL is the one in the stylesheet, and a stylesheet cannot contain the build id. Today only Home has it, so other pages could combine new HTML with cached CSS after an update.
 
 The theme keeps its `localStorage` key and `data-theme` attribute. `auto` works with the delivered selectors.
 

@@ -102,15 +102,15 @@ function submitForTraining(id, imageBase64, model, nextImageBase64 = null) {
     .then(data => {
         const msg = document.getElementById('status-message');
         if (data.success) {
-            msg.textContent = `✅ ${data.message}`;
+            msg.textContent = data.message;
         } else {
-            msg.textContent = `⚠️ ${data.message}`;
+            msg.textContent = data.message;
         }
         hideStatusMessage();
     })
     .catch(error => {
         const msg = document.getElementById('status-message');
-        msg.textContent = `❌ Could not submit the image: ${error}`;
+        msg.textContent = `Could not submit the image: ${error}`;
         hideStatusMessage();
         console.error('Error submitting for training:', error);
     });

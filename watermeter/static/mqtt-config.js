@@ -98,14 +98,13 @@ const MqttConfig = (function () {
         if (!btn) return;
         btn.addEventListener('click', function () {
             const input = document.getElementById('mqtt-password');
-            const eye = document.getElementById('mqtt-password-eye');
             if (!input) return;
             if (input.type === 'password') {
                 input.type = 'text';
-                if (eye) eye.textContent = '\uD83D\uDE48'; // see-no-evil as "hide" indicator
+                btn.textContent = 'Hide';
             } else {
                 input.type = 'password';
-                if (eye) eye.textContent = '\uD83D\uDC41\uFE0F';
+                btn.textContent = 'Show';
             }
         });
     }
@@ -451,7 +450,7 @@ const MqttConfig = (function () {
 
         if (!broker) {
             if (resultEl) {
-                resultEl.textContent = '\u274c Broker address is required.';
+                resultEl.textContent = 'Broker address is required.';
                 resultEl.className = 'error';
             }
             return;
@@ -476,7 +475,7 @@ const MqttConfig = (function () {
 
             if (data.success) {
                 const warned = data.warnings && data.warnings.length > 0;
-                let msg = (warned ? '\u26a0\ufe0f ' : '\u2705 ') + (data.message || 'Connection successful.');
+                let msg = data.message || 'Connection successful.';
                 if (warned) {
                     msg += ' Warnings: ' + data.warnings.join('; ');
                 }
@@ -486,14 +485,14 @@ const MqttConfig = (function () {
                 }
             } else {
                 if (resultEl) {
-                    resultEl.textContent = '\u274c ' + (data.message || 'Connection failed.');
+                    resultEl.textContent = data.message || 'Connection failed.';
                     resultEl.className = 'error';
                 }
                 _askForPassword(data);
             }
         } catch (e) {
             if (resultEl) {
-                resultEl.textContent = '\u274c Connection error: ' + e.message;
+                resultEl.textContent = 'Connection error: ' + e.message;
                 resultEl.className = 'error';
             }
         } finally {

@@ -1,11 +1,10 @@
+{% import '_icons.html' as icons %}
 <!DOCTYPE html>
 <html lang="en" data-theme="auto" data-auto-reload>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Water Meter Dashboard</title>
-    <link rel="stylesheet" href="/static/style.css?v={{ build_id() }}">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💧</text></svg>">
     <script src="/static/vendor/htmx-1.9.10.min.js"></script>
     {% include '_theme.html' %}
 </head>
@@ -13,7 +12,7 @@
     {% include '_nav.html' %}
     <div class="container">
         <header>
-            <h1>🌊 AI Water Meter Dashboard</h1>
+            <h1>AI Water Meter Dashboard</h1>
             <div class="header-actions">
                 {% if models_loaded %}
                 <button
@@ -21,11 +20,11 @@
                     hx-target="#status-message"
                     hx-swap="innerHTML"
                     class="btn btn-primary">
-                    🔄 Read Now
+                    {{ icons.icon('refresh-cw') }} Read Now
                 </button>
                 {% else %}
                 <button class="btn btn-primary" disabled title="No models loaded -- train or import a model first">
-                    🔄 Read Now
+                    {{ icons.icon('refresh-cw') }} Read Now
                 </button>
                 {% endif %}
                 <label class="toggle">
@@ -48,7 +47,7 @@
         {# Lives OUTSIDE the swap target so its open/closed state survives HTMX swaps #}
         {# and so the metrics poller doesn't get re-triggered every 5s. #}
         <details class="pipeline-health" id="pipeline-health">
-            <summary>📊 Pipeline Health</summary>
+            <summary>Pipeline Health</summary>
             <div class="health-body" id="pipeline-health-body" data-metrics-url="/api/metrics">
                 <p class="hint">Loading metrics…</p>
             </div>

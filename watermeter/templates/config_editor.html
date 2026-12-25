@@ -4,8 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Config Editor - AI Water Meter</title>
-    <link rel="stylesheet" href="/static/style.css">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💧</text></svg>">
     {% include '_theme.html' %}
     <style>
         .editor-container {
@@ -51,7 +49,7 @@
         }
 
         .editor-status.error {
-            color: var(--error);
+            color: var(--danger-text);
         }
 
         #editor {
@@ -64,7 +62,7 @@
             padding: 8px 20px;
             font-size: 14px;
             font-weight: 600;
-            color: white;
+            color: var(--text-on-primary);
             background: var(--primary);
             border: none;
             border-radius: 6px;
@@ -77,12 +75,10 @@
         }
 
         .save-btn:disabled {
-            background: #9ca3af;
+            background: transparent;
+            color: var(--text-light);
+            border: 1px solid var(--border);
             cursor: not-allowed;
-        }
-
-        .save-btn.saving {
-            background: #6b7280;
         }
 
         .reload-btn {
@@ -101,18 +97,6 @@
             background: var(--bg-light);
         }
 
-        .back-link {
-            color: white;
-            text-decoration: none;
-            font-size: 14px;
-            opacity: 0.9;
-            transition: opacity 0.2s;
-        }
-
-        .back-link:hover {
-            opacity: 1;
-        }
-
         .editor-info {
             display: flex;
             align-items: center;
@@ -125,7 +109,7 @@
             padding: 2px 6px;
             background: var(--bg-alt);
             border-radius: 4px;
-            font-family: monospace;
+            font-family: var(--font-mono);
             font-size: 12px;
         }
 
@@ -136,7 +120,6 @@
             padding: 12px 20px;
             border-radius: 8px;
             font-weight: 500;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
             z-index: 1000;
             display: none;
             animation: slideUp 0.3s ease;
@@ -210,7 +193,7 @@
             border: none;
             border-radius: 0 0 8px 8px;
             resize: none;
-            font-family: monospace;
+            font-family: var(--font-mono);
             font-size: 14px;
             color: var(--text-dark);
             background: var(--bg-surface);
@@ -281,7 +264,7 @@
         }
 
         .toggle-switch input:checked + .toggle-slider {
-            background-color: var(--success);
+            background-color: var(--primary);
         }
 
         .toggle-switch input:checked + .toggle-slider:before {
@@ -291,12 +274,12 @@
         .danger-zone {
             margin-top: 32px;
             padding: 20px;
-            border: 1px solid var(--danger);
+            border: 1px solid var(--border);
             border-radius: 8px;
         }
 
         .danger-zone h3 {
-            color: var(--danger-text);
+            color: var(--text-dark);
             margin-bottom: 16px;
             font-size: 16px;
         }
@@ -315,20 +298,19 @@
         }
 
         .btn-danger {
-            background: var(--danger);
-            color: white;
+            background: var(--bg-surface);
+            color: var(--text-dark);
             white-space: nowrap;
             padding: 8px 16px;
             font-size: 14px;
             font-weight: 500;
-            border: none;
+            border: 1px solid var(--border-input);
             border-radius: 6px;
             cursor: pointer;
-            transition: filter 0.2s;
         }
 
         .btn-danger:hover {
-            filter: brightness(0.85);
+            background: var(--bg-inset);
         }
     </style>
 </head>
@@ -364,7 +346,7 @@
                     <div style="display: flex; gap: 8px; align-items: center;">
                         <input type="number" id="meter-value-input"
                                step="0.0001" min="0" placeholder="e.g. 34.8961"
-                               style="width: 160px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; color: var(--text-dark); background: var(--bg-surface);">
+                               style="width: 160px; padding: 8px 12px; border: 1px solid var(--border-input); border-radius: 6px; font-size: 14px; color: var(--text-dark); background: var(--bg-surface);">
                         <button class="btn-danger" onclick="setMeterValue()">
                             Set Value
                         </button>

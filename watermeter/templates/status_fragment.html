@@ -1,3 +1,4 @@
+{% import '_icons.html' as icons %}
 {% if not mqtt_connected %}
 <div class="warnings">
     <p>MQTT not connected — Data will not be sent to Home Assistant.</p>
@@ -10,7 +11,7 @@
 {%- endmacro %}
 {% if health is defined and health.problem %}
 <div class="health-banner" data-reason="{{ health.reason }}">
-    <strong>⚠️ {{ health.message }}</strong>
+    <strong>{{ health.message }}</strong>
     <span>{{ health.hint }}</span>
     {% if health.reason == 'camera_address_refused' %}<a href="/roi-config?setup=1">Change the camera address</a>{% endif %}
     <span class="health-age">{{ reading_age(health.age_seconds) }}</span>
@@ -57,7 +58,7 @@
 
 {% elif status == 'processing' %}
 <div class="loading">
-    <h3>🔄 Processing...</h3>
+    <h3>Processing...</h3>
     <p>Loading and analyzing images</p>
 </div>
 
@@ -74,7 +75,7 @@
         {% endif %}
     </div>
     <div class="meta">
-        <span>🕒 {{ last_update or 'N/A' }}</span>
+        <span>{{ last_update or 'N/A' }}</span>
         <span class="status {{ status }}">{{ status.upper() }}</span>
     </div>
 </div>
@@ -106,7 +107,7 @@
 <!-- Warnings and Errors -->
 {% if warnings and not last_rejected_reasons %}
 <div class="{% if status == 'error' %}error{% else %}warnings{% endif %}">
-    <h3>{% if status == 'error' %}⚠️ Error occurred{% else %}⚠️ Warnings{% endif %}</h3>
+    <h3>{% if status == 'error' %}Error occurred{% else %}Warnings{% endif %}</h3>
     <ul>
         {% for warning in warnings %}
         <li>{{ warning }}</li>
@@ -132,8 +133,8 @@
                 <img src="data:image/jpeg;base64,{{ pred.image_base64 }}" alt="{{ pred.id }}" class="thumbnail">
                 <div class="prediction">{{ pred.class }}</div>
                 <div class="confidence">{{ "%.1f%%"|format(pred.confidence * 100) }}</div>
-                <button class="submit-btn" onclick="submitForTraining('{{ pred.id }}', '{{ pred.image_base64 }}', '{{ pred.model }}')" title="Submit for training">
-                    🔍
+                <button class="submit-btn" onclick="submitForTraining('{{ pred.id }}', '{{ pred.image_base64 }}', '{{ pred.model }}')" title="Submit for training" aria-label="Submit for training">
+                    {{ icons.icon('tag') }}
                 </button>
             </div>
             {% endfor %}
@@ -147,8 +148,8 @@
                 <img src="data:image/jpeg;base64,{{ pred.image_base64 }}" alt="{{ pred.id }}" class="thumbnail">
                 <div class="prediction">{{ pred.class }}</div>
                 <div class="confidence">{{ "%.1f%%"|format(pred.confidence * 100) }}</div>
-                <button class="submit-btn" onclick="submitForTraining('{{ pred.id }}', '{{ pred.image_base64 }}', '{{ pred.model }}', '{{ next_image_b64 }}')" title="Submit for training">
-                    🔍
+                <button class="submit-btn" onclick="submitForTraining('{{ pred.id }}', '{{ pred.image_base64 }}', '{{ pred.model }}', '{{ next_image_b64 }}')" title="Submit for training" aria-label="Submit for training">
+                    {{ icons.icon('tag') }}
                 </button>
             </div>
             {% endfor %}
