@@ -22,6 +22,11 @@ def to_digits(number: int, count: int) -> list[int]:
     return [int(c) for c in str(number % 10**count).zfill(count)] if count else []
 
 
+def wheel_at_rest(fraction: float) -> bool:
+    """The first dial is far enough from zero that the last wheel cannot be turning."""
+    return TURNING <= fraction < 1 - TURNING
+
+
 def _matches(shown: list[int | None], number: int) -> bool:
     return all(s is None or s == d for s, d in zip(shown, to_digits(number, len(shown))))
 
@@ -69,7 +74,7 @@ def find_whole_number(
         possible.insert(0, back)  # the last value may have been a little too high
 
     all_read = None not in shown
-    at_rest = TURNING <= fraction < 1 - TURNING  # the last wheel cannot be turning
+    at_rest = wheel_at_rest(fraction)
     if len(possible) > 1:
         exact = [number for number in possible if _matches(shown, number)] if all_read and at_rest else []
         return (exact[0], []) if exact else (None, possible)

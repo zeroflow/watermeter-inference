@@ -159,7 +159,7 @@ def test_which_digits_count(last, threshold, counts):
     config = {**CONFIG, "inference": {"confidence_threshold": threshold}}
     predictions = {"digit_1": digit("0"), "digit_2": digit("1"), "digit_3": last, "analog_1": {"class": "5.0"}}
     total, raw = calculate_total(config, predictions, 12.3, hours=DAYS)
-    assert total == (17.5 if counts else None) and raw["clear"] is counts
+    assert total == (17.5 if counts else None) and (not raw["unread"]) is counts
 
 
 def test_ambiguous_note_names_the_digit_that_differs():

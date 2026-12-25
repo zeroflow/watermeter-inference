@@ -487,7 +487,7 @@ class WatermeterService:
             new_value,
             self.previous_value,
             self.last_update_time,
-            clear=raw_values.get("clear", True),
+            unread=raw_values.get("unread", ()),
             rolled_over=raw_values.get("rolled_over", False),
         )
 

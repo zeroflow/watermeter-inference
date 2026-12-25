@@ -422,7 +422,7 @@ const resetReadings = () => correctReading(async () => {
     const text = (old.value === null
         ? 'No reading was accepted yet. The collected history is deleted.'
         : `The reading ${old.value} ${old.unit} and its history are forgotten.`) +
-        ' The next reading is accepted unchecked.';
+        ' The first value then counts when three readings in a row agree, or when you enter it here.';
     if (!await confirmCorrection('Reset the reading?', text, 'Reset reading')) return;
     const data = await postAfterReading('/api/reset');
     showMessage(data.message || 'The reading was reset.', 'success');

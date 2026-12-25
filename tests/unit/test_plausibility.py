@@ -98,11 +98,12 @@ class TestCheckConsistency:
 # ---------------------------------------------------------------------------
 
 class TestValidatePlausibility:
-    def test_first_reading_accepted(self, checker, rate_tracker):
-        """No previous value -> accept and add to rate history."""
-        is_valid, warnings = checker.validate_plausibility(
-            new_value=100.0, previous_value=None, last_update_time=None,
-        )
+    def test_first_value_needs_three_readings(self, checker, rate_tracker):
+        """No previous value -> wait for agreeing readings, then add to rate history."""
+        first = {"new_value": 100.3, "previous_value": None, "last_update_time": None}
+        assert not any(checker.validate_plausibility(**first)[0] for _ in range(2))
+        assert len(rate_tracker) == 0
+        is_valid, warnings = checker.validate_plausibility(**first)
         assert is_valid is True
         assert warnings == []
         assert len(rate_tracker) == 1

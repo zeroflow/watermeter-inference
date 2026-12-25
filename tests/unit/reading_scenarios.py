@@ -128,6 +128,11 @@ class Bench:
         for _ in range(10):
             await asyncio.sleep(0)
 
+    async def start(self, value):
+        """Begin with this value, entered by hand: for tests about what follows, not about the first value."""
+        await self.service.set_manual_value(value)
+        await self.settle()
+
     async def read(self, digits=("0", "1", "2"), dials=("3.0", "0.0", "0.0", "0.0"), after=300, **kwargs):
         Clock.advance(after)
         self.camera_works()
@@ -138,6 +143,7 @@ class Bench:
     def camera_works(self):
         aligned = AlignmentResult(success=True, image=MagicMock(), marker_confidences=[0.9, 0.9])
         self.service.fetch_whole_image = AsyncMock(return_value=b"jpeg")
+        self.service.fetch_images = AsyncMock(return_value={"digit_1": (b"d", "digits")})
         self.service.process_whole_image = MagicMock(return_value=({"digit_1": (b"d", "digits")}, aligned))
 
     async def fail(self, kind, after=300):
@@ -200,14 +206,15 @@ ALTERNATIVE = {"digit_3": [{"class": "2", "confidence": 0.4}]}
 
 
 async def _step(b, name, after, **reading):
-    """A step that counts with the third reading; ``after`` is the time of all three together."""
+    """A step, or a first value, that counts with the third reading; ``after`` is the time of all three together."""
     for number in (1, 2):
         yield f"{name}, waits {number}", b.read(after=after // 3, **reading)
     yield name, b.read(after=after // 3, **reading)
 
 
 async def _accepted_with_findings(b):
-    yield "first reading", b.read()
+    async for step in _step(b, "first reading", 300):
+        yield step
     yield "nothing to report", b.read(dials=("3.0", "0.1", "1.0", "0.0"))
     yield "dials do not match", b.read(dials=("3.5", "0.1", "1.0", "0.0"))
     yield "low confidence", b.read(dials=("3.0", "0.1", "1.0", "1.0"), confidence={"digit_3": 0.5, "analog_2": 0.41})
@@ -217,7 +224,8 @@ async def _accepted_with_findings(b):
 
 
 async def _rejected(b):
-    yield "accepted", b.read()
+    async for step in _step(b, "accepted", 300):
+        yield step
     for number in range(5):
         yield f"step back {number + 1}", b.read(dials=("2.0", "0.0", "0.0", "0.0"))
     yield "lower value taken over", b.read(dials=("2.0", "0.0", "0.0", "0.0"))
@@ -233,6 +241,7 @@ async def _rejected(b):
 
 
 async def _rolling_digit(b):
+    yield "start value", b.start(12.98)
     yield "before the roll", b.read(dials=("9.9", "9.0", "0.0", "0.0"))
     yield "digit rolls late", b.read(dials=("0.0", "0.5", "5.0", "0.0"))
     yield "digit between two", b.read(digits=("0", "1", "NAN"), dials=("0.0", "0.6", "6.0", "0.0"))
@@ -240,21 +249,25 @@ async def _rolling_digit(b):
 
 async def _first_reading_unresolved(b):
     yield "no earlier value", b.read(digits=("0", "1", "NAN"))
+    yield "last digit can be turning", b.read(dials=("9.5", "5.0", "0.0", "0.0"))
 
 
 async def _higher_after_downtime(b):
-    yield "accepted", b.read()
+    async for step in _step(b, "accepted", 300):
+        yield step
     for number in range(6):
         yield f"higher {number + 1}", b.read(digits=("0", "1", "3"), dials=("5.0", "0.0", "0.0", "0.0"), after=3600)
 
 
 async def _two_values_after_downtime(b):
-    yield "accepted", b.read()
+    async for step in _step(b, "accepted", 300):
+        yield step
     yield "two values possible", b.read(digits=("0", "1", "4"), dials=("9.5", "5.0", "0.0", "0.0"), after=5 * 86400)
 
 
 async def _consumption(b):
-    yield "accepted", b.read()
+    async for step in _step(b, "accepted", 300):
+        yield step
     async for step in _step(b, "high without history", 60, dials=("4.0", "0.0", "0.0", "0.0")):
         yield step
     yield "running on", b.read(dials=("4.5", "5.0", "0.0", "0.0"), after=900)
@@ -265,14 +278,16 @@ async def _consumption(b):
 
 
 async def _too_fast(b):
-    yield "accepted", b.read()
+    async for step in _step(b, "accepted", 300):
+        yield step
     async for step in _step(b, "fast", 60, dials=("4.0", "0.0", "0.0", "0.0")):
         yield step
     yield "too fast on average", b.read(dials=("5.0", "0.0", "0.0", "0.0"), after=60)
 
 
 async def _corrected(b):
-    yield "accepted", b.read()
+    async for step in _step(b, "accepted", 300):
+        yield step
     yield "digit corrected", b.read(digits=("0", "1", "1"), confidence={"digit_3": 0.5}, top_k=ALTERNATIVE)
     alternative = {"analog_1": [{"class": "3.1", "confidence": 0.4}]}
     yield "dial corrected", b.read(dials=("2.1", "0.0", "0.0", "0.0"), confidence={"analog_1": 0.5}, top_k=alternative)
@@ -280,7 +295,8 @@ async def _corrected(b):
 
 async def _confirmation(b):
     odd = {"digits": OK, "dials": ("3.6", "0.1", "1.0", "0.0")}
-    yield "accepted", b.read()
+    async for step in _step(b, "accepted", 300):
+        yield step
     async for step in _step(b, "waiting", 300, **odd):
         yield step
     yield "skipped while waiting", b.read()
@@ -295,13 +311,15 @@ async def _confirmation(b):
 
 
 async def _failures(b):
-    yield "accepted", b.read()
+    async for step in _step(b, "accepted", 300):
+        yield step
     for kind in ("camera", "alignment", "recognition", "internal"):
         yield kind, b.fail(kind)
     yield "manual value", b.service.set_manual_value(20.5)
     yield "reading below the manual value", b.read()
     yield "reset", b.service.reset_previous_value()
-    yield "first after the reset", b.read()
+    async for step in _step(b, "first after the reset", 300):
+        yield step
 
 
 async def _after_manual_value(b):
@@ -311,7 +329,8 @@ async def _after_manual_value(b):
 
 
 async def _confirmation_without_broker(b):
-    yield "accepted", b.read()
+    async for step in _step(b, "accepted", 300):
+        yield step
     b.client.is_connected.return_value = False
     async for step in _step(b, "cannot be asked", 300, dials=("3.6", "0.1", "1.0", "0.0")):
         yield step

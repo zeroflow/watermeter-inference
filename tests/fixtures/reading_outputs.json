@@ -1,17 +1,35 @@
 {
+ "accepted with findings: first reading, waits 1": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "3fa619bbc75eb4ba7849296c0fa4d291d8413de7b17a90e74a3f60463fbfc9fa"
+ },
+ "accepted with findings: first reading, waits 2": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "004b4825d5db38872c03e4687cd5157e89033407e4db71d3b23a041eed7548ef"
+ },
  "accepted with findings: first reading": {
   "status": "ok",
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+  "sha256": "14e99a26c94646ee4a1f35197ae421453d0bac4fabae9fe9a0ec48fabbb54212"
  },
  "accepted with findings: nothing to report": {
   "status": "ok",
   "total_value": 12.301,
   "warnings": [],
   "published": 1,
-  "sha256": "75fe20cb123804fc44d344b8a593372834a091d315b76210be8d992d78951bd1"
+  "sha256": "fd968d27a5bb633ae816b34548086435e767b8d35191a9e3721a25169cf6e98c"
  },
  "accepted with findings: dials do not match": {
   "status": "warning",
@@ -21,7 +39,7 @@
    "analog_1=3.5 (half=True) vs analog_2=0.1 (upper=False)"
   ],
   "published": 1,
-  "sha256": "8daa2c0c3f8c35221415bd667cf8f44ea04ebbb584de445c11696e8feb9b2faf"
+  "sha256": "e69f1ab73eed8faef531f956c049a7d9822dd1c82da3b52a5c1296e2b44b8306"
  },
  "accepted with findings: low confidence": {
   "status": "warning",
@@ -31,7 +49,7 @@
    "Low confidence: analog_2 = 0.1 (41.0%)"
   ],
   "published": 1,
-  "sha256": "f68b282a499cfbb8f52b9f30ef504d346700f86cbb190a98b637606d5bc35517"
+  "sha256": "7e41da2f62fb4b5ca03c9fbff209545a48c939105834c2788f247c0e335af882"
  },
  "accepted with findings: small step back": {
   "status": "warning",
@@ -40,14 +58,14 @@
    "Minor reverse (jitter): 12.3011 → 12.3010, holding previous value"
   ],
   "published": 1,
-  "sha256": "29f70562e5ecfc22a7eef06ffe292397b4b670a15635ad9b6da896db84c7bc41"
+  "sha256": "476e3004bd5cf4c54b4f6f26901af47c9ef36af25b1c3073cc6270798f9cfa05"
  },
  "accepted with findings: half positions": {
   "status": "ok",
   "total_value": 12.306,
   "warnings": [],
   "published": 1,
-  "sha256": "711fb482b739ce481b486e9f2c9981d7541c3818341f89d3752dbe3a54a9d7eb"
+  "sha256": "d71ce2820bd4253442081026e7cac002f8806d79bc338f90c4d7160994aa6966"
  },
  "accepted with findings: several findings": {
   "status": "warning",
@@ -58,14 +76,32 @@
    "Low confidence: analog_1 = 3.5 (30.0%)"
   ],
   "published": 1,
-  "sha256": "35fc51eb079cb9b25a0aebadc5ab4135c0ae7963f7ed1907aa52858de3ad7dca"
+  "sha256": "8214805303ea08326cf3ebc0dfe36d00ea0a76ea6b55b5204582644e35dab681"
+ },
+ "rejected: accepted, waits 1": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "3fa619bbc75eb4ba7849296c0fa4d291d8413de7b17a90e74a3f60463fbfc9fa"
+ },
+ "rejected: accepted, waits 2": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "004b4825d5db38872c03e4687cd5157e89033407e4db71d3b23a041eed7548ef"
  },
  "rejected: accepted": {
   "status": "ok",
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+  "sha256": "14e99a26c94646ee4a1f35197ae421453d0bac4fabae9fe9a0ec48fabbb54212"
  },
  "rejected: step back 1": {
   "status": "rejected",
@@ -74,7 +110,7 @@
    "Reverse detected: 12.3000 → 12.2000"
   ],
   "published": 1,
-  "sha256": "6196b3c210d5d5e01a7e499bfc14dc57d612b537d83f7cf48ea09d7461acb3d4"
+  "sha256": "5d99417ff2fa58f58472f4645c941ee16f7656790c86e818b140a60dbe138d34"
  },
  "rejected: step back 2": {
   "status": "rejected",
@@ -83,7 +119,7 @@
    "Reverse detected: 12.3000 → 12.2000"
   ],
   "published": 1,
-  "sha256": "e0b68392b15e7cbf633a04e58cba3d44c67c1641f8daedef21d6758beddcb01e"
+  "sha256": "c6e9bf81af5cd01fa3bb98f16b5d8ab394f2ccace4ae7ff01b108283b64bb2a3"
  },
  "rejected: step back 3": {
   "status": "rejected",
@@ -92,7 +128,7 @@
    "Reverse detected: 12.3000 → 12.2000"
   ],
   "published": 1,
-  "sha256": "a5638f75a5c1685dbc0bda170a61f2af014289956353e659a9b3da50cd330690"
+  "sha256": "772297e5d649375b24d32c26f547c814f45b33f8ab17bbaaa6cf41472f36d96e"
  },
  "rejected: step back 4": {
   "status": "rejected",
@@ -101,7 +137,7 @@
    "Reverse detected: 12.3000 → 12.2000"
   ],
   "published": 1,
-  "sha256": "8572d48870dc56196364cb246d62c2cf536a36d4996894560b9692ba0945f578"
+  "sha256": "1ae0cb3554680abf43c4f38eae0214a08da2e93d82be300232519658db867b3a"
  },
  "rejected: step back 5": {
   "status": "rejected",
@@ -111,7 +147,7 @@
    "STUCK: 5 consecutive rejections. Previous value: 12.3000, Current: 12.2000. If the previous value is wrong, enter the right one on the Config page."
   ],
   "published": 1,
-  "sha256": "2810369a03e02951f366d627bcf1f618017c9ef5c1abfc87964b91355aa28857"
+  "sha256": "ec926a46f4bd7ac1f12847a3519c0683facbb7b0d167c5f896c5899218f29c34"
  },
  "rejected: lower value taken over": {
   "status": "warning",
@@ -120,7 +156,7 @@
    "Re-anchoring baseline 12.3000 → 12.2000 after 6 consistent readings"
   ],
   "published": 1,
-  "sha256": "5f6e490d65cfb18fb9afa4290ff9cb017c00d0bd20dbc77d56f960bced6441a6"
+  "sha256": "359d80ad32f853f080c70cc5df0e1a911424a2a5c094a79e2dd204afaeb8ca50"
  },
  "rejected: jump": {
   "status": "rejected",
@@ -129,7 +165,7 @@
    "digit_3=5 inconsistent with previous value"
   ],
   "published": 1,
-  "sha256": "ac066910a266545c017e5aeb1f53e8cf1a27b75f5ea23f06e35638094403e22c"
+  "sha256": "068f5fdd17dc43d984c5bfc06aa66e157f651d55e1be8ad73a6747713910d5b6"
  },
  "rejected: digit between two": {
   "status": "rejected",
@@ -138,7 +174,7 @@
    "NAN digit inconsistent with previous value"
   ],
   "published": 1,
-  "sha256": "744f89d3e16c14264d98c9fea15094c6cb3f98ffa3d854ed6bb9ba1c88846dc9"
+  "sha256": "79c4f7deae2046de759121108604be6c31787a2ce276ea3ae499926a46910ac6"
  },
  "rejected: digit failed": {
   "status": "rejected",
@@ -147,7 +183,7 @@
    "digit_2: inference error"
   ],
   "published": 1,
-  "sha256": "617e9bcf599daaa9c0483cdfc3f38c7d2f14c0496ca62e26d719df09cee6c1c8"
+  "sha256": "912272bbc72018fa170c69cb98a25b898769f8a7022bf56b7808c53ff725fb89"
  },
  "rejected: digit unreadable": {
   "status": "rejected",
@@ -156,7 +192,7 @@
    "digit_2: no reading (?)"
   ],
   "published": 1,
-  "sha256": "cd2bf683f9e3d7ba33b387e5008303b06dee5b31d62e123bbb24e129c92a2f89"
+  "sha256": "ad2d6213873e397fe7b41aa8f6d45582e7167f2fd75153580f2df046501e5496"
  },
  "rejected: digit missing": {
   "status": "rejected",
@@ -166,7 +202,7 @@
    "STUCK: 5 consecutive rejections. Previous value: 12.2000, Current: unresolved. If the previous value is wrong, enter the right one on the Config page."
   ],
   "published": 1,
-  "sha256": "d952092a72928f1ca46f25c4398cb530ef8bbdfecd74caad5a09517f46e61104"
+  "sha256": "f051fcd6c04a752bab8ce0db1c4d37d300ea3fc96a314c9cdbbd0ae99b113ed4"
  },
  "rejected: dial failed": {
   "status": "rejected",
@@ -176,7 +212,7 @@
    "STUCK: 6 consecutive rejections. Previous value: 12.2000, Current: unresolved. If the previous value is wrong, enter the right one on the Config page."
   ],
   "published": 1,
-  "sha256": "fc1862dc12f37537aa8ea37020c5beb7c257d8c78f74523904a983560e93715e"
+  "sha256": "79c0efade468cdca2aef5641a595b939eb164011f51b559f12866c3b8ee999a8"
  },
  "rejected: dial unreadable": {
   "status": "rejected",
@@ -186,7 +222,7 @@
    "STUCK: 7 consecutive rejections. Previous value: 12.2000, Current: unresolved. If the previous value is wrong, enter the right one on the Config page."
   ],
   "published": 1,
-  "sha256": "acd78c5ec12ad724542eac4d5af974d8bd51666f61545f0f207ccc15890c653d"
+  "sha256": "7c76240dfe64bae4e98e2db5ff3f49b10967fa14fd33907e1d7c5eeed6b452ad"
  },
  "rejected: dial missing": {
   "status": "rejected",
@@ -196,21 +232,28 @@
    "STUCK: 8 consecutive rejections. Previous value: 12.2000, Current: unresolved. If the previous value is wrong, enter the right one on the Config page."
   ],
   "published": 1,
-  "sha256": "a6a11e9e41f8b63b045bfa9d8864b7a5b68e42e2e1b1265044a58afc8d894d8f"
+  "sha256": "8481aef822068a7c4e536e3ed90300e1c19e02d33e5ca8c87e4fc7f2802a0835"
  },
  "rejected: accepted again": {
   "status": "ok",
   "total_value": 12.2,
   "warnings": [],
   "published": 1,
-  "sha256": "512ea4cb960e4b2586602e2f7c9e94954e4025e942aa4a29af261d9e0ea085e2"
+  "sha256": "180ac07af17d36b03eba8afad41a9dc6256a53a5af8fbdcf2592e6959525c66a"
+ },
+ "rolling digit: start value": {
+  "status": "ok",
+  "total_value": 12.98,
+  "warnings": [],
+  "published": 1,
+  "sha256": "3c42ea2d28ed1ee2f3e0d3b141bea1c72f2d25e9240ce757c201ef4855c78421"
  },
  "rolling digit: before the roll": {
   "status": "ok",
   "total_value": 12.99,
   "warnings": [],
   "published": 1,
-  "sha256": "1d648fbf12799e071c9e676203e36cd2c1a0f9f88a51bc782a67f53992077792"
+  "sha256": "5fb516ac1ecaeb67100a2f813eae7f7a49502cef2f4ab2798c2c46cd68c2bb1b"
  },
  "rolling digit: digit rolls late": {
   "status": "warning",
@@ -219,7 +262,7 @@
    "integer part from carry context: 012 → 013"
   ],
   "published": 1,
-  "sha256": "fd3dc897cca812feae6ff34e8263f452faa900479a318048cfd41d059e7177e2"
+  "sha256": "b880283589c03e0d7aed730013950854fbcfeec8dfac082908418639940523ae"
  },
  "rolling digit: digit between two": {
   "status": "warning",
@@ -228,7 +271,7 @@
    "integer part from carry context: 01? → 013"
   ],
   "published": 1,
-  "sha256": "ce7ca5fe59ffa588622ea603f8c811cedb89aa2624719f913b50613a2a645ff2"
+  "sha256": "12d8f88da17652426c3ea79d1d0feab468a9c65a089aef59d104e1a11b38fb68"
  },
  "first reading unresolved: no earlier value": {
   "status": "rejected",
@@ -237,14 +280,41 @@
    "unresolved NAN digit without carry context"
   ],
   "published": 0,
-  "sha256": "138a22b93e213b96cf6e750e3263f057850e5f094de5e67621da4d17ce49293f"
+  "sha256": "b19232f778ac0c0387664d2936c7f44f341ecd2865f47d83cf0965e33c61eda9"
+ },
+ "first reading unresolved: last digit can be turning": {
+  "status": "rejected",
+  "total_value": 12.95,
+  "warnings": [
+   "First value not certain: digit_3 can be turning"
+  ],
+  "published": 0,
+  "sha256": "1e81d05de23a9f9eecce22136e56a23a5c7f521dfffad06939bf75567c7d2312"
+ },
+ "higher after downtime: accepted, waits 1": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "3fa619bbc75eb4ba7849296c0fa4d291d8413de7b17a90e74a3f60463fbfc9fa"
+ },
+ "higher after downtime: accepted, waits 2": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "004b4825d5db38872c03e4687cd5157e89033407e4db71d3b23a041eed7548ef"
  },
  "higher after downtime: accepted": {
   "status": "ok",
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+  "sha256": "14e99a26c94646ee4a1f35197ae421453d0bac4fabae9fe9a0ec48fabbb54212"
  },
  "higher after downtime: higher 1": {
   "status": "rejected",
@@ -253,7 +323,7 @@
    "Change per reading too high: 1.2000 m³ (max: 0.15)"
   ],
   "published": 1,
-  "sha256": "4f6784a1f2ffaf96fa71f9b14901afb74b471ea990f2e585ecfe0cd44d44d23d"
+  "sha256": "8991e09f3450e256df032d145b12d07e1a0985cb060035f03b7acd4805fb56f4"
  },
  "higher after downtime: higher 2": {
   "status": "rejected",
@@ -262,7 +332,7 @@
    "Change per reading too high: 1.2000 m³ (max: 0.15)"
   ],
   "published": 1,
-  "sha256": "386202a310a4d80108a9a9b295fb5edf3fc71ca01e3c234000de234d6ac0e785"
+  "sha256": "ec836589e25c0cf5d5961309fe0c0f4bb2b3e1bbedec58f5536eb921ec503cf7"
  },
  "higher after downtime: higher 3": {
   "status": "rejected",
@@ -271,7 +341,7 @@
    "Change per reading too high: 1.2000 m³ (max: 0.15)"
   ],
   "published": 1,
-  "sha256": "7912591f1a199e8243764432d4e4b2e6741095c996192f1f149f57c26c72b343"
+  "sha256": "93c1214efc066ed03e8ae8ccacbd05aa18b7af368619fdc859a20375ac34fe66"
  },
  "higher after downtime: higher 4": {
   "status": "rejected",
@@ -280,7 +350,7 @@
    "Change per reading too high: 1.2000 m³ (max: 0.15)"
   ],
   "published": 1,
-  "sha256": "c1967f2b1ca3e719e5b1b7befa60483b6daaaeefd49bbc7eca0b7be05ea70f68"
+  "sha256": "6a75dfb7ba93e8b4197758bd8d81492d18d5b923cdee00eaacd8e1cf42be856b"
  },
  "higher after downtime: higher 5": {
   "status": "rejected",
@@ -290,7 +360,7 @@
    "STUCK: 5 consecutive rejections. Previous value: 12.3000, Current: 13.5000. If the previous value is wrong, enter the right one on the Config page."
   ],
   "published": 1,
-  "sha256": "c5a268cb0070ae9fc1ad49d5f1ea163e0b9e9aa12f957dda92a3142a6ad89fbb"
+  "sha256": "480ebd5abfdcd6632240fc8f8159c36893ea2c8e63062c067dd5365b4cdf77ab"
  },
  "higher after downtime: higher 6": {
   "status": "warning",
@@ -299,14 +369,32 @@
    "Re-anchoring baseline 12.3000 → 13.5000 after 6 consistent higher readings (6.0 h since last accepted)"
   ],
   "published": 1,
-  "sha256": "8b8ad3c50fa64f934c7edf3f1442f5b495d55bc770759cdd8b0964de409fb420"
+  "sha256": "2b7010705eea6746ce4b302434c1a937b43c7313628a5e2d59a9773f54297cc1"
+ },
+ "two values after downtime: accepted, waits 1": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "3fa619bbc75eb4ba7849296c0fa4d291d8413de7b17a90e74a3f60463fbfc9fa"
+ },
+ "two values after downtime: accepted, waits 2": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "004b4825d5db38872c03e4687cd5157e89033407e4db71d3b23a041eed7548ef"
  },
  "two values after downtime: accepted": {
   "status": "ok",
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+  "sha256": "14e99a26c94646ee4a1f35197ae421453d0bac4fabae9fe9a0ec48fabbb54212"
  },
  "two values after downtime: two values possible": {
   "status": "rejected",
@@ -315,14 +403,32 @@
    "digit_3 does not decide between 13.9500 and 14.9500"
   ],
   "published": 1,
-  "sha256": "283f9e639ddcac72b7fce926f73f6145c30d63e21d305df46e9312fccddd41f2"
+  "sha256": "75f6e74c84e7e4a3f8f77a0bb1e0055a7b0c753bf5212c4372f792c32837747e"
+ },
+ "consumption: accepted, waits 1": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "3fa619bbc75eb4ba7849296c0fa4d291d8413de7b17a90e74a3f60463fbfc9fa"
+ },
+ "consumption: accepted, waits 2": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "004b4825d5db38872c03e4687cd5157e89033407e4db71d3b23a041eed7548ef"
  },
  "consumption: accepted": {
   "status": "ok",
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+  "sha256": "14e99a26c94646ee4a1f35197ae421453d0bac4fabae9fe9a0ec48fabbb54212"
  },
  "consumption: high without history, waits 1": {
   "status": "waiting",
@@ -331,7 +437,7 @@
    "Step of 0.1000 m³ to 12.4000 waits for 2 more agreeing reading(s)"
   ],
   "published": 1,
-  "sha256": "7fcb6ad80876dd2598074df1f32bc2ac49df6af1015bbb5d09b7561f48e76af7"
+  "sha256": "d78b00126a305abf7625e7b29a950d38b858257b44517b122266185251b0fae9"
  },
  "consumption: high without history, waits 2": {
   "status": "waiting",
@@ -340,7 +446,7 @@
    "Step of 0.1000 m³ to 12.4000 waits for 1 more agreeing reading(s)"
   ],
   "published": 1,
-  "sha256": "997c98f9802469b43e40b02bf4db34563ac1edb0c62363235794dcef5d759ffc"
+  "sha256": "34b485adb90ad5ccb40aa3d3362d214f493040f52bccdbf2bb0c807a73ee2de6"
  },
  "consumption: high without history": {
   "status": "warning",
@@ -349,21 +455,21 @@
    "Rate spike: 6.00 m³/h (avg: N/A, max: 1.5)"
   ],
   "published": 1,
-  "sha256": "3753c3eb7ed23f7c83e6dcac7afc20ea074cbb833d6b1435b2fdeaa8eaa0c787"
+  "sha256": "e67b64d0c9aa52169aacf98b7d1adaedecf61d7657100891a56deb746a561f56"
  },
  "consumption: running on": {
   "status": "ok",
   "total_value": 12.45,
   "warnings": [],
   "published": 1,
-  "sha256": "cabad8b7f387d10cd822a805deaba61b71bcd3f3eada18c179e7782528750045"
+  "sha256": "edc00cfac14366ea80ebea6337b02f2f35310c6eda02914e02ec26eae0060858"
  },
  "consumption: leak": {
   "status": "ok",
   "total_value": 12.5,
   "warnings": [],
   "published": 1,
-  "sha256": "9030674ccc923ad40f322931bff60982a4b20dd8b49e1ebb39c215daaaa33c1d"
+  "sha256": "cb6f7203c8877212915ce4f3fd5c2f62281fe2e761d0b8f7d18b44d34adfbef1"
  },
  "consumption: much later": {
   "status": "warning",
@@ -372,7 +478,7 @@
    "Sustained consumption: 0.387 m³/h over 31 min (3 consecutive readings above 0.05 m³/h)"
   ],
   "published": 1,
-  "sha256": "7a4133f671bd601181db8f81184bd531f452f5bf1aa5b8e6d9b66c719a15c417"
+  "sha256": "a1f0cd4cf54099d7aac72b6b485f389a05de7342cbccd14b18a60a6ff5205fc3"
  },
  "consumption: spike, waits 1": {
   "status": "waiting",
@@ -381,7 +487,7 @@
    "Step of 0.0990 m³ to 12.6000 waits for 2 more agreeing reading(s)"
   ],
   "published": 1,
-  "sha256": "d5a3a5bcdd5d22ee4efc4385dcde999cfab8b9783fc1d1d2c11bef3983bfecfb"
+  "sha256": "ad88e32cfb9e0c6b54c719159c1903aa9280d4be86b2f478abb87febf1e7a9ab"
  },
  "consumption: spike, waits 2": {
   "status": "waiting",
@@ -390,7 +496,7 @@
    "Step of 0.0990 m³ to 12.6000 waits for 1 more agreeing reading(s)"
   ],
   "published": 1,
-  "sha256": "9db727f2957bc8fd796ef1406941b3511c8ba14083fe77519c3e938c6c12b424"
+  "sha256": "c5a77ca6ef0c5b8c961f94b037d98505a05042c95408722bba21ae5b23fcdf37"
  },
  "consumption: spike": {
   "status": "warning",
@@ -399,14 +505,32 @@
    "Rate spike: 5.94 m³/h (avg: 0.00, max: 1.5)"
   ],
   "published": 1,
-  "sha256": "d79ece305b41c178059e9d8ee0ec00a3b3e1d417b15a1df9c1917718c095854e"
+  "sha256": "2a7300a6dba433d87c955584c5a21f73a7d34822b4d9c970b0ee2086c70727ab"
+ },
+ "too fast: accepted, waits 1": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "3fa619bbc75eb4ba7849296c0fa4d291d8413de7b17a90e74a3f60463fbfc9fa"
+ },
+ "too fast: accepted, waits 2": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "004b4825d5db38872c03e4687cd5157e89033407e4db71d3b23a041eed7548ef"
  },
  "too fast: accepted": {
   "status": "ok",
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+  "sha256": "14e99a26c94646ee4a1f35197ae421453d0bac4fabae9fe9a0ec48fabbb54212"
  },
  "too fast: fast, waits 1": {
   "status": "waiting",
@@ -415,7 +539,7 @@
    "Step of 0.1000 m³ to 12.4000 waits for 2 more agreeing reading(s)"
   ],
   "published": 1,
-  "sha256": "7fcb6ad80876dd2598074df1f32bc2ac49df6af1015bbb5d09b7561f48e76af7"
+  "sha256": "d78b00126a305abf7625e7b29a950d38b858257b44517b122266185251b0fae9"
  },
  "too fast: fast, waits 2": {
   "status": "waiting",
@@ -424,7 +548,7 @@
    "Step of 0.1000 m³ to 12.4000 waits for 1 more agreeing reading(s)"
   ],
   "published": 1,
-  "sha256": "997c98f9802469b43e40b02bf4db34563ac1edb0c62363235794dcef5d759ffc"
+  "sha256": "34b485adb90ad5ccb40aa3d3362d214f493040f52bccdbf2bb0c807a73ee2de6"
  },
  "too fast: fast": {
   "status": "warning",
@@ -433,7 +557,7 @@
    "Rate spike: 6.00 m³/h (avg: N/A, max: 1.5)"
   ],
   "published": 1,
-  "sha256": "3753c3eb7ed23f7c83e6dcac7afc20ea074cbb833d6b1435b2fdeaa8eaa0c787"
+  "sha256": "e67b64d0c9aa52169aacf98b7d1adaedecf61d7657100891a56deb746a561f56"
  },
  "too fast: too fast on average": {
   "status": "rejected",
@@ -442,14 +566,32 @@
    "Rate per hour too high: 6.00 m³/h (avg: 6.00, max: 1.5)"
   ],
   "published": 1,
-  "sha256": "aa72e4bcc0f71a15eaa7224d7627be664b3053bc9e3a000401ec6c7cbb2f0266"
+  "sha256": "3fcc01b9882e1f85bb05b4de840fb46a54189fc86c2ba84ff6813c969d59efeb"
+ },
+ "corrected: accepted, waits 1": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "3fa619bbc75eb4ba7849296c0fa4d291d8413de7b17a90e74a3f60463fbfc9fa"
+ },
+ "corrected: accepted, waits 2": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "004b4825d5db38872c03e4687cd5157e89033407e4db71d3b23a041eed7548ef"
  },
  "corrected: accepted": {
   "status": "ok",
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+  "sha256": "14e99a26c94646ee4a1f35197ae421453d0bac4fabae9fe9a0ec48fabbb54212"
  },
  "corrected: digit corrected": {
   "status": "warning",
@@ -459,7 +601,7 @@
    "Low confidence: digit_3 = 1 (50.0%)"
   ],
   "published": 1,
-  "sha256": "f0b1f4bdcab6c7592f564c1b63100b1b3e68bd3407193e444b7ffaa508530b6b"
+  "sha256": "7122d06c83bd2f99db8ff44eb4ffbdb395e9dca11f9799fe1ea7cfb481f58ebf"
  },
  "corrected: dial corrected": {
   "status": "warning",
@@ -469,14 +611,32 @@
    "Low confidence: analog_1 = 3.1 (40.0%)"
   ],
   "published": 1,
-  "sha256": "da56e14c84d58714bcfc4171d4ac238c576528202ca73558828106406aa9ad99"
+  "sha256": "bee89a9a1983a855c896997a8a939622db6e4ed08852fa0237c94d0cf1b9116d"
+ },
+ "confirmation: accepted, waits 1": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "3fa619bbc75eb4ba7849296c0fa4d291d8413de7b17a90e74a3f60463fbfc9fa"
+ },
+ "confirmation: accepted, waits 2": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "004b4825d5db38872c03e4687cd5157e89033407e4db71d3b23a041eed7548ef"
  },
  "confirmation: accepted": {
   "status": "ok",
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+  "sha256": "14e99a26c94646ee4a1f35197ae421453d0bac4fabae9fe9a0ec48fabbb54212"
  },
  "confirmation: waiting, waits 1": {
   "status": "waiting",
@@ -486,7 +646,7 @@
    "Step of 0.1010 m³ to 12.4010 waits for 2 more agreeing reading(s)"
   ],
   "published": 1,
-  "sha256": "e79fe8011b64961e596cb7c6566a31fc66174b8f7d5851ff6d8123eaadd5e4a3"
+  "sha256": "3e5d673beda08e98afdf4be3553ed4646a033a73f91e8707a929ff5778152df5"
  },
  "confirmation: waiting, waits 2": {
   "status": "waiting",
@@ -496,7 +656,7 @@
    "Step of 0.1010 m³ to 12.4010 waits for 1 more agreeing reading(s)"
   ],
   "published": 1,
-  "sha256": "cb27ba97336d9223f8403eed443a126b4436d3c8d61ecc00bc9abb2d85e53f2b"
+  "sha256": "8ce0eed62b3445280bbda9caa125f35f0aa8045db1b2fa8d8aae9977f414ed96"
  },
  "confirmation: waiting": {
   "status": "pending_confirmation",
@@ -505,7 +665,7 @@
    "analog_1/analog_2 inconsistent (0.41)"
   ],
   "published": 1,
-  "sha256": "d25c51cd054453d6cb20c5575df96845794c2e20205f6c273bb9f37d5d6befeb"
+  "sha256": "d0ec4e88c0a4dbdf2b277bc0cdf91291254c3619cf216854796e4aca5bd5664b"
  },
  "confirmation: skipped while waiting": {
   "status": "pending_confirmation",
@@ -514,7 +674,7 @@
    "analog_1/analog_2 inconsistent (0.41)"
   ],
   "published": 0,
-  "sha256": "e694e052f1e091f35649684a674cc4a48de10f5d96803b8434445cfce3320746"
+  "sha256": "2ad34151b48d883cf3c308b3128617ee6a3f7fc490e9b958917ccb251a27efe6"
  },
  "confirmation: confirmed": {
   "status": "ok",
@@ -523,7 +683,7 @@
    "analog_1/analog_2 inconsistent (0.41)"
   ],
   "published": 1,
-  "sha256": "89c44a367d8f8158752314bf2db4cc5ee5ebe01be7c738d78bbc1f7efb31b1a7"
+  "sha256": "415ec23478c86f6c8eebeabeab4f4d2e71894946630d04225834e5727c60def9"
  },
  "confirmation: waiting again": {
   "status": "pending_confirmation",
@@ -532,7 +692,7 @@
    "analog_1/analog_2 inconsistent (0.42)"
   ],
   "published": 1,
-  "sha256": "905a646c3f18fab04bfdfb98b1662ff2659f50bb28d73c1772978036236ad639"
+  "sha256": "81986bc074bf02597cb01f3cc6bd5f4accc582bd206339df5e03a5de8568c446"
  },
  "confirmation: declined": {
   "status": "rejected",
@@ -541,7 +701,7 @@
    "Reading rejected by user"
   ],
   "published": 1,
-  "sha256": "75998343162ea4aa21481a8f9d4f558018bd011afd08c6da11d08d03c422ec68"
+  "sha256": "c70f24a3e4e2fe613fe9bca7965895696a032867c93574465fb2619ed2217e35"
  },
  "confirmation: waiting for the third time": {
   "status": "pending_confirmation",
@@ -550,7 +710,7 @@
    "analog_1/analog_2 inconsistent (0.43)"
   ],
   "published": 1,
-  "sha256": "474b9321fc37168c20dac7fe1c928250767f9f27326dacecbb818b9cd5384940"
+  "sha256": "139b50c0fc3e11b679fff03a378e20e4000f4c46a2f7d24cc1cb0c5ccc10f767"
  },
  "confirmation: corrected by hand": {
   "status": "ok",
@@ -559,7 +719,7 @@
    "User corrected: 12.4030 -> 12.3040"
   ],
   "published": 1,
-  "sha256": "3fbb40502a506529ca618f38f8dccc743c5ee90dc3ace2f9d13f237df32da80c"
+  "sha256": "43e476eb44242725de58aa0ec0a0e430f9f1b1aad6671f282dc87c0fd53e9058"
  },
  "confirmation: waiting for the fourth time, waits 1": {
   "status": "waiting",
@@ -569,7 +729,7 @@
    "Step of 0.1020 m³ to 12.4060 waits for 2 more agreeing reading(s)"
   ],
   "published": 1,
-  "sha256": "b0ff550d19b96d10bc99a1a11175f3a83d5b40a644f56837d55f646fb3160992"
+  "sha256": "4b38cf3c8c937d0bd73472a562125f6510d6a7eb9432499725c4c158deeabfea"
  },
  "confirmation: waiting for the fourth time, waits 2": {
   "status": "waiting",
@@ -579,7 +739,7 @@
    "Step of 0.1020 m³ to 12.4060 waits for 1 more agreeing reading(s)"
   ],
   "published": 1,
-  "sha256": "ac07e6943d3d32205e2fd62368ee7fcb2a4eb30df914e59fe6c4fd5619a390ee"
+  "sha256": "1db67f9ee134d03582faf44ac8b5e0c826e4e7ae15ea1f8db297b5ffc6ca5e50"
  },
  "confirmation: waiting for the fourth time": {
   "status": "pending_confirmation",
@@ -588,7 +748,7 @@
    "analog_1/analog_2 inconsistent (0.46)"
   ],
   "published": 1,
-  "sha256": "cd50da29be2f35d4ea76af0b701f3795bf1c9f01ffa390b5e6e3774542ec2430"
+  "sha256": "63f7c88c0032b29081a0b1f36a54e2503bbf94786fe31074c816d437d02b1b81"
  },
  "confirmation: timed out": {
   "status": "timeout",
@@ -597,14 +757,32 @@
    "Confirmation timed out -- reading discarded"
   ],
   "published": 1,
-  "sha256": "90794f477707c3e1263bf4b8a5ef2eeca9c5f97a3d792a5cbd18b126c255837e"
+  "sha256": "4357924b03ddf3484d2d07dc003306dd6aba76b2f768a6a7ce08350f5ed75267"
+ },
+ "failures: accepted, waits 1": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "3fa619bbc75eb4ba7849296c0fa4d291d8413de7b17a90e74a3f60463fbfc9fa"
+ },
+ "failures: accepted, waits 2": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "004b4825d5db38872c03e4687cd5157e89033407e4db71d3b23a041eed7548ef"
  },
  "failures: accepted": {
   "status": "ok",
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+  "sha256": "14e99a26c94646ee4a1f35197ae421453d0bac4fabae9fe9a0ec48fabbb54212"
  },
  "failures: camera": {
   "status": "error",
@@ -613,14 +791,14 @@
    "Failed to fetch whole image"
   ],
   "published": 0,
-  "sha256": "b2fa0998a3e4dd86b777f395d381e407e59cb07365bbff5aa2f964e3aaf92379"
+  "sha256": "dfa566d81c47be61214bae1850131f558a65baf78ca9b575a10a8992e3a453ef"
  },
  "failures: alignment": {
   "status": "alignment_failed",
   "total_value": 12.3,
   "warnings": [],
   "published": 0,
-  "sha256": "39ccb8e1a63960233edf7cb13ef14d83cc9b9fb2ab351800ca15fcc127b0c52d"
+  "sha256": "948e1a1e3b2d9e97d295899a8279b2f978cd3e51aac815c3d2f434b2345a48e7"
  },
  "failures: recognition": {
   "status": "inference_failed",
@@ -629,7 +807,7 @@
    "model crashed"
   ],
   "published": 0,
-  "sha256": "c2c0af57f281b0188cb9d0168ef0589e547e79e5b6c6a89192053c85e4ff6847"
+  "sha256": "2d88225f92cfa5eae5acabc9a27e149b9e2e9c289229a819d1f24688e50bea9d"
  },
  "failures: internal": {
   "status": "error",
@@ -638,14 +816,14 @@
    "'confidence'"
   ],
   "published": 0,
-  "sha256": "db43aa3e6b894cecbc31a4db791fc49c7353f923f698d3a4ab7a188207fd5eb9"
+  "sha256": "a88ffe5ced3701637017ab3b0acd3730c381c7a40eba163c7f13eba421f350f1"
  },
  "failures: manual value": {
   "status": "ok",
   "total_value": 20.5,
   "warnings": [],
   "published": 1,
-  "sha256": "d66bddfed3e63885bdfaf68c31936ef56aa05b9787b512c86d85c4dd8e4f1ce0"
+  "sha256": "8169f5c8db8e81c875108642e8420caa227b6efcf3ddbe76b93747de8c1abdee"
  },
  "failures: reading below the manual value": {
   "status": "rejected",
@@ -654,7 +832,7 @@
    "Reverse detected: 20.5000 → 12.3000"
   ],
   "published": 1,
-  "sha256": "d61cf5277ef4ec1e6b192cb007fe57c8219412505c39fb2271e36bfb892babb4"
+  "sha256": "515f12ea75a623d63436b6e64af6f52e5d3cc1423067b26bdebd460ae1d92e35"
  },
  "failures: reset": {
   "status": "rejected",
@@ -663,21 +841,39 @@
    "Reverse detected: 20.5000 → 12.3000"
   ],
   "published": 0,
-  "sha256": "98df92adb743de879bbdc885d85c4f5858f3398d3a7752a663eeb77e2f2019a4"
+  "sha256": "811d2c8edee59762ddca7bbd06e84e254ca416e8fc9882e25a4c068bba2f7fe6"
+ },
+ "failures: first after the reset, waits 1": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "5c15ddd079138a43e86574613d982286f13f800a78e869cd71d0fb9bdcabe6d7"
+ },
+ "failures: first after the reset, waits 2": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "00b5c538097b423de03286c3f104b73219b7e0217099fcb4717ec030232444ee"
  },
  "failures: first after the reset": {
   "status": "ok",
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "e4b3daaafbc7be6878f68eda0f27e01ea28715c99175cef96ebf089dd4cf8a2e"
+  "sha256": "90f7c7804c140adb41dad0a96dbd2d1216d97c355f8a7206beee5767cde82b6d"
  },
  "after a manual value: manual value": {
   "status": "ok",
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "4a2b83adda5de41661607f1eba23a72743fcb8d4a27c287a05a2ea2728709b26"
+  "sha256": "1348338c5276e52bdf729185903f1415cb393073338198f2c2cb05d89581f079"
  },
  "after a manual value: high without history, waits 1": {
   "status": "waiting",
@@ -686,7 +882,7 @@
    "Step of 0.1000 m³ to 12.4000 waits for 2 more agreeing reading(s)"
   ],
   "published": 1,
-  "sha256": "2091833cf0fac4c5404575fb04576486cd78d82cc1de6b2119aa7b1457d43b23"
+  "sha256": "c073606aaf7d1aff13661374f72837e7e15063d9572db672f40fdd5b8de28a93"
  },
  "after a manual value: high without history, waits 2": {
   "status": "waiting",
@@ -695,7 +891,7 @@
    "Step of 0.1000 m³ to 12.4000 waits for 1 more agreeing reading(s)"
   ],
   "published": 1,
-  "sha256": "cfa62653dc80854f07281f19b4d92cf833f58b18a95151075dce24d2c28a11aa"
+  "sha256": "de6672efde84b7d20a0c0a86731411b1ba04b3f6df43043a50b3962211a44f69"
  },
  "after a manual value: high without history": {
   "status": "warning",
@@ -704,14 +900,32 @@
    "Rate per hour high (no history): 6.00 m³/h (max: 1.5)"
   ],
   "published": 1,
-  "sha256": "d17408b82d9428b6059d2b281ef4c36c7ad7e7802ff1c4183a6acde56056f4d8"
+  "sha256": "5ffd71834f1a4ecd785cc750a65fa35167045cbae31d720ed04a4bf18d068e0d"
+ },
+ "confirmation without broker: accepted, waits 1": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 2 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "3fa619bbc75eb4ba7849296c0fa4d291d8413de7b17a90e74a3f60463fbfc9fa"
+ },
+ "confirmation without broker: accepted, waits 2": {
+  "status": "waiting",
+  "total_value": 12.3,
+  "warnings": [
+   "First value 12.3000 waits for 1 more agreeing reading(s)"
+  ],
+  "published": 0,
+  "sha256": "004b4825d5db38872c03e4687cd5157e89033407e4db71d3b23a041eed7548ef"
  },
  "confirmation without broker: accepted": {
   "status": "ok",
   "total_value": 12.3,
   "warnings": [],
   "published": 1,
-  "sha256": "2dc0f76725a17c44398d51873ad4c7b938b90f53c32f401175ba9aee159d6d24"
+  "sha256": "14e99a26c94646ee4a1f35197ae421453d0bac4fabae9fe9a0ec48fabbb54212"
  },
  "confirmation without broker: cannot be asked, waits 1": {
   "status": "waiting",
@@ -721,7 +935,7 @@
    "Step of 0.1010 m³ to 12.4010 waits for 2 more agreeing reading(s)"
   ],
   "published": 0,
-  "sha256": "5530c610da64ab57736c55ce4342c42678c3374a73ac45700cb77cc9e7880a38"
+  "sha256": "41ae08aed982924a4b5e306c60fcd6c9fc1a9a277f6533d2a249a7f35ec341ac"
  },
  "confirmation without broker: cannot be asked, waits 2": {
   "status": "waiting",
@@ -731,7 +945,7 @@
    "Step of 0.1010 m³ to 12.4010 waits for 1 more agreeing reading(s)"
   ],
   "published": 0,
-  "sha256": "87562283a8adde937ef79133a0fae6244832f3df5436ebecf2944c4f4cb94926"
+  "sha256": "2778926a49d83c8c35bda5d8c47414e2262fac398de54042a7fefc0609ddea24"
  },
  "confirmation without broker: cannot be asked": {
   "status": "pending_confirmation",
@@ -740,6 +954,6 @@
    "analog_1/analog_2 inconsistent (0.41)"
   ],
   "published": 0,
-  "sha256": "42bf7462283ac176df9f8971b9c9eb254ccb6ac3b6c50e1676fdc30579ad7752"
+  "sha256": "7310e3a9b4d8c8e86a906a73c8e3c6663a57274ed74697934aaaad68485fdbac"
  }
 }

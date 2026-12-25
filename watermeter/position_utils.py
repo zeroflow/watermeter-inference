@@ -155,7 +155,8 @@ def calculate_total(
         (total or None if unresolvable,
          {"digits": resolved digits, "arrows": arrow floats (centred if discrete), "notes": [...],
           "findings": the notes as data, "raw_total": float or None,
-          "clear": every digit counts as read, "rolled_over": the meter passed its highest value since the previous})
+          "unread": positions of the digits that do not count as read,
+          "rolled_over": the meter passed its highest value since the previous})
     """
     digit_ids, arrow_ids = get_position_ids(config)
     notes: List[str] = []
@@ -207,6 +208,11 @@ def calculate_total(
             arrows.append(value)
             used_arrow_ids.append(image_id)
 
+    read: List[Optional[int]] = []  # by digit position, None if it does not count as read
+
+    def unread() -> List[str]:
+        return [image_id for image_id, digit in zip(digit_ids, read) if digit is None]
+
     def unresolved() -> Tuple[None, Dict]:
         logger.warning(f"Reading unresolved: {'; '.join(notes)}")
         findings = [to_finding(n) for n in notes]
@@ -216,7 +222,7 @@ def calculate_total(
             "notes": notes,
             "findings": findings,
             "raw_total": None,
-            "clear": False,
+            "unread": unread(),
             "rolled_over": False,
         }
 
@@ -292,6 +298,6 @@ def calculate_total(
         "notes": notes,
         "findings": findings,
         "raw_total": raw_total,
-        "clear": None not in read,
+        "unread": unread(),
         "rolled_over": rolled_over,
     }

@@ -159,9 +159,9 @@ TABLE = {
     "rejected without a first value": (
         {"state": rejected(), "value": None, "health": UNKNOWN_AGE},
         CHECK,
-        "Reading rejected",
+        "No meter value yet",
         None,
-        "There is no earlier value",
+        "The first value counts when all digits are clear and three readings in a row agree",
     ),
     "waiting": (
         {"state": make_state([LOW], status="pending_confirmation"), "confirmation": PENDING, "published_value": 12.1},
@@ -200,7 +200,7 @@ TABLE = {
         CHECK,
         "No value after the reset",
         None,
-        "accepted without a comparison",
+        "The first value counts when all digits are clear and three readings in a row agree",
     ),
     "age unknown": (
         {"state": make_state(), "health": UNKNOWN_AGE},
@@ -541,7 +541,7 @@ def follow(tmp_path, monkeypatch, scenario, **sections):
 
 def test_restart_shows_the_stored_value_as_not_read(tmp_path, monkeypatch):
     async def before(b):
-        await b.read()
+        await b.start(12.3)
 
     async def after(b):
         stored = b.service.reading_view()
@@ -559,6 +559,7 @@ def test_restart_shows_the_stored_value_as_not_read(tmp_path, monkeypatch):
 
 def test_value_is_never_accepted_after_the_camera_failed(tmp_path, monkeypatch):
     async def scenario(b):
+        await b.start(12.3)
         await b.read()
         views = []
         for kind in ("camera", "alignment", "recognition", "internal"):
@@ -573,7 +574,7 @@ def test_value_is_never_accepted_after_the_camera_failed(tmp_path, monkeypatch):
 
 def test_rejected_reading_keeps_the_rollers_and_shows_the_new_evidence(tmp_path, monkeypatch):
     async def scenario(b):
-        await b.read()
+        await b.start(12.3)
         await b.read(digits=("0", "1", "5"), dials=("5.0", "0.0", "0.0", "0.0"))
         return b.service.reading_view(), b.service.current_state["total_value"]
 
@@ -586,7 +587,7 @@ def test_rejected_reading_keeps_the_rollers_and_shows_the_new_evidence(tmp_path,
 
 def test_pending_value_is_flagged_and_goes_back_when_declined(tmp_path, monkeypatch):
     async def scenario(b):
-        await b.read()
+        await b.start(12.3)
         await b.read(dials=("3.6", "0.4", "4.0", "0.0"))
         waiting = b.service.reading_view()
         await b.answer("reject")
@@ -616,13 +617,13 @@ def test_manual_value_and_reset_do_not_pretend_a_reading(tmp_path, monkeypatch):
 
 def test_old_value_becomes_a_fault(tmp_path, monkeypatch):
     async def scenario(b):
-        await b.read()
+        await b.start(12.3)
         Clock.advance(24 * 3600)
         return b.service.reading_view()
 
     result = follow(tmp_path, monkeypatch, scenario)
     assert result.status.state == FAULT and result.status.reason == "reading_too_old"
-    assert result.age_seconds == 24 * 3600 and result.accepted_at == "2026-01-05T12:05:00+00:00"
+    assert result.age_seconds == 24 * 3600 and result.accepted_at == "2026-01-05T12:00:00+00:00"
 
 
 def test_position_ids_do_not_appear_in_a_fault():
