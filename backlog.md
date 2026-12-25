@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-125
+Next ID: BL-142
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -219,7 +219,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Persona**: Priya (IoT Startup Dev)
   - **Effort**: M
 
-- **BL-72** `idea` — **Accessibility improvements (WCAG)**: multiple failures — skip-to-content link, focus-visible styles, accessible ROI canvas, non-color-only confidence indicators. Partly covered 2026-12-25: visible focus on every control, contrast checked by a test, words beside every colour, names for icons and images, coordinates of the regions as fields beside the canvas. Open: a link that skips the navigation, and a check with a real screen reader.
+- **BL-72** `idea` — **Accessibility improvements (WCAG)**: multiple failures — skip-to-content link, focus-visible styles, accessible ROI canvas, non-color-only confidence indicators. Partly covered 2026-12-25: visible focus on every control, contrast checked by a test, words beside every colour, names for icons and images, coordinates of the regions as fields beside the canvas. Open: a link that skips the navigation, and a check with a real screen reader. From the review, for that check: 12 status lines on the ROI page are hidden while empty, so their first text may not be announced (A11Y-9); "No architecture found" and "Searching" on the Training page are in no status line (A11Y-10); the error after a wrong password is not tied to the field, and the setup page names the minimum of 8 characters only after a shorter password was refused (A11Y-14).
   - WCAG 2.4.1, 1.4.1, 4.1.3 compliance
   - **Persona**: Maya (UX)
   - **Effort**: M
@@ -314,15 +314,15 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 - **BL-94** `idea` — **No INFO messages in `docker logs` without a log file**: with `logging.file: null` the app's INFO messages reach neither a file nor stdout. The lines that do appear in the container log have no time and no level (review F17), although the fault texts send the user there; `logging.format` only affects a log file.
   - **Ref**: `log_file.py`, `watermeter_service.py`
 - **BL-95** `idea` — **Some settings still need a restart**: `alignment.marker_confidence_threshold`, `inference.data_collection`, `logging` and `persistence` are read only at the start, although saving says "applied" (found by reading the code).
-- **BL-96** `idea` — **ZIP upload can fill the disk and delay readings**: there is no limit on the unpacked size, and the upload is read into memory (up to 200 MB) and unpacked on the event loop. Limit the unpacked size and move the work into a thread; the prune preview, its confirmation and the deduplication run on the event loop too.
+- **BL-96** `idea` — **Bulk actions on training images delay readings**: the prune preview, its confirmation and the deduplication run on the event loop. Move the work into a thread. The part about the ZIP upload is done since 2026-12-25 (review S-M3): the unpacked size is limited, and the import runs in a thread.
 - **BL-97** `idea` — **Interrupted training vanishes after a restart**: if the container runs out of memory during a training, it restarts and readings continue, but the running job and the queue are lost without a message. The Training page should say that the job was interrupted. A training that is killed also leaves a model folder without metadata, which no page lists (review F15). `docker stop` during a training ends with a crash (exit 139, review F16) after the entities were marked offline; BL-87 may have the same cause.
   - **Ref**: `training_manager.py`, `model_manager.py`
 - **BL-98** `idea` — **Rate history after a declined reading** (review R13): the first value is stored twice in the rate history, so one copy of a declined first value stays and the next flow is measured against it. Declining after the baseline was moved loses the earlier history. Only installations with `confirmation.enabled` are affected (reproduced for the first value, the rest found by reading the code).
 - **BL-99** `idea` — **Benchmark of discrete arrow models with a missing class**: it stops with "Unsupported num_classes" (found by reading the code).
-- **BL-100** `idea` — **Crops sent to labelling**: `/api/submit-training` stores every call as a new file, so the same image can be sent twice after a reload of Home, and two calls for one position in the same second overwrite each other (found by reading the code). Refuse identical images and never overwrite.
+- **BL-100** `idea` — **Crops sent to labelling**: `/api/submit-training` stores every call as a new file, so the same image can be sent twice after a reload of Home, and two calls for one position in the same second overwrite each other (found by reading the code). Refuse identical images and never overwrite. The endpoint also accepts folder names other than `digits` and `arrows`, where no page finds the image again, and does not check that it got an image (review S-m5).
 - **BL-101** `idea` — **Cancelled training stored as failed**: a training cancelled during its last seed is recorded as failed, and its `_failed_` entry stays in the model list. The Training page corrects the wording only until a reload.
 - **BL-102** `idea` — **Benchmarks after a matrix**: only the last job of a matrix is benchmarked automatically, and "Benchmark all" returns a count of 0 or one too few. Benchmark every job and return the right count.
-- **BL-103** `idea` — **Imported images other than .jpg are ignored**: the ZIP upload accepts `.png`, `.bmp` and `.jpeg`, but the statistics and the Explore page read only `.jpg`. Convert them on import or refuse them with a message, and check whether training uses them.
+- **BL-103** `idea` — **Imported images other than .jpg are ignored**: the ZIP upload accepts `.png`, `.bmp` and `.jpeg`, but the statistics and the Explore page read only `.jpg`. Convert them on import or refuse them with a message, and check whether training uses them. The import also does not check whether a file is an image at all (review S-m2).
 - **BL-104** `idea` — **Import models from Hugging Face**: the app has only instructions for copying model files. Offer a download in the UI.
 - **BL-105** `idea` — **"Name of the meter" has no effect**: the MQTT step saves `homeassistant.device_name`, but the service reads `homeassistant.device.name`. Save the key that is read, and keep a name that was already entered.
 - **BL-106** `done` — **"Reload image" stores any answer of the camera**: `/api/roi/fetch-image` does not check that it got an image, so an error page of the camera replaces the reference image. The camera step already checks this. Done 2026-12-25: both store the image through one function, which accepts only a complete image and keeps the old one if storing fails.
@@ -332,7 +332,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `meter_state.py`, `persistence.py`
 - **BL-110** `idea` — **`/api/status` keeps a declined value** (review R12): after a declined or timed-out confirmation, `total_value` and `last_published_value` still hold the declined value, so a script that reads the API gets a wrong value. Home and Home Assistant are right.
   - **Ref**: `confirmation.py`
-- **BL-111** `idea` — **Small scenarios without an automated test** (review R14): a mistake there passes the test suite. "Not read yet" on the ROI page and the default user id of the entrypoint are in no test (removing the code was not noticed). Only scripts started by hand cover the login after a container restart and a killed service in Home Assistant. No test covers running out of memory, a host reboot, an update with own models, use by keyboard and on a phone, and the page side of "Send to labelling".
+- **BL-111** `idea` — **Small scenarios without an automated test** (review R14): a mistake there passes the test suite. "Not read yet" on the ROI page and the default user id of the entrypoint are in no test (removing the code was not noticed). Only scripts started by hand cover the login after a container restart and a killed service in Home Assistant. No test covers running out of memory, a host reboot, an update with own models, use by keyboard and on a phone, and the page side of "Send to labelling". The comparison with the specs (task 2.5) adds: a clean stop as Home Assistant shows it, the comparison on archived images, and that a refresh of Home moves nothing and announces nothing without a change.
 - **BL-112** `idea` — **The raw archive does not say what was read** (review R15): `archive_raw_images` stores only the image. A replay (`scripts/replay_archive.py`) therefore cannot be compared with what the service accepted and sent at that time. Store total, status and published value next to each frame.
   - **Ref**: `_archive_raw_image` in `watermeter_service.py`
 - **BL-113** `idea` — **Rare readings refuse normal use**: `max_rate_per_reading` (0.15 m³) does not depend on the time between two readings. Every 15 minutes, a flow above 0.6 m³/h is refused until it ends; once an hour, normal use often is; with one reading a day almost everything is refused, because a larger step needs six agreeing readings. Let the limit grow with the time since the last accepted reading, without accepting misread digits.
@@ -359,3 +359,42 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `_read_once` in `watermeter_service.py`, `training_images.py`
 - **BL-124** `idea` — **The confirmation for a jump of the rate never triggers**: `confirmation.max_rate_jump_factor` has no effect, because the new value is already applied when the flow since the previous value is calculated, so it is always 0. The check itself works with the state from before (tried both). Pass it the value and the time from before.
   - **Ref**: `should_request` in `confirmation.py`, `_read_once` in `watermeter_service.py`
+- **BL-125** `idea` — **Entering regions without a mouse is hard** (review A11Y-1, A11Y-2, A11Y-3): the coordinate fields on the ROI page do not say that they want a share of the image from 0 to 1, and the error for an empty field suggests "12.5", which is then refused. Leaving the first of four empty fields marks the other three as wrong. In the one-column layout, changing the number of digits by keyboard scrolls the focused field out of view.
+  - **Ref**: `static/roi-config.js`, `static/number.js`
+- **BL-126** `idea` — **Keyboard focus gets lost or is hard to see** (review A11Y-4 to A11Y-7): Tab from the field Architecture on the Training page leads to no visible element. On Home, the focus ring of "Change the camera address" has too little contrast in the fault box, and the link loses the focus at the next refresh. Controls that are disabled during their own action lose it too: Save and "Refresh Home every" on Config, "Send to labelling", "Start collecting".
+  - **Ref**: `static/training.js`, `zaehlwerk.css`, `templates/status_fragment.html`, `static/config-editor.js`, `static/dashboard.js`, `static/calibration.js`
+- **BL-127** `idea` — **Keys of the Label page** (review A11Y-11, A11Y-12): single keys act wherever the focus is and cannot be switched off, so D deletes an image even with the focus on a menu link; Undo brings it back. The help for the keys is hidden up to a width of 768 px, also on a desktop at 200 % zoom.
+  - **Ref**: `static/label.js`, `.label-help` in `static/pages.css`
+- **BL-128** `idea` — **Error messages disappear by themselves** (review A11Y-8): after 4 seconds on Config and 6 on Calibration, which is short for slow readers and screen magnifiers. Conflicts, unusable settings and a value that could not be stored already stay. Let every error stay until the next message.
+  - **Ref**: `showMessage` in `static/config-editor.js` and `static/calibration.js`
+- **BL-129** `idea` — **High contrast mode hides the state of switches** (review A11Y-13): with forced colours a switch is an empty box, on or off, and the bars on the Training page vanish; their numbers stay.
+  - **Ref**: `.wm-switch` and `.wm-bars` in `static/zaehlwerk.css`
+- **BL-130** `idea` — **Stumbling blocks in the ROI setup** (review U4, U5, U18): the first "Draw" button is already active, so pressing it switches drawing off. On a phone the number of digits is out of sight, and "Every region is drawn" appears after three digits on a meter with five; saving that gives wrong place values. A reload during the setup opens step 1 instead of the first open step, and boxes that were not saved are gone.
+  - **Ref**: `static/roi-config.js`
+- **BL-131** `idea` — **Unclear texts in the status of Home** (review U8, U9, U10, U16, U17, U19): a camera that is down adds a second entry in internal words. The headline after 10 rejections has internal text and can name the wrong cause. Camera down and value lost together do not mention the loss. "A3 reads 3.0 ... which puts A3 near 3.05" does not tell what is wrong. The same two sentences repeat for every uncertain position. On a phone, two percentages side by side run together.
+  - **Ref**: `reading_view.py`, `health.py`, `templates/status_fragment.html`
+- **BL-132** `idea` — **The advice of Home leads to settings that are hard to find** (review U11, U15): "Enter the value on the Config page" has no link, and the field is at the bottom below the editor. `health.max_reading_age_minutes` is only named, and the user has to find it in the YAML text. Link to the field, move it up, and offer the limit as a setting.
+  - **Ref**: `reading_view.py`, `health.py`, `templates/config_editor.html`
+- **BL-133** `idea` — **System messages in the camera and MQTT tests** (review U12): for example "[Errno 111] Connection refused" or "Name or service not known", also for an address that starts with `mqtt://`. Say it in plain words, and remove or name the prefix.
+  - **Ref**: `describe_fetch_error` in `url_guard.py`, `routes/mqtt.py`
+- **BL-134** `idea` — **Nothing says how many images a training needs** (review U6, U7): neither the README nor the Training page gives a number or a time. Digits that are wrong with high confidence are never collected by themselves. With too few images the training fails with an internal message about sample weights. Check before the start and name the classes that lack images.
+  - **Ref**: `templates/training.html`, `training_manager.py`, README
+- **BL-135** `idea` — **What to do after a training is not clear** (review U13, U14): "Accuracy" is measured on all labelled images, those of the training included, so it says little about the own meter (see BL-78 for a separate test set). "The last one finished" does not say that the model still has to be activated.
+  - **Ref**: `static/training.js`, `templates/training.html`
+- **BL-136** `idea` — **Some settings are ignored without a clear message** (review UP-m1, UP-m4, UP-m5): a refresh interval above 60 s from an older config falls back to 5 s, and the Config page does not name the limit. A wrong `trigger.mode` or `inference.arrows_mode` is accepted without a note. With the same key twice the service runs, but the editor shows only line and column and not the text, so it cannot be corrected there.
+  - **Ref**: `config_check.py`, `refresh_interval` in `config_utils.py`, `get_config` in `routes/config.py`
+- **BL-137** `idea` — **A new install without a broker never reads by itself** (review UP-m7): `trigger.mode` is `mqtt` in the shipped config, and nothing in the setup says so. The health result says "The reading is current" although there was no reading yet, for up to 12 hours.
+  - **Ref**: `config.yaml`, `health.py`, the MQTT step in `static/roi-config.js`
+- **BL-138** `idea` — **Gaps in the installation documents** (review UP-m6, UP-m8, UP-m9, UP-m11, UP-m12, UP-m13):
+  - `.env.example`: names the page `/config` instead of `/config-editor`, does not say that the MQTT variables work only after their lines in the compose file are uncommented, calls `RENDER_GROUP` documentation only although the GPU file uses it, and lacks `PUID` and `PGID`.
+  - `LOG_LEVEL` is documented, but no code reads it.
+  - Quick Start: does not mention `PUID` and `PGID`, so a host user with an id other than 1000 cannot edit the files.
+  - No section on updating, and the box at the top of the README says there is nothing to do although later sections name steps.
+  - `DOCKER.md` uses the container name `watermeter` in the troubleshooting; the compose file calls it `watermeter-dashboard`.
+  - Memory and disk are slightly higher than stated (565 MiB and 4.15 GB measured), and an update needs room for both images.
+- **BL-139** `idea` — **`PUID` and `PGID` that cannot be used are ignored silently** (review UP-m10): the log says "Remapping" for 0, for an id that exists in the image and for text. With an existing group, the files get another group than the app runs with. Readings work in all cases.
+  - **Ref**: `docker-entrypoint.sh`
+- **BL-140** `idea` — **The architecture of a training is not checked before it becomes a folder name** (review S-m1): with an unusual name, the log of a failed training can end up in a new folder outside the models folder. Only a logged-in user can start a training.
+  - **Ref**: `routes/training.py`, `training_manager.py`, `_validate_model_id` in `model_manager.py`
+- **BL-141** `idea` — **The image contains outdated Ubuntu packages** (review S-m8): the scan of the base image lists 4 high findings with a fix. By their descriptions they need local access in the container, and the app runs there without special rights. Install the package updates during the build.
+  - **Ref**: `Dockerfile`
