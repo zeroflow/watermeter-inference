@@ -71,6 +71,26 @@ async def get_status():
     return JSONResponse(state)
 
 
+@router.get(
+    "/api/accepted-reading",
+    tags=["Status & Reading"],
+    summary="Get the accepted reading",
+    description="The value that the next reading is checked against, with one decimal per dial. "
+    "value is null if no reading was accepted yet, pending tells that the value still waits for a confirmation",
+)
+async def get_accepted_reading():
+    """The value a correction replaces, written as on Home."""
+    view = watermeter_service.get_service().reading_view()
+    return JSONResponse(
+        {
+            "value": view.value_text,
+            "decimals": sum(column.decimal for column in view.columns),
+            "unit": view.unit,
+            "pending": view.pending,
+        }
+    )
+
+
 @router.post(
     "/api/trigger",
     tags=["Status & Reading"],

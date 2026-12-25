@@ -3,266 +3,86 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Config Editor - AI Water Meter</title>
+    <title>Config - AI Water Meter</title>
     {% include '_theme.html' %}
-    <style>
-        .editor-container {
-            display: flex;
-            flex-direction: column;
-            height: calc(100vh - 180px);
-            min-height: 500px;
-        }
-
-        .editor-toolbar {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 12px;
-            justify-content: space-between;
-            align-items: center;
-            padding: 12px 16px;
-            background: var(--bg-light);
-            border-bottom: 1px solid var(--border);
-        }
-
-        .editor-toolbar-left {
-            display: flex;
-            align-items: center;
-            gap: 16px;
-        }
-
-        .editor-toolbar-right {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .editor-status {
-            font-size: 14px;
-            color: var(--text-light);
-        }
-
-        .editor-status.unsaved {
-            color: var(--warning);
-            font-weight: 600;
-        }
-
-        .editor-status.saved {
-            color: var(--success);
-        }
-
-        .editor-status.error {
-            color: var(--danger-text);
-        }
-
-        #editor {
-            flex: 1;
-            border: 1px solid var(--border);
-            border-radius: 0 0 8px 8px;
-        }
-
-        .editor-info {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 13px;
-            color: var(--text-light);
-        }
-
-        .editor-info kbd {
-            padding: 2px 6px;
-            background: var(--bg-alt);
-            border-radius: 4px;
-            font-family: var(--font-mono);
-            font-size: 12px;
-        }
-
-        .loading-overlay {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: var(--bg-surface);
-            opacity: 0.9;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 10;
-        }
-
-        .loading-overlay.hidden {
-            display: none;
-        }
-
-        .plain-editor-note {
-            margin: 0;
-            padding: 8px 16px;
-            border: 1px solid var(--border);
-            border-top: none;
-            font-size: 14px;
-        }
-
-        .plain-editor {
-            position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            box-sizing: border-box;
-            padding: 12px;
-            border: none;
-            border-radius: 0 0 8px 8px;
-            resize: none;
-            font-family: var(--font-mono);
-            font-size: 14px;
-            color: var(--text-dark);
-            background: var(--bg-surface);
-        }
-
-        .settings-section {
-            margin-top: 32px;
-            padding: 20px;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-        }
-
-        .settings-section h3 {
-            color: var(--text-dark);
-            margin-bottom: 16px;
-            font-size: 16px;
-        }
-
-        .settings-item {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 16px;
-        }
-
-        .settings-item p {
-            color: var(--text-light);
-            font-size: 13px;
-            margin-top: 4px;
-        }
-
-        .danger-zone {
-            margin-top: 32px;
-            padding: 20px;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-        }
-
-        .danger-zone h3 {
-            color: var(--text-dark);
-            margin-bottom: 16px;
-            font-size: 16px;
-        }
-
-        .danger-zone-item {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: space-between;
-            align-items: center;
-            gap: 16px;
-        }
-
-        .danger-zone-item > :first-child {
-            flex: 1 1 260px;
-        }
-
-        .danger-zone-item p {
-            color: var(--text-light);
-            font-size: 13px;
-            margin-top: 4px;
-        }
-
-        .meter-value-input {
-            width: 190px;
-        }
-    </style>
 </head>
-<body>
+<body class="wm">
     {% include '_nav.html' %}
-    <div class="container">
-        <header>
-            <h1>Config Editor</h1>
+    <div class="wm-main config">
+        <header class="wm-head">
+            <h1>Config</h1>
         </header>
 
-        <main style="padding: 24px;">
-            <div class="settings-section">
-                <h3>Settings</h3>
-                <div class="settings-item">
-                    <div>
-                        <strong id="ha-publish-title">Home Assistant Publishing</strong>
-                        <p>Enable or disable MQTT publishing to Home Assistant.</p>
-                    </div>
+        <main>
+            <section class="config-section" aria-labelledby="settings-title">
+                <h2 id="settings-title">Settings</h2>
+                <div>
                     <label class="wm-check">
-                        <input type="checkbox" role="switch" class="wm-switch" id="ha-publish-toggle" aria-labelledby="ha-publish-title" onchange="toggleHaPublish()">
+                        <input type="checkbox" role="switch" class="wm-switch" id="ha-publish-toggle" aria-describedby="ha-publish-hint">
+                        Send readings to Home Assistant
                     </label>
+                    <p id="ha-publish-hint" class="wm-muted">For a short pause: this switch is not saved and returns to the setting in config.yaml when the container restarts.</p>
                 </div>
-            </div>
+                <div class="wm-field config-short">
+                    <label for="refresh-interval">Refresh Home every</label>
+                    <select id="refresh-interval" class="wm-input" aria-describedby="refresh-hint">
+                        {% for seconds in ([5, 15, 30, 60] + [refresh_seconds]) | unique | sort %}
+                        <option value="{{ seconds }}"{{ ' selected' if seconds == refresh_seconds }}>{{ seconds }} seconds</option>
+                        {% endfor %}
+                    </select>
+                    <p id="refresh-hint" class="wm-muted">Applies when Home is opened again.</p>
+                    <p id="refresh-unusable" class="wm-status check"{% if refresh_usable %} hidden{% endif %}>The value in config.yaml cannot be used, so the default applies.</p>
+                </div>
+                <p>Camera, regions and MQTT are set in the <a href="/roi-config">ROI setup</a>.</p>
+            </section>
 
-            <div class="danger-zone">
-                <h3>Danger Zone</h3>
-                <div class="danger-zone-item">
+            <section class="config-section" aria-labelledby="file-title">
+                <div class="config-toolbar">
                     <div>
-                        <strong id="meter-value-title">Set Meter Value</strong>
-                        <p>Manually override the current meter reading. Use this to initialize or correct the meter value.</p>
+                        <h2 id="file-title">config.yaml</h2>
+                        <p id="editor-status" role="status">Loading</p>
                     </div>
-                    <div style="display: flex; gap: 8px; align-items: center;">
-                        <input type="number" id="meter-value-input"
-                               step="0.0001" min="0" placeholder="e.g. 34.8961"
-                               class="wm-input meter-value-input" aria-labelledby="meter-value-title">
-                        <button class="wm-btn" onclick="setMeterValue()">
-                            Set Value
-                        </button>
-                    </div>
+                    <button type="button" id="reload-config-btn" class="wm-btn">Reload</button>
+                    <button type="button" id="save-btn" class="wm-btn primary" disabled>Save</button>
                 </div>
-                <div class="danger-zone-item" style="margin-top: 16px;">
-                    <div>
-                        <strong>Reset Previous Value</strong>
-                        <p>Clear the stored previous meter reading and all historical state. The next reading will be accepted without plausibility checks.</p>
-                    </div>
-                    <button class="wm-btn" onclick="resetReadings()">
-                        Reset Readings
-                    </button>
-                </div>
-            </div>
-
-            <div class="editor-container">
-                <div class="editor-toolbar">
-                    <div class="editor-toolbar-left">
-                        <h2 style="margin: 0; font-size: 18px;">config.yaml</h2>
-                        <span id="editor-status" class="editor-status">Loading...</span>
-                    </div>
-                    <div class="editor-toolbar-right">
-                        <div class="editor-info">
-                            <kbd>Ctrl+S</kbd> Save
-                            <span id="editor-tab-hint" hidden><kbd>Ctrl+M</kbd> Tab key leaves the editor</span>
-                        </div>
-                        <a href="/roi-config?setup=1" class="wm-btn" title="Run the setup wizard to configure camera and ROIs">
-                            Setup Wizard
-                        </a>
-                        <button class="wm-btn" onclick="loadConfig()" title="Reload config from file">
-                            Reload
-                        </button>
-                        <button id="save-btn" class="wm-btn primary" onclick="saveConfig()" disabled>
-                            Save Config
-                        </button>
-                    </div>
-                </div>
-                <p id="plain-editor-note" class="plain-editor-note" hidden>
+                <p id="plain-editor-note" class="wm-status" hidden>
                     The code editor could not be loaded from the internet. This plain text field loads and saves the same
                     file, and the content is checked when you save.
                 </p>
-                <div id="editor" style="position: relative;">
-                    <div id="loading-overlay" class="loading-overlay">
-                        Loading editor...
-                    </div>
+                <div id="editor">
+                    <p id="loading-overlay">Loading the editor</p>
                 </div>
-            </div>
+                <p class="wm-muted">
+                    Ctrl+S saves. <span id="editor-tab-hint" hidden>In the editor, Tab indents. Press Ctrl+M first to leave it with the Tab key.</span>
+                </p>
+            </section>
+
+            <section class="config-section" aria-labelledby="correct-title">
+                <h2 id="correct-title">Correct the reading</h2>
+                <form id="set-value-form" class="config-correct" novalidate>
+                    <div class="wm-field">
+                        <label for="meter-value-input">Reading of the meter in m³</label>
+                        <input type="text" inputmode="decimal" autocomplete="off" id="meter-value-input" class="wm-input" aria-describedby="meter-value-hint">
+                        <p id="meter-value-hint" class="wm-muted">With a point or a comma, such as 12.5. Later readings are checked against it.</p>
+                    </div>
+                    <button type="submit" class="wm-btn">Set reading</button>
+                </form>
+                <div class="config-correct">
+                    <p>After the meter was replaced, or if every reading is rejected: forget the last reading and start again with the next one.</p>
+                    <button type="button" id="reset-value-btn" class="wm-btn">Reset reading</button>
+                </div>
+            </section>
         </main>
     </div>
+
+    <dialog id="correct-dialog" class="wm-dialog" aria-labelledby="correct-dialog-title" aria-describedby="correct-dialog-text">
+        <h2 id="correct-dialog-title"></h2>
+        <p id="correct-dialog-text"></p>
+        <form method="dialog" class="actions">
+            <button id="correct-dialog-confirm" value="confirm" class="wm-btn primary"></button>
+            <button value="cancel" class="wm-btn">Cancel</button>
+        </form>
+    </dialog>
 
     <div id="message-toast" class="wm-status wm-toast" role="status"></div>
 

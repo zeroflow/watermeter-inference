@@ -106,7 +106,16 @@ async def roi_config_page(request: Request):
 )
 async def config_editor_page(request: Request):
     """Render the config editor page with Monaco editor."""
-    return templates.TemplateResponse(request, "config_editor.html", context={"nav_active": "config"})
+    refresh = config_utils.refresh_setting(watermeter_service.get_service().config)
+    return templates.TemplateResponse(
+        request,
+        "config_editor.html",
+        context={
+            "nav_active": "config",
+            "refresh_seconds": refresh["seconds"],
+            "refresh_usable": refresh["usable"],
+        },
+    )
 
 
 @router.get(

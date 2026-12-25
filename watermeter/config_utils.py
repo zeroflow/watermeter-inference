@@ -236,6 +236,16 @@ def refresh_interval(config: Dict[str, Any]) -> int:
     return int(value) if is_refresh_interval(value) else DEFAULT_REFRESH_S
 
 
+def refresh_setting(config: Dict[str, Any]) -> Dict[str, Any]:
+    """The interval in use for the Config page, and whether the configured value could be used.
+
+    An unusable value itself is not returned: through a YAML alias it could be any other value of the file.
+    """
+    dashboard = config.get("dashboard")
+    configured = dashboard.get("auto_refresh_interval") if isinstance(dashboard, dict) else None
+    return {"seconds": refresh_interval(config), "usable": configured is None or is_refresh_interval(configured)}
+
+
 def validate_config(yaml_string: str) -> Dict[str, Any]:
     """
     Validate a YAML config string.
