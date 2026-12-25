@@ -117,6 +117,7 @@ def test_policy_allows_only_the_app_and_the_editor_package(test_client):
     hosts = set(re.findall(r"https?://\S+", " ".join(policy.values())))
     assert hosts == {"https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/"}
     assert "unsafe-eval" not in str(policy)
+    assert "'unsafe-inline'" not in policy["script-src"]
     assert [name for name, value in policy.items() if "blob:" in value] == ["worker-src"]
     assert [name for name, value in policy.items() if "data:" in value] == ["img-src"]
 

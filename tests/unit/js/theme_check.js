@@ -1,5 +1,5 @@
 'use strict';
-// Behavior check for the inline script of _theme.html (read from stdin) and the theme choice in static/account.js.
+// Behavior check for static/theme.js (read from stdin) and the theme choice in static/account.js.
 // Usage: node theme_check.js <account.js> < theme-script
 
 const assert = require('assert');

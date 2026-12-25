@@ -28,6 +28,8 @@ It is already in the head of every page and a test enforces that. It gets the st
 
 The theme keeps its `localStorage` key and `data-theme` attribute. `auto` works with the delivered selectors.
 
+The script that sets the theme is a file (`theme.js`) that blocks the parser before the styles, so the wrong theme does not flash and the content security policy needs no `unsafe-inline` for scripts. Styles keep it, because Monaco and htmx insert their own.
+
 ### D3: Fonts and icons
 Four Latin WOFF2 files (B612 and B612 Mono, 400 and 700) from Fontsource 5.3.1 go to `static/fonts/` with the OFL text and checksums. Icons are a Jinja macro file with the Lucide paths in use and the ISC notice.
 
