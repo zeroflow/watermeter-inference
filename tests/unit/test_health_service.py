@@ -1,13 +1,16 @@
 """Health of the running service: rejections, a hanging reading, failures by stage, reset and manual values."""
 
 import asyncio
+import json
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+import paho.mqtt.client
 import pytest
 
 from tests.unit.test_consecutive_failures import make_failing_service, make_succeeding
+from tests.unit.test_mqtt_availability import TOPIC, make_publisher
 from watermeter import scheduling
 from watermeter.image_pipeline import ImagePipeline
 from watermeter.scheduling import SchedulingManager
@@ -76,6 +79,32 @@ def test_failure_stages(service):
     assert read(service)["message"] == "The reading failed with an unexpected error: boom."
     make_succeeding(service)
     assert read(service)["problem"] is False
+
+
+def test_missing_reference_is_shown_everywhere(service, tmp_path):
+    """Home, the API and the message for Home Assistant say what is missing and how to repair it; nothing is accepted."""
+    service.config["alignment"] = {"method": "features"}
+    service._image_pipeline = ImagePipeline(service.config)
+    service._image_pipeline.REFERENCE_PATH = tmp_path / "reference_raw.jpg"
+    service.process_whole_image = service._image_pipeline.process_whole_image
+    service.fetch_whole_image = AsyncMock(return_value=SNAPSHOT.read_bytes())
+    hint = "Take a new reference image on the ROI page, then check that all regions still fit."
+
+    health = read(service)
+    assert health["problem"] is True and hint in health["hint"]
+    assert "the reference image is missing" in health["message"]
+    service.run_inference.assert_not_called()
+    assert service.previous_value == 1.0
+
+    status = service.reading_view().status
+    assert hint in status.action and "the reference image is missing" in status.title
+
+    publisher = make_publisher()
+    publisher.start()
+    publisher.publish_health(service.refresh_health())
+    client = paho.mqtt.client.Client.return_value
+    sent = next(json.loads(c.args[1]) for c in client.publish.call_args_list if c.args[0] == f"{TOPIC}/health")
+    assert sent["problem"] is True and hint in sent["hint"]
 
 
 def test_health_does_not_flap_while_the_next_reading_runs(service):

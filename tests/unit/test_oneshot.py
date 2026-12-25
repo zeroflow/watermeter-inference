@@ -25,6 +25,7 @@ The oneshot module must expose:
 """
 
 import os
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -33,6 +34,7 @@ import yaml
 # ---------------------------------------------------------------------------
 # NOTE: This import is expected to FAIL until watermeter/oneshot.py exists.
 # ---------------------------------------------------------------------------
+from watermeter.image_pipeline import ImagePipeline
 from watermeter.oneshot import run_one_shot  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -504,6 +506,27 @@ class TestOneShotOutput:
             result = await run_one_shot(config_path)
 
         assert result == 0
+
+
+class TestOneShotAlignment:
+    """Configured alignment without a reference image ends the run and says why."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("method, code", [("features", 1), ("template", 0), (None, 0)])
+    async def test_missing_reference_image(self, tmp_path, monkeypatch, caplog, method, code):
+        config = _make_minimal_config()
+        config["detection"]["digits"]["rois"] *= 2
+        if method:
+            config["alignment"] = {"method": method}
+        snapshot = (Path(__file__).parents[1] / "fixtures" / "meter_snapshot.jpg").read_bytes()
+        monkeypatch.setattr(ImagePipeline, "REFERENCE_PATH", tmp_path / "reference_raw.jpg")
+        monkeypatch.setattr(ImagePipeline, "fetch_whole_image", AsyncMock(return_value=snapshot))
+        inference = _make_mock_inference_service()
+        with patch("watermeter.oneshot.get_inference_service", return_value=inference):
+            assert await run_one_shot(_write_config_yaml(str(tmp_path), config)) == code
+        assert ("the reference image is missing" in caplog.text) is bool(code)
+        assert ("Take a new reference image" in caplog.text) is bool(code)
+        assert inference.predict_from_bytes.called is not bool(code)
 
 
 class TestOneShotBinWidth:

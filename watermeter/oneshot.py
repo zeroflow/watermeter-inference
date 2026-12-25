@@ -20,6 +20,7 @@ import logging
 from typing import Dict
 
 from .config_utils import load_runtime_config
+from .health import ALIGNMENT_TEXTS
 from .image_pipeline import ImagePipeline
 from .inference import get_inference_service
 from .position_utils import calculate_total as _calculate_total
@@ -86,6 +87,9 @@ async def run_one_shot(config_path: str) -> int:
             f"failed_marker={alignment.failed_marker}, "
             f"confidences={alignment.marker_confidences}); aborting one-shot run"
         )
+        if alignment.error_reason in ALIGNMENT_TEXTS:
+            text, hint = ALIGNMENT_TEXTS[alignment.error_reason]
+            logger.error(f"The camera image could not be aligned: {text}. {hint}")
         return 1
 
     if not rois:
