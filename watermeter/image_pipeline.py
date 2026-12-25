@@ -24,6 +24,10 @@ from .url_guard import FETCH_ERRORS, describe_fetch_error, fetch, session
 logger = logging.getLogger(__name__)
 
 
+class BrokenImage(ValueError):
+    """The camera answered, but not with a complete image. The message is meant for the user."""
+
+
 @dataclass
 class AlignmentResult:
     """Outcome of marker-based image alignment.
@@ -238,10 +242,15 @@ class ImagePipeline:
             - On alignment failure: (None, AlignmentResult(success=False, ...)).
             - When markers are not configured: (images_dict, AlignmentResult(success=True, ...))
               so callers can always rely on the alignment object.
+
+        Raises:
+            BrokenImage: the data cannot be decoded.
         """
         # Decode image
         nparr = np.frombuffer(image_bytes, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        if img is None:
+            raise BrokenImage("The received data is not a complete image")
         height, width = img.shape[:2]
 
         detection = self.config.get("detection", {})
