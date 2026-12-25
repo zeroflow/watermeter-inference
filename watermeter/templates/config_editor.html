@@ -45,6 +45,13 @@
                     <button type="button" id="reload-config-btn" class="wm-btn">Reload</button>
                     <button type="button" id="save-btn" class="wm-btn primary" disabled>Save</button>
                 </div>
+                <div id="unusable-settings" class="wm-status check" role="status" hidden>
+                    <div>
+                        <b>Some settings cannot be used</b>
+                        <p>Correct them in config.yaml below and save.</p>
+                        <ul id="unusable-settings-list"></ul>
+                    </div>
+                </div>
                 <p id="plain-editor-note" class="wm-status" hidden>
                     The code editor could not be loaded from the internet. This plain text field loads and saves the same
                     file, and the content is checked when you save.

@@ -10,6 +10,7 @@ const elements = {};
 const makeElement = () => ({
     value: '', textContent: '', className: '', style: {}, dataset: {},
     classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {},
+    children: [], replaceChildren(...items) { this.children = items; },
     addEventListener() {}, appendChild() {}, querySelector: () => null, querySelectorAll: () => [],
 });
 const element = (id) => (elements[id] = elements[id] || makeElement());
@@ -66,5 +67,24 @@ const type = (text) => run(`editor.setValue(${JSON.stringify(text)}); trackChang
     answers = [{ success: true, message: 'saved', version: 'v10' }];
     await run('saveConfig()');
     assert.strictEqual(saves[2].version, 'v9');
+
+    // Settings that the service cannot use: named after loading, gone after a save, and a refusal stays visible
+    const listed = () => element('unusable-settings-list').children.map((item) => item.textContent);
+    answers = [{ success: true, content: 'a: 1', version: 'v11', unusable: ['b.c cannot be used.'] }];
+    await run('loadConfig()');
+    assert.deepStrictEqual(listed(), ['b.c cannot be used.']);
+    assert.strictEqual(element('unusable-settings').hidden, false);
+    type('a: x');
+    answers = [{ success: false, unusable: true, message: 'cannot be used: a' }];
+    await run('saveConfig()');
+    timers.forEach((timer) => timer && timer.ms === 4000 && timer.fn());
+    assert.ok(element('message-toast').textContent.includes('cannot be used: a'));
+    assert.strictEqual(run('editor.getValue()'), 'a: x');
+    assert.deepStrictEqual(listed(), ['b.c cannot be used.']);
+    type('a: 2');
+    answers = [{ success: true, message: 'saved', version: 'v12', unusable: [] }];
+    await run('saveConfig()');
+    assert.deepStrictEqual(listed(), []);
+    assert.strictEqual(element('unusable-settings').hidden, true);
     console.log('config conflict: all checks passed');
 })().catch((error) => { console.error(error); process.exit(1); });

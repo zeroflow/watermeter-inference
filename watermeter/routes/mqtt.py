@@ -60,9 +60,9 @@ async def get_mqtt_config():
 
         # Extract only the relevant sections; default to empty dict if absent
         result = {
-            "mqtt": dict(raw_config.get("mqtt", {})),
-            "trigger": dict(raw_config.get("trigger", {})),
-            "homeassistant": dict(raw_config.get("homeassistant", {})),
+            "mqtt": dict(raw_config.get("mqtt") or {}),
+            "trigger": dict(raw_config.get("trigger") or {}),
+            "homeassistant": dict(raw_config.get("homeassistant") or {}),
         }
         # Lets the form say "password set" without knowing the placeholder
         result["password_stored"] = result["mqtt"].get("password") == config_utils.SECRET_PLACEHOLDER
@@ -104,6 +104,7 @@ async def save_mqtt_config(request: Request):
         def _build(config):
             """Merge the submitted sections into the stored config (comments are preserved)."""
             stored = config_utils.load_config(CONFIG_PATH)  # still the same file: the lock is held
+            config_utils.fill_empty_sections(config)
             for section in ("mqtt", "trigger", "homeassistant"):
                 if section in data:
                     if section not in config:
