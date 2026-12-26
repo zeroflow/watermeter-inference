@@ -6,6 +6,7 @@ import logging
 import shutil
 import ssl
 import subprocess
+import zlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -252,6 +253,35 @@ class TestSize:
         packed = gzip.compress(b"image")
         head = b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n" % len(packed)
         assert self.get(lambda: [head + packed]) == b"image"
+
+    def test_unpacking_stops_at_the_limit(self, monkeypatch):
+        """64 MB in one small piece: never more than the limit is unpacked."""
+        packed, sizes, real = gzip.compress(bytes(64 * MB)), [], zlib.decompressobj
+
+        class Unpacker:
+            def __init__(self, **kwargs):
+                self.real = real(**kwargs)
+
+            def decompress(self, *args):
+                sizes.append(len(piece := self.real.decompress(*args)))
+                return piece
+
+        monkeypatch.setattr(url_guard.zlib, "decompressobj", Unpacker)
+        head = b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n" % len(packed)
+        with pytest.raises(AnswerTooLarge):
+            self.get(lambda: [head + packed])
+        assert sizes and sum(sizes) == 2 * MB + 1
+
+    @pytest.mark.parametrize("packing", [b"gzip, gzip", b"br"])
+    def test_other_packing_is_a_fetch_error(self, packing):
+        packed = gzip.compress(gzip.compress(bytes(3 * MB)))
+        head = b"HTTP/1.1 200 OK\r\nContent-Encoding: %s\r\nContent-Length: %d\r\n\r\n" % (packing, len(packed))
+        with pytest.raises(httpx.DecodingError):
+            self.get(lambda: [head + packed])
+
+    def test_damaged_packed_answer_is_a_fetch_error(self):
+        with pytest.raises(httpx.DecodingError):
+            self.get(lambda: [b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 5\r\n\r\nimage"])
 
     def test_exactly_the_limit(self):
         assert len(self.get(lambda: [b"HTTP/1.1 200 OK\r\n\r\n", bytes(2 * MB)])) == 2 * MB

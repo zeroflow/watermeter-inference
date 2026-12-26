@@ -39,6 +39,11 @@ def resolve_to(monkeypatch, *addresses):
     monkeypatch.setattr(url_guard, "_lookup", AsyncMock(return_value=list(addresses)))
 
 
+def as_sent(response: httpx.Response) -> httpx.Response:
+    """The response as a network connection delivers it: nobody has read its body yet."""
+    return httpx.Response(response.status_code, headers=response.headers, stream=httpx.ByteStream(response.content))
+
+
 def refuse_connection():
     raise ConnectionRefusedError("refused")
 
@@ -50,7 +55,7 @@ def camera(monkeypatch):
 
     def handler(request):
         state.requests.append(str(request.url))
-        return state.answer(request)
+        return as_sent(state.answer(request))
 
     real_client = httpx.AsyncClient
 

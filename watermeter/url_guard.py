@@ -9,6 +9,7 @@ import asyncio
 import ipaddress
 import logging
 import socket
+import zlib
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Awaitable, Callable
 from urllib.parse import urlsplit
@@ -194,9 +195,17 @@ async def _read(response: httpx.Response) -> bytes:
     declared = response.headers.get("content-length", "")
     if declared.isdecimal() and int(declared) > limit:
         raise AnswerTooLarge
+    packing = response.headers.get("content-encoding", "identity").strip().lower()
+    if packing not in ("", "identity", "gzip", "x-gzip", "deflate"):  # also refuses several layers
+        raise httpx.DecodingError("The answer is packed in an unknown way")
+    unpacker = None if packing in ("", "identity") else zlib.decompressobj(wbits=47)  # 47: gzip or zlib
     body = bytearray()
-    async for piece in response.aiter_bytes():  # unpacked, if the camera compresses
-        body += piece
+    # Not aiter_bytes(): it unpacks a whole piece before the limit can stop it
+    async for piece in response.aiter_raw():
+        try:
+            body += unpacker.decompress(piece, limit + 1 - len(body)) if unpacker else piece
+        except zlib.error:
+            raise httpx.DecodingError("The packed answer is damaged") from None
         if len(body) > limit:
             raise AnswerTooLarge
     return bytes(body)
@@ -207,7 +216,7 @@ async def _get(client: httpx.AsyncClient, url: httpx.URL, address: str, timeout:
     async with client.stream(
         "GET",
         url.copy_with(host=address),
-        headers={"Host": url.netloc.decode("ascii")},
+        headers={"Host": url.netloc.decode("ascii"), "Accept-Encoding": "identity"},
         extensions={"sni_hostname": url.raw_host.decode("ascii")},
         timeout=timeout,
     ) as response:

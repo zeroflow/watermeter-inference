@@ -16,6 +16,7 @@ import watermeter.routes.mqtt as mqtt_module
 import watermeter.routes.pages as pages_module
 from tests.unit.reading_scenarios import bench
 from tests.unit.test_mqtt_routes import accept_login
+from tests.unit.test_url_guard import as_sent
 from watermeter import config_utils
 from watermeter.calibrated_arrows import analog_rois_from_config
 from watermeter.config_utils import SECRET_PLACEHOLDER as P
@@ -726,7 +727,7 @@ def camera(monkeypatch):
         state.requests.append(request)
         if isinstance(state.answer, Exception):
             raise state.answer
-        return state.answer
+        return as_sent(state.answer)
 
     real_client = httpx.AsyncClient
     monkeypatch.setattr(
