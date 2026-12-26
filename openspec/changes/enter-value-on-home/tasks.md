@@ -25,5 +25,5 @@ Containers use names starting with `ev-`, ports 8005 to 8007 and their own image
 ## 5. Check of the whole
 
 - [x] 5.1 Both tasks of the maintainer from start to end in the browser at 1280 and 360 px, light and dark; look at the screenshots
-- [ ] 5.2 README, backlog, findings in the review document
+- [x] 5.2 README, backlog, findings in the review document
 - [x] 5.3 Unit and regression tests with both package sets, ruff, `openspec validate --all --strict`

@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-147
+Next ID: BL-148
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -408,3 +408,5 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `calibrate_dials` in `arrow_calibration.py`, `lacks_needle` in `calibrated_arrows.py`
 - **BL-146** `idea` — **Repeated camera images count for the calibration target**: with a reading every minute and a picture every 5 minutes, a target of 20 images is reached with 4 different ones. The default of 24 hours is not affected much.
   - **Ref**: `on_frame` in `calibration_session.py`
+- **BL-147** `idea` — **Home does not count incomplete readings that are rejected**: if every reading is refused because a digit is not clear, the status says "The last reading was rejected" also after several of them. Only complete readings that are rejected are counted there. Name the number in both cases.
+  - **Ref**: `_rejected` in `reading_view.py`
