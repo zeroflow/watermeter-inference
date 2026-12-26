@@ -18,6 +18,6 @@ Containers use names starting with `pa-`, ports 8005 to 8007 and their own image
 
 ## 3. Check of the whole
 
-- [ ] 3.1 Throwaway container in the browser at 1280 and 360 px, light and dark: suggestions, "repvgg", "resnet", `vit_tiny`, `convnextv2`, no match; keyboard only; add groups to a matrix; look at the screenshots
-- [ ] 3.2 In this container: a short training with a new suggestion and generated images, if the weights can be downloaded; otherwise the export of all nine without weights
-- [ ] 3.3 Unit and regression tests, ruff, `openspec validate --all --strict`
+- [x] 3.1 Throwaway container in the browser at 1280 and 360 px, light and dark: suggestions, "repvgg", "resnet", `vit_tiny`, `convnextv2`, no match; keyboard only; add groups to a matrix; look at the screenshots
+- [x] 3.2 In this container: a short training with a new suggestion and generated images, if the weights can be downloaded; otherwise the export of all nine without weights
+- [x] 3.3 Unit and regression tests, ruff, `openspec validate --all --strict`

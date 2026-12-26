@@ -56,7 +56,6 @@ def _quiet() -> None:
 
 
 def main(target: Path) -> None:
-    _quiet()
     processes = min(MAX_PROCESSES, len(os.sched_getaffinity(0)))
     with get_context("spawn").Pool(processes, initializer=_quiet) as pool:
         facts = pool.map(facts_of, usable_names(), chunksize=8)
@@ -67,4 +66,5 @@ def main(target: Path) -> None:
 
 
 if __name__ == "__main__":
+    _quiet()
     main(Path(sys.argv[1]))

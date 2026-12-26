@@ -195,6 +195,7 @@ def test_file_leaves_out_what_does_not_work(tmp_path, monkeypatch):
     main(tmp_path / "new" / "facts.json")
     written = json.loads((tmp_path / "new" / "facts.json").read_text())
     assert [entry["name"] for entry in written] == ["resnet18", "repvgg_a0"]
+    assert logging.root.manager.disable == logging.NOTSET  # only the script itself silences the log
 
 
 def test_suggestions_can_be_used():
