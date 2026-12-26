@@ -57,7 +57,7 @@ Notes for the next groups:
 - [x] 6.2 Repeat all reproductions of F2 to F9 on one image; verify that every fault is either reported as a problem or has no effect, and record the results in the review report
 - [x] 6.3 Upgrade a copy of config and data from the last release on a throwaway instance; verify that it reads without edits, no new problem appears with a changing test image, and going back to the old version works
 - [x] 6.4 Add F10 to F17, F19 and F20 to `backlog.md` with finding and effect; verify that none is there twice: F17 belongs to BL-94, F15 and F16 to BL-97, F14 only as far as `publish-correct-readings` leaves it open. Verify F18 with `reliability_clock.py` and close it
-- [ ] 6.5 Maintainer: after the update of the debug instance, check for a day that no false problem appears in Home Assistant
+- [x] 6.5 Maintainer: after the update of the debug instance, check for a day that no false problem appears in Home Assistant
 
 Notes on 6.3 and 6.4:
 

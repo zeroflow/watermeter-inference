@@ -84,7 +84,7 @@ Notes for the next groups:
 - [x] 7.4 Run unit, regression and export tests and `ruff`; verify all pass
 - [x] 7.5 Start a throwaway instance with a throwaway broker, upgrade its `/data` from the last release, and let it read the test image; verify the discovery and state messages. A real Home Assistant (throwaway container) shows the usage entity with its old id and history, a correction and a rollover with the right statistics
 - [x] 7.6 Add R11 to R15 and "meters read once an hour or less often" to `backlog.md`; verify that each names its finding and effect
-- [ ] 7.7 Maintainer: after the update of the debug instance, check the usage entity, its history and the energy dashboard in the real Home Assistant
+- [x] 7.7 Maintainer: after the update of the debug instance, check the usage entity, its history and the energy dashboard in the real Home Assistant
 
 Notes:
 
