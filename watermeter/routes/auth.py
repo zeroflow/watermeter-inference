@@ -12,6 +12,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from .. import auth
+from ..log_text import one_line
 from ..ratelimit import FailureLimiter
 from .pages import register_template_globals
 
@@ -38,7 +39,7 @@ def _client_ip(request: Request) -> str:
     in FORWARDED_ALLOW_IPS. That variable must therefore name only the reverse proxy: with ``*`` any client could
     pick its own address, and without it every visitor behind the proxy shares the proxy's address.
     """
-    return request.client.host if request.client else "unknown"
+    return one_line(request.client.host) if request.client else "unknown"
 
 
 def _throttle_key(ip: str) -> str:

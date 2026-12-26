@@ -17,6 +17,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, RedirectRespons
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import auth
+from .log_text import one_line
 
 logger = logging.getLogger(__name__)
 
@@ -159,7 +160,7 @@ class AuthMiddleware:
         reason = _csrf_refusal(headers, method, path, issued is not None)
         if reason is not None:
             client = scope.get("client")
-            logger.warning(f"Refused {method} {path}: {reason} (client {client[0] if client else '-'})")
+            logger.warning(one_line(f"Refused {method} {path}: {reason} (client {client[0] if client else '-'})"))
             response = JSONResponse({"success": False, "message": "Cross-site request refused"}, status_code=403)
             await response(scope, receive, send)
             return
