@@ -272,6 +272,12 @@ class TestSize:
             self.get(lambda: [head + packed])
         assert sizes and sum(sizes) == 2 * MB + 1
 
+    def test_data_after_the_packed_answer_counts(self):
+        """A complete packed image followed by endless data, which unpacks to nothing."""
+        head = b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n"
+        with pytest.raises(AnswerTooLarge):
+            self.get(endless(head + gzip.compress(b"image")))
+
     @pytest.mark.parametrize("packing", [b"gzip, gzip", b"br"])
     def test_other_packing_is_a_fetch_error(self, packing):
         packed = gzip.compress(gzip.compress(bytes(3 * MB)))

@@ -199,14 +199,15 @@ async def _read(response: httpx.Response) -> bytes:
     if packing not in ("", "identity", "gzip", "x-gzip", "deflate"):  # also refuses several layers
         raise httpx.DecodingError("The answer is packed in an unknown way")
     unpacker = None if packing in ("", "identity") else zlib.decompressobj(wbits=47)  # 47: gzip or zlib
-    body = bytearray()
+    body, received = bytearray(), 0
     # Not aiter_bytes(): it unpacks a whole piece before the limit can stop it
     async for piece in response.aiter_raw():
+        received += len(piece)  # counted as well: what follows the packed data adds nothing to the body
         try:
             body += unpacker.decompress(piece, limit + 1 - len(body)) if unpacker else piece
         except zlib.error:
             raise httpx.DecodingError("The packed answer is damaged") from None
-        if len(body) > limit:
+        if max(len(body), received) > limit:
             raise AnswerTooLarge
     return bytes(body)
 

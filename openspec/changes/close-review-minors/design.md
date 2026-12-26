@@ -47,7 +47,7 @@ A network backend for httpcore would also do this, but httpx offers no public wa
 
 ### D4: 32 MB for an answer
 
-A JPEG of an ESP32-CAM has less than 1 MB, one of 12 megapixels up to about 10 MB, an uncompressed 4K image about 25 MB. 32 MB is above all of them and does no harm in memory. The app asks for an unpacked answer. A camera that packs it all the same is unpacked by the app itself, one layer of gzip or deflate and never beyond the limit: httpx would unpack a whole piece first, and several layers in one go. Every other packing is a fetch error. The body is counted after unpacking, piece by piece; a `Content-Length` above the limit is refused at once, a missing or wrong one does not matter.
+A JPEG of an ESP32-CAM has less than 1 MB, one of 12 megapixels up to about 10 MB, an uncompressed 4K image about 25 MB. 32 MB is above all of them and does no harm in memory. The app asks for an unpacked answer. A camera that packs it all the same is unpacked by the app itself, one layer of gzip or deflate and never beyond the limit: httpx would unpack a whole piece first, and several layers in one go. Every other packing is a fetch error. Both the received and the unpacked bytes are counted, piece by piece; a `Content-Length` above the limit is refused at once, a missing or wrong one does not matter.
 
 `AnswerTooLarge` is one of `FETCH_ERRORS`, so the wizard and the reload of the reference image show it like other failed fetches. In a reading it takes the way of the time limit: the whole reading fails, the last value stays, and Home shows the text. The log has no traceback.
 
