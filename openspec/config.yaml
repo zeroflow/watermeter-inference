@@ -14,7 +14,7 @@ context: |
   Planned order of changes: close-auth-phase, show-reading-health, harden-behind-auth, upgrade-openvino,
   stabilize-service-runtime, rework-ui-zaehlwerk, publish-correct-readings,
   flag-hidden-faults, guide-new-installs, fix-correction-and-model-type,
-  start-with-calibrated-dials, close-review-minors, enter-value-on-home,
+  start-with-calibrated-dials, close-review-minors, enter-value-on-home, show-model-in-use,
   review-production-readiness.
 
 rules:
