@@ -18,6 +18,7 @@ import watermeter.routes.synthetic as synthetic_routes
 import watermeter.routes.training as training_routes
 from watermeter import inference, job_guard, training_manager
 from watermeter.app import app
+from watermeter.architectures import SUGGESTIONS
 from watermeter.job_guard import MANUAL_READING, MISLABEL_SCAN, JobGuard, JobRefused
 from watermeter.scheduling import SchedulingManager
 from watermeter.training_manager import MAX_QUEUED_TRAININGS, JobStatus, TrainingManager
@@ -288,11 +289,9 @@ def training(monkeypatch):
 
 
 def curated_matrix():
-    """The jobs of "+ All Curated" for both types and all resolutions, read from the page itself."""
+    """The jobs of "Add all three groups" for both types and all resolutions of the page."""
     package = Path(training_manager.__file__).parent
-    script = (package / "static" / "training.js").read_text()
-    curated = script[script.index("const CURATED_MODELS") : script.index("const CURATED_LABELS")]
-    models = re.findall(r"value: '([^']+)'", curated)
+    models = [name for _, name, _ in SUGGESTIONS]
     template = (package / "templates" / "training.html").read_text()
     block = template[template.index('id="matrix-resolutions"') : template.index('id="matrix-arch-tags"')]
     resolutions = [int(value) for value in re.findall(r'type="checkbox" value="(\d+)"', block)]

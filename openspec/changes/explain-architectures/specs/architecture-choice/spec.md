@@ -54,7 +54,7 @@ If the pretrained weights are not under a common open licence, the row SHALL nam
 - **THEN** its row says that the weights are for non-commercial use only, and it can be chosen
 
 ### Requirement: Complete search
-The search SHALL list all matches and say how many there are. Names that start with the search text SHALL come first, and small architectures before large ones. Upper case, spaces, hyphens and underscores SHALL make no difference.
+The search SHALL list all matches and say how many there are. After the matching suggestions, names that start with the search text SHALL come first, and small architectures before large ones. Upper case, spaces, hyphens and underscores SHALL make no difference.
 
 #### Scenario: Many matches
 - **WHEN** more than 50 names contain "resnet"

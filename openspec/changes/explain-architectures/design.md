@@ -4,7 +4,7 @@
 
 - `CURATED_MODELS` in `training.js` holds the suggestions. The route returns the first 50 names from `timm.list_models`, with and without pretrained weights.
 - timm knows the licence, but not the number of parameters, and its size information is not reliable for our purpose (see the proposal).
-- Finding out both takes 40 to 800 ms per architecture. For all of them it is about 2 minutes on 4 cores.
+- Finding out both takes 40 to 800 ms per architecture. For all of them it is 2 to 4 minutes on 4 cores.
 
 ## Goals / Non-Goals
 
@@ -63,7 +63,7 @@ The page loads the suggestions once. If that fails, the list says so, the group 
 | `efficientnetv2_rw_t` | 135 % | Similar in size to ResNet-18, but with many more layers. |
 | `convnext_nano` | 165 % | A modern convolutional network with large filters. The slowest of the suggestions. |
 
-Others that were measured in these runs get their time too, among them `emo2_2m` (about 1200 % with 2.2M parameters), which shows why the size says nothing about the time.
+Others that were measured in these runs get their time too, among them `emo2_2m` (about 1170 % with 2.2M parameters), which shows why the size says nothing about the time.
 
 ### D4: Family sentences
 

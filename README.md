@@ -25,7 +25,7 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 - **AI-Powered Reading**: Digit classification and analog arrow regression using OpenVINO inference; supports CPU and Intel GPU
 - **Calibrated Arrow Reading** (`inference.arrows_mode: calibrated`, the setting of new installs, switchable on the ROI page): geometric needle reading around the calibrated pivot (parallax-corrected), interpolated between the detected scale ticks. The **Calib** tab collects frames (duration or frame target), calibrates automatically, shows a per-dial overlay preview and lets you correct the centre of a needle
 - **Live Dashboard**: The accepted reading as meter rollers with the camera image and raw value below each digit and dial. One status line says whether the value counts, what is unusual and what to do. Light and dark theme, usable on a phone
-- **Model Training**: Built-in web UI backed by PyTorch and timm; 16 architectures across 3 tiers; training queue with auto-benchmark after each job
+- **Model Training**: Built-in web UI backed by PyTorch and timm; nine suggested architectures in three groups and a search over about 900 more, each with its size and an explanation; training queue with auto-benchmark after each job
 - **Smart Validation**: Digits and dials are checked against each other, and every reading against the last value and the possible flow
 - **MQTT Integration**: Publishes readings and status to Home Assistant via paho-mqtt v2; supports MQTT Discovery (20 entities auto-configured)
 - **Benchmarking**: Evaluate models against labeled ground truth datasets; persistent benchmark results per model
@@ -485,6 +485,7 @@ POST /api/config/refresh-interval         Set how often Home refreshes {seconds}
 POST /api/set-value                       Manually override the meter value (applied after a running reading; 500 with applied: true if it could not be stored)
 POST /api/reset                           Forget the previous value after a meter replacement (applied after a running reading)
 POST /api/training/start                  Enqueue a training job
+GET  /api/models/architectures            Suggested architectures; with ?q= all matches. Objects with name, group, facts and text (before: only names)
 GET  /api/models                          Models; active_models (what reads, null if no model does), configured_models (paths in the config), readers (method and problem)
 POST /api/models/{type}/{id}/activate     Save a model in the config; in_use says whether it reads now, message why not
 GET  /api/training/status                 Current training and benchmark status

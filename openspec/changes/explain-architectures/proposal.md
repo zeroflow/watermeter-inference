@@ -29,14 +29,14 @@ None.
 
 - New `watermeter/architectures.py` (texts, search) and `watermeter/architecture_facts.py` (runs once when the image is built), `Dockerfile`, `routes/models.py`, `training.js`, `training.html`, `pages.css`, README, tests.
 - `GET /api/models/architectures` returns objects instead of names. Only the Training page is known to use it.
-- Building the image takes about 2 minutes longer when the Python packages change, otherwise the layer comes from the cache.
+- Building the image takes 2 to 4 minutes longer when the Python packages change, otherwise the layer comes from the cache.
 - No new setting or dependency, no network access at runtime. Nothing changes in `config.yaml`, `/data`, existing models or readings.
 
 ## Assumptions
 
 Measured in our image with timm 1.0.32, unless noted:
 
-- 1162 of 1383 architectures have pretrained weights. 207 of them accept none of 128, 160, 192 and 224 px. 13 more are tiny models for the tests of timm (`test_*`). 942 remain.
+- 1162 of 1383 architectures have pretrained weights. 207 of them work at none of 128, 160, 192 and 224 px, 6 of these because they are only encoders without classes. 13 more are tiny models for the tests of timm (`test_*`). 942 remain.
 - `fixed_input_size` in timm does not tell this: 94 marked ones accept all four sizes, and 14 unmarked ones accept none or only one. So the sizes are tried out.
 - Trying out without weights (`meta` device) gives the same answer as a real run: 88 architectures from 88 source files of timm, at 128 and 224 px, no difference.
 - All nine suggestions can be exported and loaded in OpenVINO, and their weights are under Apache 2.0 or MIT (`export_to_openvino`, 128 px, without weights).
