@@ -224,7 +224,7 @@ def test_pages_lead_to_the_calibration_only_in_its_mode(test_client, mock_servic
     mock_service.config = {"inference": {"arrows_mode": mode}}
     setup = test_client.get("/roi-config?setup=1").text
     assert ('id="setup-calibrate" hidden' in setup) is (mode == "model")
-    assert ("not by a model" in test_client.get("/training").text) is (mode == "calibrated")
+    assert '<p id="needle-hint" class="wm-muted" hidden>' in test_client.get("/training").text  # the script shows it
 
 
 def test_roi_page_is_told_that_the_needle_is_missing(cv2, ca, test_client, monkeypatch):

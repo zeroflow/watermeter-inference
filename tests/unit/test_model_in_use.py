@@ -3,6 +3,7 @@
 import copy
 import json
 import logging
+from pathlib import Path
 
 import openvino
 import pytest
@@ -10,11 +11,12 @@ import yaml
 
 from tests.unit.test_arrow_bin_width import C10, C100
 from tests.unit.test_model_outputs import DIGITS, REGRESSOR, RealCore, config, position, reads, save_model
-from watermeter import recognition
-from watermeter.inference import InferenceService, Reader
+from watermeter import inference, recognition
+from watermeter.inference import NEEDLE_METHODS, InferenceService, Reader
 from watermeter.model_manager import ModelManager
 
 NEEDLES = {"opencv": "needle colour", "calibrated": "calibrated needle"}
+PACKAGE = Path(inference.__file__).parent
 
 
 @pytest.fixture(autouse=True)
@@ -156,7 +158,9 @@ def test_refused_model_is_saved_but_not_active_and_can_be_repaired(app, tmp_path
     app.start()
     answer = app.activate("digits", "unfit")
     assert answer["success"] is True and answer["in_use"] is False
-    assert answer["message"].startswith("unfit was saved, but it cannot be used. The digit model unfit: it has 4 outputs")
+    assert answer["message"].startswith(
+        "unfit was saved, but it cannot be used. The digit model unfit: it has 4 outputs"
+    )
     assert app.saved()["digits_model"].endswith("unfit.xml")
     listed = app.models()
     assert listed["active_models"]["digits"] is None and listed["configured_models"]["digits"] == "unfit"
@@ -177,3 +181,21 @@ def test_missing_file(app):
 def test_unknown_mode_is_read_and_shown_as_a_model(app):
     app.start(arrows_mode="unknown", arrows_classes=C10)
     assert app.models()["active_models"]["arrows"] == "dials"
+
+
+# ----- Names in the pages -----
+
+
+def test_methods_have_the_same_names_everywhere():
+    roi, training = (PACKAGE / "templates/roi_config.html").read_text(), (PACKAGE / "static/training.js").read_text()
+    for method, name in NEEDLE_METHODS.items():
+        assert f">{name}" in roi.split(f'<option value="{method}"')[1].splitlines()[0]
+        assert f"{method}: '{name.lower()}'" in training
+
+
+def test_search_for_wrong_labels_names_no_model():
+    script = (PACKAGE / "static/explore.js").read_text()
+    search = script.split("function findMislabels()")[1].split("\n}\n")[0]
+    result = (PACKAGE / "templates/explore.html").read_text().split('id="mislabel-results"')[1].split("</p>")[0]
+    assert "Read ' + s.predicted_label" in search
+    assert "model" not in (search + result).lower()

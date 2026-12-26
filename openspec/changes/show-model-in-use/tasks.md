@@ -11,9 +11,9 @@ Containers use names starting with `mu-`, ports 8005 to 8007 and their own image
 
 ## 2. Pages (D2 to D5, D8)
 
-- [ ] 2.1 Training page: line above the list, sentence about the needles, states, buttons, messages. Verify in `model_list_check.js` for every row of the table in D2, and keyboard focus after *Select*
-- [ ] 2.2 Texts of "Find wrong labels" in `explore.js` and `explore.html`; verify that they name no model
-- [ ] 2.3 README: selecting and deleting a dial model while the needles are read
+- [x] 2.1 Training page: line above the list, sentence about the needles, states, buttons, messages. Verify in `model_list_check.js` for every row of the table in D2; keyboard focus after *Select* in the browser (4.1)
+- [x] 2.2 Texts of "Find wrong labels" in `explore.js` and `explore.html`; verify that they name no model
+- [x] 2.3 README: selecting and deleting a dial model while the needles are read
 
 ## 3. Home Assistant (D6)
 
