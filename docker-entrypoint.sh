@@ -20,6 +20,10 @@ fi
 # Fix ownership of mounted volumes (may be owned by root from previous container runs)
 chown -R watermeter:watermeter /app/models /training /config /data 2>/dev/null || true
 
+# The cache of the pretrained weights can be a folder of the host that Docker created as root. Without this, every
+# training fails. Files of other users stay as they are: the folder can be shared with other programs.
+find /app/.cache -user root -exec chown -h watermeter:watermeter {} + 2>/dev/null || true
+
 # Not as root, see the comment there
 gosu watermeter /docker-init.sh
 
