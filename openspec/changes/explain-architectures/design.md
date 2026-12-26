@@ -107,7 +107,7 @@ The answer has all matches; "resnet" and even "net" are a few hundred short rows
 
 ### D7: Rows on a phone and for a screen reader
 
-The texts are part of the row, with real full stops between them, so a screen reader pauses. No `aria-label` and no tooltip: both would hide something from somebody. A row is about 4 to 6 lines high at 360 px, and the list scrolls, at most 400 px or 60 % of the window high.
+The texts are part of the row, with full stops between them, so a screen reader pauses (the one after the name is only for the screen reader). No `aria-label` and no tooltip: both would hide something from somebody. A row is about 4 to 6 lines high at 360 px, and the list scrolls, at most 400 px or 60 % of the window high.
 
 The number of matches, "Searching" and "No architecture found" go to a hidden status line. This also closes A11Y-10 of the review (part of BL-72).
 

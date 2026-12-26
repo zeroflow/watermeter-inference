@@ -153,11 +153,12 @@
 /* Architecture: a field with a list below it */
 .training .combobox { position: relative; }
 .training .wm-input::placeholder { color: var(--ink-2); opacity: 1; }
-.training .options { position: absolute; z-index: 100; top: 100%; left: 0; right: 0; max-height: 400px; overflow-y: auto; background: var(--plate); border: 1px solid var(--line-strong); border-radius: var(--radius-2); }
+.training .options { position: absolute; z-index: 100; top: 100%; left: 0; right: 0; max-height: min(400px, 60vh); overflow-y: auto; background: var(--plate); border: 1px solid var(--line-strong); border-radius: var(--radius-2); }
 .training .options .heading { padding: 8px 12px; color: var(--ink-2); font-size: 13px; line-height: 18px; }
-.training .options [role=option] { display: grid; min-height: 44px; padding: 4px 12px; overflow-wrap: anywhere; cursor: pointer; }
+.training .options [role=option] { display: grid; min-height: 44px; padding: 8px 12px; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; cursor: pointer; }
 .training .options [role=option]:hover { background: var(--panel); }
 .training .options [aria-selected=true], .training .options [aria-selected=true]:hover { background: var(--ink); color: var(--plate); }
+.training .options b { font-size: 16px; line-height: 22px; }
 .training .options [aria-selected=true] .wm-muted { color: inherit; }
 .training .tags { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; }
 .training .tags:empty { display: none; }

@@ -229,35 +229,34 @@ async function deleteGenerated() {
 // Architectures
 // ============================================================================
 
-const CURATED_MODELS = [
-    { group: 'Lightweight', models: [
-        { value: 'resnet18', label: 'ResNet-18', params: '12M' },
-        { value: 'efficientnet_lite0', label: 'EfficientNet-Lite0', params: '4.7M' },
-        { value: 'mobilenetv3_small_100', label: 'MobileNetV3 Small', params: '2.5M' },
-    ]},
-    { group: 'Medium', models: [
-        { value: 'efficientnetv2_rw_t', label: 'EfficientNetV2-RW Tiny', params: '14M' },
-        { value: 'efficientnetv2_rw_s', label: 'EfficientNetV2-RW Small', params: '24M' },
-        { value: 'convnext_nano', label: 'ConvNeXt Nano', params: '16M' },
-    ]},
-    { group: 'Heavy', models: [
-        { value: 'resnext50_32x4d', label: 'ResNeXt-50 32×4d', params: '25M' },
-        { value: 'convnextv2_tiny', label: 'ConvNeXt-V2 Tiny', params: '29M' },
-        { value: 'efficientnetv2_rw_m', label: 'EfficientNetV2-RW Medium', params: '53M' },
-    ]},
-];
+let suggested = null; // the suggested architectures with their texts; null until they are loaded
+let suggestionsProblem = '';
+let suggestionsLoaded = null; // promise, also kept if they could not be loaded
 
-// Build a lookup from value -> label for curated models
-const CURATED_LABELS = {};
-CURATED_MODELS.forEach(g => g.models.forEach(m => CURATED_LABELS[m.value] = m.label));
+// Names that prettifyModelName cannot derive. Former suggestions stay here, because models were trained with them.
+const ARCHITECTURE_LABELS = {
+    mobilenetv4_conv_small: 'MobileNetV4 Conv Small',
+    mobilenetv4_conv_medium: 'MobileNetV4 Conv Medium',
+    hgnetv2_b0: 'HGNetV2 B0',
+    efficientnet_lite0: 'EfficientNet-Lite0',
+    repvit_m1: 'RepViT M1',
+    repvgg_a0: 'RepVGG A0',
+    resnet18: 'ResNet-18',
+    efficientnetv2_rw_t: 'EfficientNetV2-RW Tiny',
+    convnext_nano: 'ConvNeXt Nano',
+    mobilenetv3_small_100: 'MobileNetV3 Small',
+    efficientnetv2_rw_s: 'EfficientNetV2-RW Small',
+    efficientnetv2_rw_m: 'EfficientNetV2-RW Medium',
+    resnext50_32x4d: 'ResNeXt-50 32×4d',
+    convnextv2_tiny: 'ConvNeXt-V2 Tiny',
+};
 
 // Convert a timm model name to a human-friendly display name
 // e.g. "convnextv2_base.fcmae_ft_in22k_in1k" -> "ConvNeXtV2 Base"
 function prettifyModelName(timmName) {
     if (!timmName) return ''; // the shipped bootstrap models have no timm name
 
-    // Check curated labels first
-    if (CURATED_LABELS[timmName]) return CURATED_LABELS[timmName];
+    if (ARCHITECTURE_LABELS[timmName]) return ARCHITECTURE_LABELS[timmName];
 
     // Strip training recipe suffix (everything after first dot)
     let name = timmName.split('.')[0];
@@ -268,6 +267,7 @@ function prettifyModelName(timmName) {
         ['efficientnet_lite', 'EfficientNet-Lite'],
         ['efficientnetv2_', 'EfficientNetV2-'],
         ['efficientnet_', 'EfficientNet-'],
+        ['mobilenetv4_', 'MobileNetV4 '],
         ['mobilenetv3_', 'MobileNetV3 '],
         ['mobilenetv2_', 'MobileNetV2 '],
         ['mobileone_', 'MobileOne '],
@@ -277,6 +277,9 @@ function prettifyModelName(timmName) {
         ['resnext101_', 'ResNeXt-101 '],
         ['resnetv2_', 'ResNetV2-'],
         ['resnet', 'ResNet-'],
+        ['repvgg_', 'RepVGG '],
+        ['repvit_', 'RepViT '],
+        ['hgnetv2_', 'HGNetV2 '],
         ['regnetx_', 'RegNetX-'],
         ['regnety_', 'RegNetY-'],
         ['densenet', 'DenseNet-'],
@@ -304,13 +307,38 @@ function prettifyModelName(timmName) {
     return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+/** The suggestions whose name contains all words. Compares like the search of the server (architectures.py). */
+function matchingSuggestions(query) {
+    const plain = (text) => text.toLowerCase().replace(/×/g, 'x').replace(/[-_]/g, '');
+    const words = query.split(/\s+/).map(plain).filter(Boolean);
+    return (suggested || []).filter((entry) => words.every((word) => plain(entry.name).includes(word)));
+}
+
+/** The line above the list, which is also announced. Empty for the plain list of suggestions. */
+function searchSummary(query, count, found, problem) {
+    if (!query) return suggested ? '' : suggestionsProblem || 'Loading the architectures';
+    if (problem) return problem;
+    if (found === undefined) return 'Type at least two characters';
+    if (found === null) return 'Searching';
+    return count ? plural(count, 'architecture') + ' found' : 'No architecture found';
+}
+
+/** Loads the suggestions. Without them the default can still be trained, but no group can be added. */
+async function loadSuggestions() {
+    const answer = await api('/api/models/architectures');
+    if (answer.ok && Array.isArray(answer.data)) suggested = answer.data;
+    else suggestionsProblem = 'The suggested architectures were not loaded. ' + answer.problem;
+    document.querySelectorAll('#matrix-groups button').forEach((button) => { button.disabled = !suggested; });
+}
+
 /**
- * A text field with a list of architectures: the curated groups, and matches from timm while typing.
+ * A text field with a list of architectures: the suggested ones by group, and all others that match while typing.
  * Up, Down, Enter and Escape work as in a select box; the focus stays in the field.
  */
-function initCombobox(input, list, { onPick, restingText }) {
+function initCombobox(input, list, status, { onPick, restingText }) {
     let searchTimer = null;
     let active = -1;
+    let shown = ''; // the query of the list
 
     const options = () => [...list.querySelectorAll('[role="option"]')];
 
@@ -320,6 +348,7 @@ function initCombobox(input, list, { onPick, restingText }) {
         active = -1;
         input.setAttribute('aria-expanded', 'false');
         input.removeAttribute('aria-activedescendant');
+        status.textContent = '';
     }
 
     function setActive(index) {
@@ -331,42 +360,44 @@ function initCombobox(input, list, { onPick, restingText }) {
         input.setAttribute('aria-activedescendant', all[active].id);
     }
 
-    function option(value, label, hint) {
-        return el('div', { data: { value, label }, attr: { role: 'option', 'aria-selected': 'false' } },
-            el('span', { textContent: label }), el('span', { className: 'wm-muted', textContent: hint }));
+    // All texts are part of the option, so that a screen reader reads them too. Full stops make it pause.
+    function option({ name, facts, text }) {
+        const label = prettifyModelName(name);
+        return el('div', { data: { value: name, label }, attr: { role: 'option', 'aria-selected': 'false' } },
+            el('span', {}, el('b', { textContent: label }), ' ', el('span', { className: 'wm-muted', textContent: name }),
+                el('span', { className: 'visually-hidden', textContent: '. ' })),
+            el('span', { textContent: facts }),
+            text ? el('span', { className: 'wm-muted', textContent: text }) : null);
     }
 
-    function open(query, found) {
-        const text = query.toLowerCase();
-        const nodes = [];
-        CURATED_MODELS.forEach((group) => {
-            const matches = group.models.filter((m) => m.label.toLowerCase().includes(text) || m.value.includes(text));
-            if (!matches.length) return;
-            nodes.push(el('div', { className: 'heading', textContent: group.group, attr: { role: 'presentation' } }));
-            matches.forEach((m) => nodes.push(option(m.value, m.label, m.params + ' parameters, ' + m.value)));
+    const heading = (text) => el('div', { className: 'heading', textContent: text, attr: { role: 'presentation' } });
+
+    /** found: the answer of a search, null while it runs, undefined without one. problem: why there is no answer. */
+    function open(query, found, problem) {
+        shown = query;
+        const picks = matchingSuggestions(query);
+        const others = (found || []).filter((entry) => !picks.some((pick) => pick.name === entry.name));
+        const summary = searchSummary(query, picks.length + others.length, found, problem);
+        const nodes = summary ? [heading(summary)] : [];
+        [...new Set(picks.map((entry) => entry.group))].forEach((group) => {
+            nodes.push(heading(group), ...picks.filter((entry) => entry.group === group).map(option));
         });
-        const others = (found || []).filter((value) => !CURATED_LABELS[value]);
-        if (others.length) {
-            const heading = found.length >= 50 ? 'timm, the first 50 matches' : 'timm';
-            nodes.push(el('div', { className: 'heading', textContent: heading, attr: { role: 'presentation' } }));
-            others.forEach((value) => nodes.push(option(value, prettifyModelName(value), value)));
-        }
-        if (!nodes.length) {
-            const text = found ? 'No architecture found' : 'Searching';
-            nodes.push(el('div', { className: 'heading', textContent: text, attr: { role: 'presentation' } }));
-        }
+        if (others.length) nodes.push(...(picks.length ? [heading('Others')] : []), ...others.map(option));
         list.replaceChildren(...nodes);
         options().forEach((node, i) => { node.id = list.id + '-' + i; });
         active = -1;
+        list.scrollTop = 0;
         input.removeAttribute('aria-activedescendant');
         list.hidden = false;
         input.setAttribute('aria-expanded', 'true');
+        if (status.textContent !== summary) status.textContent = summary;
     }
 
     async function search(query) {
         const answer = await api('/api/models/architectures?q=' + encodeURIComponent(query));
         if (list.hidden || input.value.trim() !== query) return; // an older question
-        open(query, Array.isArray(answer.data) ? answer.data : []);
+        const found = answer.ok && Array.isArray(answer.data) ? answer.data : [];
+        open(query, found, answer.ok ? '' : answer.problem);
     }
 
     function pick(node) {
@@ -380,12 +411,13 @@ function initCombobox(input, list, { onPick, restingText }) {
         open('');
     }
 
+    suggestionsLoaded.then(() => { if (!list.hidden && !shown) open(''); });
     input.addEventListener('focus', showCurated);
     input.addEventListener('click', () => { if (list.hidden) showCurated(); });
     input.addEventListener('input', () => {
         clearTimeout(searchTimer);
         const query = input.value.trim();
-        open(query, query.length < 2 ? [] : null);
+        open(query, query.length < 2 ? undefined : null);
         if (query.length >= 2) searchTimer = setTimeout(search, 300, query);
     });
     input.addEventListener('keydown', (evt) => {
@@ -1073,17 +1105,18 @@ function init() {
     byId('synthetic-form').addEventListener('submit', startGeneration);
     byId('synth-delete-btn').addEventListener('click', deleteGenerated);
 
-    initCombobox(byId('arch-search'), byId('arch-list'), {
+    suggestionsLoaded = loadSuggestions();
+    initCombobox(byId('arch-search'), byId('arch-list'), byId('arch-status'), {
         onPick: (value) => { architecture = value; },
         restingText: () => prettifyModelName(architecture),
     });
-    initCombobox(byId('matrix-arch-search'), byId('matrix-arch-list'), { onPick: addArchitecture, restingText: () => '' });
+    initCombobox(byId('matrix-arch-search'), byId('matrix-arch-list'), byId('matrix-arch-status'), { onPick: addArchitecture, restingText: () => '' });
     byId('arch-search').value = prettifyModelName(architecture); // a reload may have kept another text
     byId('matrix-groups').addEventListener('click', (evt) => {
         const { group } = evt.target.dataset;
         if (!group) return;
-        CURATED_MODELS.filter((g) => group === 'all' || g.group === group)
-            .forEach((g) => g.models.forEach((m) => addArchitecture(m.value, m.label)));
+        (suggested || []).filter((entry) => group === 'all' || entry.group === group)
+            .forEach(({ name }) => addArchitecture(name, prettifyModelName(name)));
     });
     byId('training-form').addEventListener('submit', startTraining);
     byId('training-form').addEventListener('change', updateForm);

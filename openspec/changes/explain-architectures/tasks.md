@@ -12,9 +12,9 @@ Containers use names starting with `pa-`, ports 8005 to 8007 and their own image
 
 ## 2. Training page (D2, D7)
 
-- [ ] 2.1 `training.js`: suggestions from the server, rows, number of matches, status line, group buttons, failure of the request. Keep the labels of the former suggestions. Verify in a check with node: rows, names of all former and new suggestions, late answers, no answer
-- [ ] 2.2 `training.html`, `pages.css`: note about size and time below both fields, status line, height of the list
-- [ ] 2.3 `backlog.md`: A11Y-10 is done
+- [x] 2.1 `training.js`: suggestions from the server, rows, number of matches, status line, group buttons, failure of the request. Keep the labels of the former suggestions. Verify in a check with node: rows, names of all former and new suggestions, late answers, no answer
+- [x] 2.2 `training.html`, `pages.css`: note about size and time below both fields, status line, height of the list
+- [x] 2.3 `backlog.md`: A11Y-10 is done
 
 ## 3. Check of the whole
 
