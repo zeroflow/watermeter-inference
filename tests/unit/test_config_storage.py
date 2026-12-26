@@ -115,6 +115,63 @@ class TestReplacing:
         config_utils.update_config(path, set_port(1884))
         assert stat.S_IMODE(path.stat().st_mode) == mode
 
+    def test_mode_of_older_versions_becomes_private(self, path, monkeypatch):
+        """0644 came from the first start, not from the owner. The new password is never in a file with that mode."""
+        path.chmod(0o644)
+        modes, real = [], os.write
+
+        def look(fd, data):
+            modes.append(stat.S_IMODE(os.fstat(fd).st_mode))
+            return real(fd, data)
+
+        monkeypatch.setattr(os, "write", look)
+        config_utils.update_config(path, set_port(1884))
+        assert set(modes) == {0o600}
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+    def test_reading_changes_no_mode(self, path):
+        path.chmod(0o644)
+        config_utils.load_config(path)
+        assert stat.S_IMODE(path.stat().st_mode) == 0o644
+
+    def test_access_list_stays(self, path, monkeypatch):
+        """With one, 0600 would lock out the users it names."""
+        path.chmod(0o644)
+        monkeypatch.setattr(os, "listxattr", lambda *a, **k: ["system.posix_acl_access"] if a[0] == path else [])
+        config_utils.update_config(path, set_port(1884))
+        assert stat.S_IMODE(path.stat().st_mode) == 0o644
+
+    def test_file_of_another_user_keeps_its_mode(self, path, monkeypatch):
+        """For example with user mapping on a network share: the app could lose access."""
+        path.chmod(0o644)
+        monkeypatch.setattr(os, "geteuid", lambda: path.stat().st_uid + 1)
+        config_utils.update_config(path, set_port(1884))
+        assert stat.S_IMODE(path.stat().st_mode) == 0o644
+
+    @pytest.mark.parametrize("error", [None, errno.EPERM, errno.ENOTSUP])
+    def test_file_system_without_modes(self, path, monkeypatch, caplog, error):
+        """An SMB share ignores the change or refuses it. The config is saved all the same."""
+        path.chmod(0o644)
+
+        def chmod(*args, **kwargs):
+            if error:
+                raise OSError(error, os.strerror(error))
+
+        monkeypatch.setattr(os, "chmod", chmod)
+        with caplog.at_level("INFO"):
+            config_utils.update_config(path, set_port(1884))
+        assert yaml.safe_load(path.read_text())["mqtt"]["port"] == 1884
+        assert "only its owner" not in caplog.text
+
+    def test_mode_comes_back_if_the_app_would_lose_access(self, path, monkeypatch):
+        path.chmod(0o644)
+        real = os.access
+        private = lambda: stat.S_IMODE(path.stat().st_mode) == 0o600  # noqa: E731
+        monkeypatch.setattr(os, "access", lambda p, mode: real(p, mode) and not private())
+        config_utils.update_config(path, set_port(1884))
+        assert stat.S_IMODE(path.stat().st_mode) == 0o644
+        assert yaml.safe_load(path.read_text())["mqtt"]["port"] == 1884
+
     def test_other_owner_is_kept_by_writing_in_place(self, path, monkeypatch):
         """Only root can give a file away."""
         inode, real = path.stat().st_ino, os.stat
@@ -142,6 +199,7 @@ class TestReplacing:
     def test_new_file(self, tmp_path):
         config_utils.save_config(config_utils.load_config_string(CONFIG), tmp_path / "new.yaml")
         assert "# the digits" in (tmp_path / "new.yaml").read_text()
+        assert stat.S_IMODE((tmp_path / "new.yaml").stat().st_mode) == 0o600
 
 
 class TestWritingInPlace:
@@ -214,8 +272,9 @@ class TestWritingInPlace:
         assert config_utils.load_config(path)["mqtt"]["port"] == 1883
         assert names(path) == ["config.yaml"]
 
-    def test_backup_is_as_private_as_the_config(self, path, bind_mount, monkeypatch):
-        path.chmod(0o600)
+    @pytest.mark.parametrize("mode", [0o600, 0o644])
+    def test_backup_is_as_private_as_the_config(self, path, bind_mount, monkeypatch, mode):
+        path.chmod(mode)
         modes, real = [], os.pwrite
 
         def look(*args):
@@ -224,7 +283,7 @@ class TestWritingInPlace:
 
         monkeypatch.setattr(os, "pwrite", look)
         config_utils.update_config(path, set_port(1884))
-        assert set(modes) == {0o600}
+        assert set(modes) == {0o600} == {stat.S_IMODE(path.stat().st_mode)}
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root can write everything")
     def test_directory_not_writable(self, path, caplog):

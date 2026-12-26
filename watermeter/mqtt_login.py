@@ -74,3 +74,13 @@ def log_in(client: mqtt.Client, broker: str, port: int, timeout: float | None = 
         return refusal(answers[0], has_login) if answers[0] else None
     finally:
         client.disconnect()
+
+
+def log_in_any(client: mqtt.Client, addresses: list[str], port: int) -> str | None:
+    """``log_in`` at the first address that can be reached. Raises the OSError of the last one if none can."""
+    for address in addresses[:-1]:
+        try:
+            return log_in(client, address, port)
+        except OSError:
+            continue
+    return log_in(client, addresses[-1], port)

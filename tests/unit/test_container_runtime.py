@@ -228,6 +228,20 @@ def test_first_start_setup_goes_on_after_a_failure_and_never_runs_as_root():
     assert not re.search(r"^\s*(python3|cp|mkdir|ln|cat|sed) ", entrypoint, re.M)
 
 
+def test_first_config_is_private(tmp_path):
+    """The step of docker-init.sh that copies the shipped config, with paths of the test."""
+    init = (ROOT / "docker-init.sh").read_text()
+    step = re.search(r"^if \[ ! -f /config/config\.yaml.*?^fi$", init, re.M | re.S)[0]
+    (tmp_path / "config_default").mkdir()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config_default/config.yaml").write_text("a: 1\n")
+    (tmp_path / "config_default/config.yaml").chmod(0o644)
+    script = "umask 022\n" + re.sub(r"(?<= )/config", f"{tmp_path}/config", step)
+    subprocess.run(["bash", "-e", "-c", script], check=True, timeout=20)
+    assert (tmp_path / "config/config.yaml").read_text() == "a: 1\n"
+    assert (tmp_path / "config/config.yaml").stat().st_mode & 0o777 == 0o600
+
+
 def test_debug_container_mounts_the_model_cache_where_the_app_looks(tmp_path):
     cache = re.search(r"^ENV HF_HOME=(\S+)$", (ROOT / "Dockerfile").read_text(), re.M)[1]
     result, calls = run_debug_sh(tmp_path, "--detach")

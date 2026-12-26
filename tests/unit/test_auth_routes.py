@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 from watermeter import auth
 from watermeter.ratelimit import FailureLimiter
@@ -725,3 +726,9 @@ def test_account_page_explains_logout_scope(logged_in):
     """IN-02: logout is local, the password change is the revocation."""
     text = logged_in[0].get("/account").text
     assert "this browser only" in text and "change the password" in text
+
+
+def test_client_address_from_a_proxy_cannot_add_log_lines():
+    """uvicorn takes it from X-Forwarded-For if the sender is trusted, so it can be any text."""
+    request = Request({"type": "http", "client": ("192.0.2.1\x85\x9b2KINFO Login from 192.0.2.9", 0)})
+    assert routes_auth._client_ip(request) == "192.0.2.1\\x85\\x9b2KINFO Login from 192.0.2.9"

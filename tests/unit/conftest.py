@@ -27,9 +27,9 @@ async def _lookup_without_dns(host, port):
     """Numeric forms go through the real resolver, every name is a public documentation address."""
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, flags=socket.AI_NUMERICHOST)
-        return {info[4][0] for info in infos}
+        return [info[4][0] for info in infos]
     except socket.gaierror:
-        return {'127.0.0.1'} if host == 'localhost' else {'192.0.2.10'}
+        return ['127.0.0.1'] if host == 'localhost' else ['192.0.2.10']
 
 
 @pytest.fixture(autouse=True)

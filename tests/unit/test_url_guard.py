@@ -36,7 +36,11 @@ def check(url):
 
 def resolve_to(monkeypatch, *addresses):
     """Every host name resolves to these addresses."""
-    monkeypatch.setattr(url_guard, "_lookup", AsyncMock(return_value=set(addresses)))
+    monkeypatch.setattr(url_guard, "_lookup", AsyncMock(return_value=list(addresses)))
+
+
+def refuse_connection():
+    raise ConnectionRefusedError("refused")
 
 
 @pytest.fixture
@@ -334,10 +338,19 @@ class TestBroker:
         assert "cannot be tested" in response.json()["message"]
         broker.connect.assert_not_called()
 
-    @pytest.mark.parametrize("host", ["localhost", "192.168.1.5", "broker.example"])
-    def test_saved_and_lan_brokers_are_tested(self, test_client, broker, host):
+    @pytest.mark.parametrize(
+        "host, connected", [("localhost", "localhost"), ("192.168.1.5", "192.168.1.5"), ("broker.example", "192.0.2.10")]
+    )
+    def test_saved_and_lan_brokers_are_tested(self, test_client, broker, host, connected):
+        """A name is replaced by its checked address. The saved broker (localhost) is not checked, so it stays."""
         assert test_client.post("/api/mqtt/test", json={"broker": host, "port": 1883}).json()["success"] is True
-        broker.connect.assert_called_once_with(host, 1883, 5)
+        broker.connect.assert_called_once_with(connected, 1883, 5)
+
+    def test_every_checked_address_of_a_name_is_tried(self, test_client, broker, monkeypatch):
+        resolve_to(monkeypatch, "2001:db8::1", "192.0.2.7")
+        broker.connect.side_effect = lambda host, *args: None if host == "192.0.2.7" else refuse_connection()
+        assert test_client.post("/api/mqtt/test", json={"broker": "broker.example"}).json()["success"] is True
+        assert [call.args[0] for call in broker.connect.call_args_list] == ["2001:db8::1", "192.0.2.7"]
 
     def test_unknown_name_is_a_failed_connection(self, test_client, broker, monkeypatch):
         monkeypatch.setattr(url_guard, "_lookup", AsyncMock(side_effect=socket.gaierror(-2, "unknown name")))

@@ -1,7 +1,8 @@
 """Guard for addresses the server contacts on behalf of a user: camera images and the MQTT connection test.
 
 The only module that sends HTTP requests. Loopback, link-local and similar targets are refused and redirects are not
-followed; private and carrier-grade NAT addresses are allowed, because cameras live there.
+followed; private and carrier-grade NAT addresses are allowed, because cameras live there. A name is looked up once:
+the connection goes to an address that was checked, never to the result of a second lookup.
 """
 
 import asyncio
@@ -46,6 +47,13 @@ REFUSED_RANGES = {
 # What a fetch raises when the camera cannot be reached, answers with an error or has an unusable URL.
 FETCH_ERRORS = (httpx.HTTPError, httpx.InvalidURL)
 
+# Far above real cameras: a JPEG of 12 megapixels has up to about 10 MB, an uncompressed 4K image about 25 MB.
+MAX_ANSWER_MB = 32
+
+# Wait for one address of a name while there are others to try, so that a dead one costs little. Long enough for a lost
+# first packet, which is repeated after 1 s.
+NEXT_ADDRESS_AFTER = 3  # seconds
+
 SAVE_CHECK_TIMEOUT = 5  # seconds to resolve a name while the user waits for the save
 
 PERCENT_HINT = (
@@ -59,9 +67,16 @@ class UrlRefused(Exception):
     """The address must not be contacted, so a retry does not help. The text is a clause without credentials."""
 
 
+class AnswerTooLarge(httpx.HTTPError):
+    """The answer has more than MAX_ANSWER_MB. One of FETCH_ERRORS; the text is meant for the user."""
+
+    def __init__(self) -> None:
+        super().__init__(f"The answer of the camera is larger than {MAX_ANSWER_MB} MB")
+
+
 def describe_fetch_error(exc: Exception) -> str:
     """Reason of a failed camera fetch without the URL, which httpx puts into some of its messages."""
-    if isinstance(exc, UrlRefused):
+    if isinstance(exc, (UrlRefused, AnswerTooLarge)):
         return str(exc)
     if isinstance(exc, httpx.HTTPStatusError):
         return f"HTTP {exc.response.status_code} {exc.response.reason_phrase}".strip()
@@ -105,21 +120,23 @@ def refused_range(address: str) -> str | None:
     return None
 
 
-async def _lookup(host: str, port: int) -> set[str]:
-    """All addresses of a host, from the resolver that the connection uses as well."""
+async def _lookup(host: str, port: int) -> list[str]:
+    """All addresses of a host, the one that the resolver prefers first."""
     infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    return {info[4][0] for info in infos}
+    return [info[4][0] for info in infos]
 
 
-async def check_host(host: str, port: int, timeout: float | None = None) -> None:
+async def check_host(host: str, port: int, timeout: float | None = None) -> list[str]:
     """Refuse a host if any of its addresses is in a refused range.
+
+    Returns the checked addresses. Connect to these: another lookup of the name can have another result.
 
     Raises:
         UrlRefused: the host must not be contacted.
         OSError: the name cannot be resolved (TimeoutError if that takes too long).
     """
     try:
-        addresses = {str(ipaddress.ip_address(host))}
+        addresses = [str(ipaddress.ip_address(host))]
     except ValueError:  # a name, or a short, decimal or hexadecimal form that only the resolver understands
         try:
             addresses = await asyncio.wait_for(_lookup(host, port), timeout)
@@ -133,10 +150,11 @@ async def check_host(host: str, port: int, timeout: float | None = None) -> None
         kind = refused_range(address)
         if kind:
             raise UrlRefused(f"it points at a {kind} address ({address})")
+    return list(dict.fromkeys(addresses))
 
 
-async def check_url(url: str, timeout: float | None = None) -> None:
-    """Check scheme and target of an image URL without contacting it.
+async def check_url(url: str, timeout: float | None = None) -> list[str]:
+    """Check scheme and target of an image URL without contacting it. Returns the checked addresses of its host.
 
     Raises:
         UrlRefused: the URL must not be fetched.
@@ -152,7 +170,7 @@ async def check_url(url: str, timeout: float | None = None) -> None:
     if not host:
         raise httpx.InvalidURL("No host")
     try:
-        await check_host(host, parsed.port or (443 if parsed.scheme == "https" else 80), timeout)
+        return await check_host(host, parsed.port or (443 if parsed.scheme == "https" else 80), timeout)
     except TimeoutError as e:
         raise httpx.ConnectTimeout(str(e)) from None
     except OSError as e:
@@ -170,21 +188,62 @@ async def save_error(url: str) -> str | None:
     return None
 
 
+async def _read(response: httpx.Response) -> bytes:
+    """The body, read in pieces, so that an endless one cannot fill the memory. Content-Length may be missing or wrong."""
+    limit = MAX_ANSWER_MB * 1024 * 1024
+    declared = response.headers.get("content-length", "")
+    if declared.isdecimal() and int(declared) > limit:
+        raise AnswerTooLarge
+    body = bytearray()
+    async for piece in response.aiter_bytes():  # unpacked, if the camera compresses
+        body += piece
+        if len(body) > limit:
+            raise AnswerTooLarge
+    return bytes(body)
+
+
+async def _get(client: httpx.AsyncClient, url: httpx.URL, address: str, timeout: httpx.Timeout) -> httpx.Response:
+    """Request a URL from this address of its host. Host header and certificate check still use the name."""
+    async with client.stream(
+        "GET",
+        url.copy_with(host=address),
+        headers={"Host": url.netloc.decode("ascii")},
+        extensions={"sni_hostname": url.raw_host.decode("ascii")},
+        timeout=timeout,
+    ) as response:
+        if response.next_request is not None:
+            target = mask_url(url.join(response.headers["location"]))
+            raise UrlRefused(f"it redirects to {target}. Redirects are not followed, enter the final address")
+        response.raise_for_status()
+        return httpx.Response(response.status_code, content=await _read(response), request=response.request)
+
+
 @asynccontextmanager
 async def session(timeout: float | None) -> AsyncIterator[FetchFn]:
     """Yield a guarded fetch function; its requests share connections.
 
     The function returns a successful response or raises UrlRefused (also for a redirect) or one of FETCH_ERRORS.
     """
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+    # No proxy from the environment: it would make the connection itself, and not to the checked address
+    direct = {"http://": None, "https://": None, "all://": None}
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, mounts=direct) as client:
+        answered: set[str] = set()  # tried first, so that the images of a reading share one connection
 
         async def fetch_one(url: str) -> httpx.Response:
-            await check_url(url, timeout)
-            response = await client.get(url)
-            if response.next_request is not None:
-                target = mask_url(response.next_request.url)
-                raise UrlRefused(f"it redirects to {target}. Redirects are not followed, enter the final address")
-            return response.raise_for_status()
+            addresses = sorted(await check_url(url, timeout), key=lambda address: address not in answered)
+            brief = NEXT_ADDRESS_AFTER if timeout is None else min(timeout, NEXT_ADDRESS_AFTER)
+            for left in reversed(range(len(addresses))):  # how many addresses there are after this one
+                address = addresses[-left - 1]
+                wait = httpx.Timeout(timeout, connect=brief if left else timeout)
+                try:
+                    response = await _get(client, httpx.URL(url), address, wait)
+                except (httpx.ConnectError, httpx.ConnectTimeout):  # nothing was sent yet
+                    if not left:
+                        raise
+                else:
+                    answered.add(address)
+                    return response
+            raise httpx.ConnectError("The host name has no address")
 
         yield fetch_one
 

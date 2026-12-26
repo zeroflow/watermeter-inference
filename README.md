@@ -365,6 +365,13 @@ A save replaces `config.yaml` in one step, so a crash or a full disk leaves the 
 
 Mount the directory (`./config:/config`), as the compose file does. If only the file `config.yaml` is mounted, it is written in place, with a backup next to it inside the container for the time of the write.
 
+**Who can read the file.** `config.yaml` can contain passwords, so the first start creates it for its owner only (mode `0600`). The owner is the user from `PUID` and `PGID`.
+
+- **Upgrading.** Older versions created it with mode `0644`, so every user of the host could read it. The next time the app writes the file, usually with the next save in the web UI, it changes exactly this mode to `0600` and says so in the log. If another user of the host, a backup or another container reads or edits the file, it has no access after that.
+- **Any other mode stays,** also a file with an access list (`setfacl`). To give a group access, run `chmod 640 config/config.yaml` (`660` to edit it as well). The group is the one from `PGID`, because the container sets it at every start.
+- **To close it without waiting for a save,** run `chmod 600 config/config.yaml`.
+- **On a share without modes** (SMB, some NFS) the options of the mount decide, and saving works as before.
+
 ### Addresses the server contacts
 
 The camera URL has to start with `http://` or `https://`. The server refuses it if the host is, or resolves to, an address in one of these ranges, in any notation. One refused address is enough if a name has several.
@@ -379,9 +386,10 @@ The camera URL has to start with `http://` or `https://`. The server refuses it 
 
 Private addresses (`10.x`, `172.16.x` to `172.31.x`, `192.168.x`, `fd..`) and carrier-grade NAT (`100.64.0.0/10`) are allowed, so a camera on your network needs no extra settings.
 
+- **One lookup.** The app connects only to an address that it has checked. If a name has several, it tries them in turn. A proxy from the environment of the container (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`) is not used for the camera, because it would look up the name again.
 - **Redirects are not followed.** If the camera answers with a redirect, enter the final address.
 - **MQTT connection test.** The same ranges are refused, except for the broker that is already saved. For a broker on the same host, save the address first and test it afterwards.
-- **Upgrading.** If your camera URL uses a refused address or a redirect, readings stop and the dashboard shows "The camera address is not allowed" with the reason and a link to the setting. Previous values are kept. For a camera or image server on the same host, enter the LAN address of the host instead of `localhost`.
+- **Upgrading.** If your camera URL uses a refused address or a redirect, readings stop and the dashboard shows "The camera address is not allowed" with the reason and a link to the setting. Previous values are kept. For a camera or image server on the same host, enter the LAN address of the host instead of `localhost`. A camera that can only be reached through a proxy cannot be used any more.
 
 ### Size and time limits
 
@@ -390,9 +398,10 @@ Private addresses (`10.x`, `172.16.x` to `172.31.x`, `192.168.x`, `fd..`) and ca
 | Request to the web UI or API, for example a submitted image or the configuration | 10 MB |
 | Training data ZIP | 200 MB; at most 100,000 files and 1024 MB of unpacked images |
 | Login and setup form | 16 KB |
+| Answer of the camera | 32 MB |
 | Prune preview and mislabel scan waiting for confirmation | 30 minutes |
 
-A larger request is refused with HTTP 413 and nothing is stored. ZIP files with a password or with another compression than Deflate are refused. After 30 minutes, run the preview or scan again. The limits cannot be configured.
+A larger request is refused with HTTP 413 and nothing is stored. A larger answer of the camera counts as a failed reading, and Home names the reason; real cameras send far less, a JPEG with 12 megapixels has up to about 10 MB. ZIP files with a password or with another compression than Deflate are refused. After 30 minutes, run the preview or scan again. The limits cannot be configured.
 
 ### Embedding in Home Assistant
 

@@ -804,7 +804,9 @@ class TestCameraLogs:
         assert response.json()["success"] is True, response.text
         assert response.json()["url"] == redact_url(CAMERA)
         assert response.json()["secret_stored"] is True
-        assert str(camera.requests[-1].url) == CAMERA
+        sent = camera.requests[-1]  # to the checked address of the name
+        assert str(sent.url) == CAMERA.replace("cam.example", "192.0.2.10")
+        assert sent.headers["host"] == "cam.example:8080"
         assert config_file.read_text() == config_utils.dump_config_string(load(CONFIG))
         assert_no_secret(response.text)
         assert_no_secret(caplog.text)

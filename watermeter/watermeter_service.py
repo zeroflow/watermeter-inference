@@ -41,7 +41,7 @@ from .recognition import RecognitionHangs, end_process, recognize_reading
 from .scheduling import SchedulingManager, trigger_settings
 from .start_models import active_start_models
 from .training_images import TrainingImages
-from .url_guard import UrlRefused
+from .url_guard import AnswerTooLarge, UrlRefused
 
 logger = logging.getLogger(__name__)
 
@@ -1139,7 +1139,7 @@ class WatermeterService:
                 set_warnings(self.current_state, [message])
                 self._set_failure("camera")
             except Exception as e:
-                logger.error(f"Error during processing: {e}", exc_info=True)
+                logger.error(f"Error during processing: {e}", exc_info=not isinstance(e, AnswerTooLarge))
                 if not camera_answered:
                     self._camera_refusal = None  # allowed, but not reachable
                 self.current_state["status"] = "error"
@@ -1149,7 +1149,7 @@ class WatermeterService:
                 elif camera_answered:
                     self._set_failure("internal", str(e))
                 else:
-                    self._set_failure("camera", str(e) if isinstance(e, TimeoutError) else None)
+                    self._set_failure("camera", str(e) if isinstance(e, (TimeoutError, AnswerTooLarge)) else None)
                 # Note: this catch-all is for unexpected/generic errors only.
                 # Structured statuses (`ok` / `alignment_failed` / `inference_failed`)
                 # are recorded at their own dedicated branches above. Generic errors
