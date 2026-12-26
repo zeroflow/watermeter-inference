@@ -1,5 +1,6 @@
 """What reads the digits and the dials is told by what is loaded, not by the config. Small real models."""
 
+import asyncio
 import copy
 import json
 import logging
@@ -11,7 +12,7 @@ import yaml
 
 from tests.unit.test_arrow_bin_width import C10, C100
 from tests.unit.test_model_outputs import DIGITS, REGRESSOR, RealCore, config, position, reads, save_model
-from watermeter import inference, recognition
+from watermeter import inference, recognition, watermeter_service
 from watermeter.inference import NEEDLE_METHODS, InferenceService, Reader
 from watermeter.model_manager import ModelManager
 
@@ -199,3 +200,27 @@ def test_search_for_wrong_labels_names_no_model():
     result = (PACKAGE / "templates/explore.html").read_text().split('id="mislabel-results"')[1].split("</p>")[0]
     assert "Read ' + s.predicted_label" in search
     assert "model" not in (search + result).lower()
+
+
+# ----- Home Assistant -----
+
+
+@pytest.mark.parametrize("mode, dials", [("model", "own_dials"), *NEEDLE_METHODS.items()])
+def test_sensors_name_what_read_the_value(tmp_path, monkeypatch, mode, dials):
+    service = InferenceService()
+    values = config(tmp_path, arrows_mode=mode)
+    service.initialize(values)
+    monkeypatch.setattr(watermeter_service, "get_inference_service", lambda: service)
+    shipped = yaml.safe_load((PACKAGE.parent / "config.yaml").read_text().replace("/data/", f"{tmp_path}/"))
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump({**shipped, "inference": {**shipped["inference"], **values["inference"]}}))
+    level, handlers = logging.getLogger().level, list(logging.getLogger().handlers)
+    try:
+        app = watermeter_service.WatermeterService(str(path))
+        assert app.config["inference"]["arrows_model"].endswith("own_dials.xml")
+        asyncio.run(app.publish_to_mqtt(12.3, [], {}))
+    finally:
+        logging.getLogger().setLevel(level)
+        logging.getLogger().handlers[:] = handlers
+    state = json.loads(json.dumps(app._mqtt._last_state))
+    assert (state["active_digits_model"], state["active_arrows_model"]) == ("own_digits", dials)

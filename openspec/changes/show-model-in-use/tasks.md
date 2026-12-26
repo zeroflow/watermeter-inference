@@ -17,8 +17,8 @@ Containers use names starting with `mu-`, ports 8005 to 8007 and their own image
 
 ## 3. Home Assistant (D6)
 
-- [ ] 3.1 Both sensors from the inference service. Verify the text in the three modes, that ids, names and topics are unchanged (`test_mqtt_availability.py`), and that the method names match the ROI page
-- [ ] 3.2 README: upgrade note
+- [x] 3.1 Both sensors from the inference service. Verify the text in the three modes, that ids, names and topics are unchanged (`test_mqtt_availability.py`, `test_model_in_use.py`), and that the method names match the ROI page
+- [x] 3.2 README: upgrade note
 
 ## 4. Check of the whole
 
