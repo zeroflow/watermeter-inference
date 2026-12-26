@@ -161,8 +161,9 @@ With `confirmation.enabled: true`, a question is sent from `confirmation.min_low
 
 What a model is follows from the model itself: a dial model with one output reads positions, every other model reads classes. Its `metadata.json` only adds the names of the classes and the image size, which are copied to `config.yaml` when you activate it.
 
+- **Active** is the model that reads at this moment. The Training page, the API and Home Assistant take it from what is loaded, not from the path in `config.yaml`. While the dials are read by the needle, no dial model is active.
 - **Damaged or missing `metadata.json`.** The active model goes on reading, because its classes are in `config.yaml`. A model with a damaged file stays in the list of the Training page, but can only be activated after the file was restored.
-- **A model that does not fit is refused.** That is the case if it has another number of outputs than `inference.digits_classes` or `inference.arrows_classes` has entries, or if its `metadata.json` lists other classes or another order. The last value stays, and the problem sensor turns on at once with the reason `model_refused`. Activate another model, or correct the file or the list and restart the container.
+- **A model that does not fit is refused.** That is the case if it has another number of outputs than `inference.digits_classes` or `inference.arrows_classes` has entries, or if its `metadata.json` lists other classes or another order. The last value stays, and the problem sensor turns on at once with the reason `model_refused`. Activate another model. Or correct the file and activate the model again; after correcting the list in `config.yaml`, save it on the Config page.
 - **Upgrading.** Earlier versions used such a model all the same and could read wrong values with full confidence. If the problem `model_refused` appears after the update, that was the case before.
 
 ## Reading Health and Home Assistant Alerts
@@ -179,7 +180,7 @@ The app decides once a minute, and after every reading, whether the displayed va
 | `reason` | When | Setting |
 |----------|------|---------|
 | `setup_incomplete` | Camera address, digit regions or models are missing | |
-| `model_refused` | The active digit or dial model exists but [cannot be used](#model-files), so no reading can run | |
+| `model_refused` | The digit or dial model in the config exists but [cannot be used](#model-files), so no reading can run | |
 | `camera_address_refused` | The camera address is [not allowed](#addresses-the-server-contacts), so no reading can run until it is changed | `images.src` |
 | `pipeline_failed`, `pipeline_stale` | The camera, the alignment or the recognition failed; `stale` after many alignment failures in a row. A [missing or damaged reference image](#reference-image-and-alignment) counts as an alignment failure, and a recognition that does not answer for 2 minutes [restarts the app](DOCKER.md#restarts) | `alignment.max_consecutive_failures` |
 | `value_lost` | The stored meter value could not be read at the start, see [Lost value](#the-first-value). Reported at once | |
@@ -482,7 +483,8 @@ POST /api/config/refresh-interval         Set how often Home refreshes {seconds}
 POST /api/set-value                       Manually override the meter value (applied after a running reading; 500 with applied: true if it could not be stored)
 POST /api/reset                           Forget the previous value after a meter replacement (applied after a running reading)
 POST /api/training/start                  Enqueue a training job
-POST /api/models/{type}/{id}/activate     Set a model as active
+GET  /api/models                          Models; active_models (what reads, null if no model does), configured_models (paths in the config), readers (method and problem)
+POST /api/models/{type}/{id}/activate     Save a model in the config; in_use says whether it reads now, message why not
 GET  /api/training/status                 Current training and benchmark status
 GET  /health                              Health check
 ```

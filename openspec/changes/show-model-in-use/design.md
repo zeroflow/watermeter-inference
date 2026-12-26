@@ -16,7 +16,7 @@
 
 ### D1: The inference service says what reads
 
-`_load_models` notes for digits and dials the method (`model`, `opencv`, `calibrated`) and the name of the loaded model, together with the models themselves. The API, the sensors and the log use this. `get_active_model` becomes `get_configured_model`, because that is what it returns.
+`InferenceService.reader()` derives the method (`model`, `opencv`, `calibrated`) and the name of the model from the loaded object itself. Nothing is stored beside it, so a request never sees the name of one and the object of another. It takes no lock, so it answers while a recognition hangs. The API, the sensors and the log use this. `get_active_model` becomes `get_configured_model`, because that is what it returns.
 
 Looking at `arrows_mode` in `get_active_model` would be a smaller change, but it is wrong for a refused model, a missing file, an unknown mode and a change that waits for a restart.
 
@@ -39,9 +39,10 @@ The row of a selected model says "Selected, not in use". Failed and damaged mode
 
 It has one part for the digits and one for the dials:
 
-- "Digits: model_abc. Dials: calibrated needle." The names of the methods are those of the ROI page.
-- "Digits: no model. model_abc is selected but cannot be used." The reason follows if there is one (`refusals`), otherwise "Its file is missing or was not loaded."
-- "Digits: model_abc. model_new is selected and is used after a restart." if a saved change could not be loaded.
+- "Active: digits model_abc, dials model_xyz", as before, if models read both.
+- "Active: digits model_abc, dials calibrated needle". The names of the methods are those of the ROI page.
+- "No model reads the digits." follows if the one in the config cannot be used, with the reason (`refusals`), or "model_abc is selected, but its file is missing or was not loaded."
+- "model_new is selected and is used after a restart." follows if a saved change could not be loaded.
 
 The sentence about the needles and the way to "Trained model" stays, but the script shows it by the answer of the API. The template no longer decides it.
 
@@ -74,7 +75,7 @@ The value goes out with the next accepted reading, so it names what read the pub
 
 `active_models` could already be `null`, so clients have to handle it. Keeping the wrong value under this name was not chosen: every other client would go on showing it.
 
-`POST .../activate` still answers 200 with `success: true` when the config was saved, and has `in_use` and a `message` that is true for each case. The page shows this message, as an error if the model was refused.
+`POST .../activate` still answers 200 with `success: true` when the config was saved, and has `in_use` and a `message` that is true for each case. If the model reads, message and page say the same as before. Otherwise the page shows the message, as an error if the model was refused.
 
 ### D8: Other places
 

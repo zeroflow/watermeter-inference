@@ -132,26 +132,26 @@ class TestModelManagerCRUD:
 class TestModelManagerActivation:
     """Tests for model activation and active model detection."""
 
-    def test_get_active_model_from_config(self, mm):
+    def test_get_configured_model_from_config(self, mm):
         config = {
             'inference': {
                 'digits_model': '/app/models/digits/model_abc/model_abc.xml',
                 'arrows_model': '/app/models/arrows/model_xyz/model_xyz.xml',
             }
         }
-        assert mm.get_active_model("digits", config) == "model_abc"
-        assert mm.get_active_model("arrows", config) == "model_xyz"
+        assert mm.get_configured_model("digits", config) == "model_abc"
+        assert mm.get_configured_model("arrows", config) == "model_xyz"
 
-    def test_get_active_model_empty_config(self, mm):
-        assert mm.get_active_model("digits", {}) is None
-        assert mm.get_active_model("digits", {'inference': {}}) is None
+    def test_get_configured_model_empty_config(self, mm):
+        assert mm.get_configured_model("digits", {}) is None
+        assert mm.get_configured_model("digits", {'inference': {}}) is None
 
-    def test_get_active_model_invalid_type(self, mm):
-        assert mm.get_active_model("bogus", {'inference': {}}) is None
+    def test_get_configured_model_invalid_type(self, mm):
+        assert mm.get_configured_model("bogus", {'inference': {}}) is None
 
-    def test_get_active_model_non_xml(self, mm):
+    def test_get_configured_model_non_xml(self, mm):
         config = {'inference': {'digits_model': '/app/models/digits/model_abc/model_abc.onnx'}}
-        assert mm.get_active_model("digits", config) is None
+        assert mm.get_configured_model("digits", config) is None
 
     def test_activate_model(self, mm, tmp_path):
         _create_model(mm, "digits", "model_act")

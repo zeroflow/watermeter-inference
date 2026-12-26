@@ -48,7 +48,9 @@ def isolate_outside_world(monkeypatch):
 
     # get_inference_service and get_service are bound by name in several modules: replace every binding.
     replacements = {
-        inference.get_inference_service: MagicMock(name='get_inference_service'),
+        inference.get_inference_service: MagicMock(
+            name='get_inference_service', **{'return_value.reader.return_value': None, 'return_value.refusals': {}}
+        ),
         watermeter_service.get_service: MagicMock(name='get_service'),
     }
     for name, module in list(sys.modules.items()):

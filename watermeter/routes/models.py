@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from .. import config_utils, watermeter_service
 from ..config_changes import change_config
 from ..image_hash import compute_prune_preview, confirm_prune, purge_duplicates
-from ..inference import get_inference_service
+from ..inference import NEEDLE_METHODS, get_inference_service
 from ..job_guard import MISLABEL_SCAN, JobRefused, get_job_guard
 from ..mislabel_detector import confirm_mislabeled, scan_mislabeled
 from ..model_manager import get_model_manager
@@ -41,6 +41,30 @@ def _listed(model_mgr, model_type: str) -> list[dict]:
         {**_with_zone(model), "start_model": is_start_model(model_mgr.get_model_path(model_type, model["id"]))}
         for model in model_mgr.list_models(model_type)
     ]
+
+
+def _in_use(model_type: str) -> tuple[str | None, dict]:
+    """The model that reads, and for the page the method and why a configured model cannot be used."""
+    inference = get_inference_service()
+    reader = inference.reader(model_type)
+    problem = None if reader else inference.refusals.get(model_type)
+    return reader and reader.model, {"method": reader and reader.method, "problem": problem}
+
+
+def _activation_result(model_type: str, model_id: str) -> dict:
+    """Whether the model that was just saved in the config reads now, and if not, why."""
+    active, reader = _in_use(model_type)
+    if active == model_id:
+        message = f"Model {model_id} activated successfully"
+    elif reader["method"] in NEEDLE_METHODS:
+        message = (
+            f"{model_id} is selected. The dials are still read by the {NEEDLE_METHODS[reader['method']].lower()}. "
+            "To use it, choose “Trained model” in the Dials step of the ROI setup."
+        )
+    else:
+        reason = reader["problem"] or "It was not loaded, see the container log"
+        message = f"{model_id} was saved, but it cannot be used. {reason[0].upper()}{reason[1:]}."
+    return {"success": True, "message": message, "in_use": active == model_id}
 
 
 class _NotActivated(Exception):
@@ -82,17 +106,18 @@ async def list_models(model_type: str = None):
             digits_models = _listed(model_mgr, "digits")
             arrows_models = _listed(model_mgr, "arrows")
 
-            # Determine active models from config
-            service = watermeter_service.get_service()
-            config = config_utils.redact(service.config)
-            active_digits = model_mgr.get_active_model("digits", config)
-            active_arrows = model_mgr.get_active_model("arrows", config)
+            # Active is what reads. The config can name another model, see configured_models
+            config = config_utils.redact(watermeter_service.get_service().config)
+            kinds = ("digits", "arrows")
+            in_use = {kind: _in_use(kind) for kind in kinds}
 
             return JSONResponse(
                 {
                     "success": True,
                     "models": {"digits": digits_models, "arrows": arrows_models},
-                    "active_models": {"digits": active_digits, "arrows": active_arrows},
+                    "active_models": {kind: in_use[kind][0] for kind in kinds},
+                    "configured_models": {kind: model_mgr.get_configured_model(kind, config) for kind in kinds},
+                    "readers": {kind: in_use[kind][1] for kind in kinds},
                 }
             )
 
@@ -127,7 +152,7 @@ async def get_model_details(model_type: str, model_id: str):
     "/api/models/{model_type}/{model_id}/activate",
     tags=["Models"],
     summary="Activate model",
-    description="Activate a model as the active inference model (updates config and reloads)",
+    description="Save a model in the config and reload. arrows_mode stays; in_use says whether the model reads now",
 )
 async def activate_model(model_type: str, model_id: str):
     """Activate a model (set it as the active model in config and reload)."""
@@ -148,9 +173,9 @@ async def activate_model(model_type: str, model_id: str):
         except _NotActivated:
             return JSONResponse({"success": False, "message": "Failed to activate model"}, status_code=500)
 
-        logger.info(f"Model activated and reloaded: {model_type}/{model_id}")
-
-        return JSONResponse({"success": True, "message": f"Model {model_id} activated successfully"})
+        result = _activation_result(model_type, model_id)
+        logger.info(f"Model saved and reloaded: {model_type}/{model_id} (in use: {result['in_use']})")
+        return JSONResponse(result)
 
     except Exception as e:
         logger.error(f"Error activating model: {e}")

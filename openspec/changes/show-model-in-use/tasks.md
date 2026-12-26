@@ -4,10 +4,10 @@ Containers use names starting with `mu-`, ports 8005 to 8007 and their own image
 
 ## 1. What reads (D1, D7)
 
-- [ ] 1.1 `inference.py` notes method and model per type; log line. Verify for the three modes, a refused model, a missing file, an unknown mode, and a reload that fails because a recognition hangs (`test_model_outputs.py`)
-- [ ] 1.2 `get_configured_model`; `active_models`, `configured_models` and `readers` in `GET /api/models`; `in_use` and message of activating. Verify each case with route tests, also that `arrows_mode` stays unchanged and that no path is in an answer
-- [ ] 1.3 An unknown mode counts as `model` for the start model notes; verify in `test_start_models.py`
-- [ ] 1.4 README: section Model Files, API list
+- [x] 1.1 `reader()` in `inference.py`: method and model per type; log line. Verify for the three modes, a refused model, a missing file, an unknown mode, and a reload that fails because a recognition hangs (`test_model_in_use.py`)
+- [x] 1.2 `get_configured_model`; `active_models`, `configured_models` and `readers` in `GET /api/models`; `in_use` and message of activating. Verify each case with route tests, also that `arrows_mode` stays unchanged and that no path is in an answer
+- [x] 1.3 An unknown mode counts as `model` for the start model notes; verify in `test_start_models.py`
+- [x] 1.4 README: section Model Files, API list
 
 ## 2. Pages (D2 to D5, D8)
 
