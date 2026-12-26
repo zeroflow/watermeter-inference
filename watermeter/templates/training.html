@@ -145,8 +145,9 @@
                     </div>
                     <div class="wm-field combobox">
                         <label for="arch-search">Architecture</label>
-                        <input type="text" id="arch-search" value="ResNet-18" placeholder="Search timm models" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="arch-list" class="wm-input">
+                        <input type="text" id="arch-search" value="ResNet-18" placeholder="Search by name" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="arch-list" aria-describedby="architecture-note" class="wm-input">
                         <div id="arch-list" class="options" role="listbox" aria-label="Architectures" hidden></div>
+                        <div id="arch-status" class="visually-hidden" role="status"></div>
                     </div>
                     <div class="wm-field">
                         <label for="resolution">Resolution</label>
@@ -179,17 +180,20 @@
                         <ul id="matrix-arch-tags" class="tags" aria-label="Chosen architectures"></ul>
                         <div class="wm-field combobox">
                             <label for="matrix-arch-search">Add an architecture</label>
-                            <input type="text" id="matrix-arch-search" placeholder="Search timm models" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="matrix-arch-list" class="wm-input">
+                            <input type="text" id="matrix-arch-search" placeholder="Search by name" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="matrix-arch-list" aria-describedby="architecture-note" class="wm-input">
                             <div id="matrix-arch-list" class="options" role="listbox" aria-label="Architectures" hidden></div>
+                            <div id="matrix-arch-status" class="visually-hidden" role="status"></div>
                         </div>
                         <div id="matrix-groups" class="actions">
-                            <button type="button" class="wm-btn small" data-group="Lightweight">Add lightweight</button>
-                            <button type="button" class="wm-btn small" data-group="Medium">Add medium</button>
-                            <button type="button" class="wm-btn small" data-group="Heavy">Add heavy</button>
-                            <button type="button" class="wm-btn small" data-group="all">Add all three groups</button>
+                            <button type="button" class="wm-btn small" data-group="Lightweight" disabled>Add lightweight</button>
+                            <button type="button" class="wm-btn small" data-group="Medium" disabled>Add medium</button>
+                            <button type="button" class="wm-btn small" data-group="Heavy" disabled>Add heavy</button>
+                            <button type="button" class="wm-btn small" data-group="all" disabled>Add all three groups</button>
                         </div>
                     </fieldset>
                 </div>
+
+                <p id="architecture-note" class="wm-muted">The size of an architecture is counted without the part for the ImageNet classes. Times were measured on one CPU at 224 px, others differ. How well each one reads a meter was not compared.</p>
 
                 <div class="fields">
                     <div class="wm-field" id="training-mode-group" hidden>

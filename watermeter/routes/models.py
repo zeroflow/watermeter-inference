@@ -6,11 +6,10 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-import timm
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse
 
-from .. import config_utils, watermeter_service
+from .. import architectures, config_utils, watermeter_service
 from ..config_changes import change_config
 from ..image_hash import compute_prune_preview, confirm_prune, purge_duplicates
 from ..inference import NEEDLE_METHODS, get_inference_service
@@ -75,16 +74,19 @@ class _NotActivated(Exception):
     "/api/models/architectures",
     tags=["Models"],
     summary="Search model architectures",
-    description="Search available timm model architectures by name substring",
+    description="Architectures for a training with size, time and explanation: all whose name contains the words of q, "
+    "or the suggested ones without q",
 )
-async def list_architectures(q: str = ""):
-    """Search available timm model architectures."""
-    if len(q) < 2:
+async def list_architectures(q: str | None = None):
+    """The suggested architectures, or all matches of a search."""
+    if q is None:
+        return JSONResponse(architectures.suggestions())
+    if len(q.strip()) < 2:
         return JSONResponse([])
-    words = q.lower().split()
-    pattern = "*" + "*".join(words) + "*"
-    models = timm.list_models(pattern)
-    return JSONResponse(models[:50])
+    matches = architectures.search(q)
+    if matches is None:
+        return JSONResponse({"success": False, "message": architectures.UNAVAILABLE}, status_code=503)
+    return JSONResponse(matches)
 
 
 @router.get(

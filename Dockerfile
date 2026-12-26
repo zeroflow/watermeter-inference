@@ -21,6 +21,11 @@ RUN pip install --no-cache-dir "torch>=2.1.0,<2.16.0" torchvision --index-url ht
 COPY requirements-docker.txt /tmp/requirements-docker.txt
 RUN pip install --no-cache-dir -r /tmp/requirements-docker.txt && rm /tmp/requirements-docker.txt
 
+# What the Training page says about the architectures of timm. Takes 2 to 4 minutes, so it comes before the app:
+# the layer is built again only if the packages above or this script change.
+COPY watermeter/architecture_facts.py /tmp/architecture_facts.py
+RUN python3 /tmp/architecture_facts.py /opt/watermeter/architectures.json && rm /tmp/architecture_facts.py
+
 # Create non-root user (UID 1000 to match typical host user for volume mounts).
 # Remove all regular users and groups of the base image first, whatever their names are: one of them holds
 # id 1000, and any other would block a PUID/PGID with its id. The build fails if 1000:1000 is not free.
@@ -46,6 +51,8 @@ ENV HF_HOME=/app/.cache/huggingface
 
 # Copy application package
 COPY watermeter/ /app/watermeter/
+# Fails if a suggested architecture is not among them
+RUN python3 -m watermeter.architectures
 
 # Copy pretrained bootstrap models (auto-installed by entrypoint on first run)
 COPY pretrained/digits/ /app/digits/selected/

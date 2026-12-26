@@ -5,14 +5,19 @@ import pytest
 pytestmark = pytest.mark.integration
 
 
+def test_suggested_architectures(api):
+    entries = api.get("/api/models/architectures").json()
+    assert "resnet18" in [entry["name"] for entry in entries]
+    assert all(entry["group"] and "parameters" in entry["facts"] and entry["text"] for entry in entries)
+
+
 def test_list_architectures(api):
-    """Search architectures — requires q param with at least 2 chars."""
+    """All matches, not only the first 50. Needs the file that is created with the image."""
     r = api.get("/api/models/architectures", params={"q": "resnet"})
     assert r.status_code == 200
-    archs = r.json()
-    assert isinstance(archs, list)
-    assert len(archs) > 0
-    assert all(isinstance(a, str) for a in archs)
+    entries = r.json()
+    assert len(entries) > 50
+    assert all("resnet" in entry["name"] and "parameters" in entry["facts"] for entry in entries)
 
 
 def test_list_architectures_short_query_returns_empty(api):

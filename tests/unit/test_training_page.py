@@ -63,12 +63,15 @@ def test_order_and_visibility_of_the_training_page():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_training_page_script():
+@pytest.mark.parametrize(
+    "script, message", [("training_page_check", "training page"), ("architecture_list_check", "architecture list")]
+)
+def test_training_page_script(script, message):
     result = subprocess.run(
-        ["node", "tests/unit/js/training_page_check.js"], cwd=ROOT, capture_output=True, text=True, timeout=30
+        ["node", f"tests/unit/js/{script}.js"], cwd=ROOT, capture_output=True, text=True, timeout=30
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "training page: all checks passed" in result.stdout
+    assert f"{message}: all checks passed" in result.stdout
 
 
 @pytest.mark.parametrize("created", ["2026-02-17T11:55:00Z", "2026-02-17T12:55:00+01:00"])
