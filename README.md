@@ -277,7 +277,7 @@ It counts when three readings in a row agree: none falls, and none rises by more
 
 ### Correcting a Wrong Value
 
-If the stored value is wrong, right readings are rejected. Home then says "The camera reads X, but Y is stored" and offers *Correct the value*. The field contains the last complete reading, or the stored value if there is none. Compare every digit with the images, correct what is wrong, and confirm the old and the new value. *Details of the last reading* lists what was unusual about single digits and dials. If the camera is wrong and the stored value is right, do not change it: see "A digit that is misread every time" above.
+If the stored value is wrong, right readings are rejected. Home then says "The camera reads X, but Y is stored" and offers *Correct the value*. The field contains the last complete reading, or the stored value if there is none. Compare every digit with the images, correct what is wrong, and save. Point and comma both work. *Details of the last reading* lists what was unusual about single digits and dials. If the camera is wrong and the stored value is right, do not change it: see "A digit that is misread every time" above.
 
 ### The Value in Home Assistant
 

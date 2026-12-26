@@ -171,8 +171,8 @@ def enter_first_value(browser, base, password, out) -> None:
 
     page.click("#enter-value")
     check(page.input_value("#value-input") == f"{value:.4f}", "first value: the field contains the reading")
-    page.click("#value-next")
-    page.click("#value-set")
+    page.fill("#value-input", f"{value:.4f}".replace(".", ","))  # both separators work
+    page.click("#value-save")
     page.wait_for_selector(ACCEPTED, timeout=10000)
     check(f"{value:.4f}" in shown_value(page), "first value: the entered one counts at once")
     page.context.close()

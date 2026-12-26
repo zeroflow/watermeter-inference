@@ -22,8 +22,9 @@ With a start model the suggestion is often wrong. Therefore:
 
 - the dialog shows the images with the recognised value below each, and asks to compare every digit;
 - focus starts on the heading, not on a button that a second Enter would press;
-- there are always two steps, and a double click cannot pass both;
-- if the value is still exactly what the camera read, the confirmation says so.
+- a warning stands between the images and the field.
+
+A second question with the old and the new value was built first. The maintainer found it needless in the repeated test: opening the dialog and saving is the confirmation. It had not helped either, a wrong prefilled digit passed it. On the Config page the question stays, because there the field is open all the time.
 
 Alternative: leave the field empty with a start model. Rejected: the maintainer asked for a prefilled field, and correcting one digit is easier than typing seven.
 
@@ -47,5 +48,5 @@ Not stored: after a restart the wait counts from the restart, as before.
 
 ## Risks
 
-- **A wrong value is confirmed without looking.** Two steps and the texts of D3 lower the risk. It cannot be excluded.
+- **A wrong value is confirmed without looking.** The images, the warning and the texts of D3 lower the risk. It cannot be excluded.
 - **Somebody skips MQTT who wanted Home Assistant.** Home says after every accepted reading that sending is switched off, and the step says how to change it.

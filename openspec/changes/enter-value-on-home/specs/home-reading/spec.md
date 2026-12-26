@@ -12,18 +12,21 @@ If the leading finding needs an action that the app offers, the status SHALL sho
 - **THEN** the button leads to the setup, not to the value
 
 ### Requirement: The value is entered on Home
-Without a value, or after a rejected reading, Home SHALL offer to enter the value. The dialog SHALL show the images of the last reading with the recognised values and SHALL ask to compare every digit. The field SHALL start with the last complete reading if it was rejected, otherwise with the stored value, otherwise empty. A value SHALL only be set after a confirmation with the old and the new value, and the confirmation SHALL say if the value is exactly what the camera read.
+Without a value, or after a rejected reading, Home SHALL offer to enter the value. The dialog SHALL show the images of the last reading with the recognised values and SHALL ask to compare every digit. The field SHALL start with the last complete reading if it was rejected, otherwise with the stored value, otherwise empty.
 
 #### Scenario: Start model with a wrong digit
 - **WHEN** a start model reads 171.2340 on a meter at 71.2340
-- **THEN** the field contains 171.2340, the dialog asks to compare every digit, and nothing changes before the confirmation
+- **THEN** the field contains 171.2340, the dialog asks to compare every digit, warns about the start model, and changes nothing before it is saved
 
 #### Scenario: No complete reading
 - **WHEN** the last image gave no complete reading and 12.3000 is stored
 - **THEN** the field contains 12.3000
 
-#### Scenario: Value confirmed
-- **WHEN** the owner confirms the value
+### Requirement: Saving in the dialog sets the value
+The dialog SHALL name the stored value, and SHALL warn beside the field while a start model is active. Saving SHALL set the value without a further question. Point and comma SHALL both count as decimal separator.
+
+#### Scenario: Value saved
+- **WHEN** the owner types 71,2340 and saves
 - **THEN** it counts at once, and Home says that it was set by hand
 
 ### Requirement: A refresh does not disturb the owner

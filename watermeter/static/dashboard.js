@@ -223,7 +223,7 @@
         if (button) button.focus();
     });
 
-    // ----- Enter the value of the meter: compare and type, then confirm with the old and the new value -----
+    // ----- Enter the value of the meter: compare, type, save. Opening the dialog and saving is the confirmation -----
 
     const valueDialog = byId('value-dialog');
     const valueInput = byId('value-input');
@@ -255,89 +255,55 @@
         byId('value-images').replaceChildren(...rows.filter((row) => row.children.length));
     }
 
-    function showValueForm() {
-        byId('value-title').textContent = entry.title;
-        byId('value-text').textContent = meterValue.HINTS[entry.from];
-        byId('value-form').hidden = false;
-        byId('value-confirm').hidden = true;
-        valueMessage('');
-    }
-
     function openValue(button) {
-        const { suggested, from } = button.dataset;
-        entry = { title: button.textContent, suggested, from, value: null, busy: false };
+        const { suggested, from, stored, note } = button.dataset;
+        entry = { busy: false };
+        byId('value-title').textContent = button.textContent;
+        byId('value-text').textContent = (stored ? `Stored now: ${stored}. ` : '') + meterValue.HINTS[from];
+        byId('value-note').textContent = note;
+        byId('value-note').hidden = !note;
         window.wmNumber.mark(valueInput, '');
         valueInput.value = suggested;
         valueImages();
-        showValueForm();
+        valueMessage('');
         valueDialog.showModal();
         byId('value-title').focus(); // not the field: a phone would cover the images with its keyboard
         valueDialog.scrollTop = 0;
     }
 
-    /** One step at a time. The dialog can be closed while the server works; its answer is then for nobody. */
-    async function valueStep(action) {
-        const current = entry;
-        if (!current || current.busy) return;
-        current.busy = true;
-        try {
-            await action(current);
-        } catch (error) {
-            if (entry !== current) {
-                showMessage(error.message);
-                return;
-            }
-            valueMessage(error.applied ? error.message : 'The value was not set. ' + error.message, true);
-            if (error.applied) byId('value-confirm').hidden = true;
-            valueDialog.scrollTop = valueDialog.scrollHeight;
-        } finally {
-            current.busy = false;
-            refresh();
-        }
-    }
-
-    byId('value-form').addEventListener('submit', (evt) => {
+    byId('value-form').addEventListener('submit', async (evt) => {
         evt.preventDefault();
-        const entered = window.wmNumber.read(valueInput, meterValue.LIMITS);
-        if (entered === null) {
+        const current = entry;
+        if (current.busy) return;
+        const value = window.wmNumber.read(valueInput, meterValue.LIMITS);
+        if (value === null) {
             valueInput.focus();
             return;
         }
-        valueStep(async (current) => {
-            const old = await meterValue.accepted();
-            if (entry !== current) return;
-            current.value = entered.toFixed(old.decimals);
-            current.unit = old.unit;
-            const untouched = current.from === 'reading' && current.value === current.suggested;
-            byId('value-title').textContent = 'Set the value?';
-            byId('value-text').textContent = meterValue.question(old, current.value, untouched);
-            byId('value-form').hidden = true;
-            byId('value-confirm').hidden = false;
-            valueMessage('');
-            byId('value-title').focus();
-        });
-    });
-
-    byId('value-set').addEventListener('click', (evt) => {
-        if (evt.detail > 1) return; // the second half of a double click on Continue
-        valueStep(async (current) => {
-            const data = await meterValue.send(current.value, () => {
+        current.busy = true;
+        valueMessage('');
+        try {
+            const data = await meterValue.send(value, () => {
                 if (entry === current) valueMessage('Waiting for the running reading to finish');
             });
             if (entry === current) {
                 byId('enter-value')?.removeAttribute('id'); // the next refresh takes it away, so it must not get the focus
                 valueDialog.close(); // the status says that the value was set by hand
             } else {
-                showMessage(data.message || `The value is set to ${current.value} ${current.unit}.`);
+                showMessage(data.message || 'The value is set.'); // the dialog was closed while the server worked
             }
-        });
+        } catch (error) {
+            const text = error.applied ? error.message : 'The value was not set. ' + error.message;
+            if (entry === current) valueMessage(text, true);
+            else showMessage(text);
+            valueDialog.scrollTop = valueDialog.scrollHeight;
+        } finally {
+            current.busy = false;
+            refresh();
+        }
     });
 
-    byId('value-back').addEventListener('click', () => {
-        if (entry.busy) return;
-        showValueForm();
-        valueInput.focus();
-    });
+    valueInput.addEventListener('input', () => window.wmNumber.mark(valueInput, ''));
     byId('value-cancel').addEventListener('click', () => valueDialog.close());
     valueDialog.addEventListener('close', () => {
         entry = null;

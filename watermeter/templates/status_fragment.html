@@ -64,7 +64,7 @@ col{{ ' dec' if column.decimal }}{{ ' lead' if column.leading }}{{ ' unit' if co
             <b class="title">{{ status.title }}</b>
             {% if status.button %}
             {% if status.button.href %}<a id="status-action" class="wm-btn {{ 'primary' if status.button.main }}" href="{{ status.button.href }}">{{ status.button.label }}</a>
-            {% else %}<button type="button" id="enter-value" class="wm-btn {{ 'primary' if status.button.main }}" aria-haspopup="dialog" data-suggested="{{ view.suggested }}" data-from="{{ view.suggested_from }}">{{ status.button.label }}</button>{% endif %}
+            {% else %}<button type="button" id="enter-value" class="wm-btn {{ 'primary' if status.button.main }}" aria-haspopup="dialog" data-suggested="{{ view.suggested }}" data-from="{{ view.suggested_from }}" data-stored="{{ view.value_text ~ ' ' ~ view.unit if view.value_text else '' }}" data-note="{{ view.start_models }}">{{ status.button.label }}</button>{% endif %}
             {% endif %}
         </div>
         {% if status.text %}<p class="text">{{ status.text }}</p>{% endif %}

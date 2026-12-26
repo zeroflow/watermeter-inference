@@ -6,7 +6,7 @@
     'use strict';
 
     const LIMITS = { min: 0, max: 999999.9999 }; // of the server
-    const COMPARE = 'Compare every digit with your meter and correct what is wrong.';
+    const COMPARE = 'Compare every digit with your meter and correct what is wrong. Point and comma both work.';
     const HINTS = {
         reading: 'Filled in with what the camera read. ' + COMPARE,
         value: 'Filled in with the stored value. ' + COMPARE,

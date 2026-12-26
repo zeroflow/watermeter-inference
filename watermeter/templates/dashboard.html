@@ -64,25 +64,22 @@
     </dialog>
 
     {# Outside the part that is refreshed: what is typed here stays. The images are those of the suggested reading #}
-    <dialog id="value-dialog" class="wm-dialog" aria-labelledby="value-title" aria-describedby="value-text">
+    <dialog id="value-dialog" class="wm-dialog" aria-labelledby="value-title" aria-describedby="value-text value-note">
         <h2 id="value-title" tabindex="-1"></h2>
         <p id="value-text"></p>
         <form id="value-form" novalidate>
             <div id="value-images"></div>
+            <p id="value-note" class="wm-status check" hidden></p>
             <div class="wm-field">
                 <label for="value-input">Value of the meter in m³</label>
                 <input type="text" inputmode="decimal" autocomplete="off" id="value-input" class="wm-input">
             </div>
             <div class="actions">
-                <button type="submit" id="value-next" class="wm-btn primary">Continue</button>
+                <button type="submit" id="value-save" class="wm-btn primary">Save</button>
                 <button type="button" id="value-cancel" class="wm-btn">Cancel</button>
             </div>
         </form>
         <p id="value-message" role="status"></p>
-        <div id="value-confirm" class="actions" hidden>
-            <button type="button" id="value-set" class="wm-btn primary">Set the value</button>
-            <button type="button" id="value-back" class="wm-btn">Back</button>
-        </div>
     </dialog>
 
     <script src="/static/meter-value.js?v={{ build_id() }}"></script>

@@ -11,7 +11,7 @@ The maintainer did two main tasks of the readiness review without help (task 3.3
 
 - The MQTT step can be skipped. The app then reads at the fixed interval and sends nothing to Home Assistant.
 - The value is entered on Home, in a dialog with the images of the last reading, when there is no value or a reading was rejected. The Config page keeps its form.
-- The field is prefilled with the last complete reading if it was rejected, otherwise with the stored value. Every digit has to be compared; the confirmation with both values stays.
+- The field is prefilled with the last complete reading if it was rejected, otherwise with the stored value. The dialog asks to compare every digit. Saving sets the value; only the Config page asks once more.
 - Home says in one sentence what is wrong, with one main button beside it. A rejection is reported once, and findings about single positions move to "Details of the last reading" while no reading counts.
 - Without a value, the time without an accepted reading counts from the moment when readings became possible.
 - The end of the setup names entering the value as the next step.
