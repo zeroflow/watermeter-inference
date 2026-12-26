@@ -206,6 +206,13 @@ class CalibrationSession:
                     self._save()
                 logger.warning(f"Automatic calibration not started: {e}")
 
+    @property
+    def progress(self) -> str:
+        """ "collecting", "running", "failed" (the last calibration) or nothing."""
+        with self._lock:
+            job = (self._state.get("job") or {}).get("state")
+            return "collecting" if self._state["collecting"] else job if job in ("running", "failed") else ""
+
     # --- calibration job --------------------------------------------------------------------------
 
     def frames_on_disk(self) -> int:

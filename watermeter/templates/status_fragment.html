@@ -76,3 +76,10 @@ col{{ ' dec' if column.decimal }}{{ ' lead' if column.leading }}{{ ' unit' if co
     <p>Next: {% if not view.value_text %}<a href="/config-editor">enter the value of the meter</a>, {% endif %}<a href="/label">label images</a>, then <a href="/training">train and activate your own model</a>.</p>
 </aside>
 {% endif %}
+{% if view.dials %}
+<aside class="start-models" aria-label="Dials">
+    <p><b>{{ view.dials.title }}</b> {{ view.dials.text }}</p>
+    {% if view.dials.action %}<p><a href="/calibration">{{ view.dials.action }}</a></p>
+    {% else %}<p>Check the boxes and the way the dials are read in the Dials step of the <a href="/roi-config">ROI setup</a>.</p>{% endif %}
+</aside>
+{% endif %}

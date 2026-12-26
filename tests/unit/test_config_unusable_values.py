@@ -112,6 +112,7 @@ class Models:
 
     models_loaded = True
     lock = ModelLock()
+    detector = None
 
     def initialize(self, config):
         for mode in ("opencv", "calibrated"):
@@ -119,8 +120,12 @@ class Models:
                 {**config, "inference": {**config["inference"], "arrows_mode": mode}}
             )
             assert detector.predict_from_bytes(JPEG)
+        Models.detector = detector  # every call makes a new instance
 
     reload_models = initialize
+
+    def get_classifier(self, model_type):
+        return self.detector
 
     def update_arrow_rois(self, rois):
         pass

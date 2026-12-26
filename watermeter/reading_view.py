@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .health import MISREAD, HealthResult
-from .position_utils import get_position_ids
+from .position_utils import DialDoubts, get_position_ids
 from .published_value import excess, is_held
 
 FAULT, CHECK, READING, ACCEPTED = "fault", "check", "reading", "accepted"
@@ -80,6 +80,7 @@ class ReadingView:
     evidence_note: str
     status: Status
     start_models: str = ""  # what a start model reads, in words; a note and not a finding
+    dials: Item | None = None  # the dials are not calibrated or show no needle; a note as well
 
 
 @dataclass(frozen=True)
@@ -715,6 +716,35 @@ _START_MODELS = {
 }
 
 
+def _names(positions: tuple[str, ...], labels: dict[str, str]) -> str:
+    names = [plain(p, labels) for p in positions]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def _dials(doubts: DialDoubts, labels: dict[str, str], dials: list[str], unit: str) -> Item | None:
+    """What to do so that the dials are read exactly. ``action`` is the text of the link to the Calibration page."""
+    if doubts.no_needle:
+        return Item(
+            "Needles not found.",
+            f"Hardly anything in the image of {_names(doubts.no_needle, labels)} has the colour of the needles, which "
+            "is red unless you changed it. The values of the dials can be completely wrong.",
+        )
+    if not doubts.uncalibrated:
+        return None
+    if set(doubts.uncalibrated) == set(dials):
+        title = "Dials not calibrated yet."
+    else:
+        title = f"Not calibrated: {_names(doubts.uncalibrated, labels)}."
+    text = f"Until then the value can be wrong by 0.1 {unit} or more, and dials can seem to contradict each other."
+    if doubts.progress == "collecting":
+        return Item(title, f"{text} Images for the calibration are being collected.", "See the progress")
+    if doubts.progress == "running":
+        return Item(title, f"{text} The calibration is running.", "See the progress")
+    if doubts.progress == "failed":
+        return Item(title, f"{text} The last calibration failed.", "See why and try again")
+    return Item(title, f"{text} It takes about a day of normal water use and runs by itself.", "Calibrate the dials")
+
+
 def _positions(config: dict) -> tuple[list[str], list[str]]:
     try:
         digits, dials = get_position_ids(config)
@@ -801,6 +831,7 @@ def build_view(
     confirmation: dict | None = None,
     start_models: tuple[str, ...] = (),
     mqtt_problem: str | None = None,
+    dial_doubts: DialDoubts = DialDoubts(),
 ) -> ReadingView:
     """The view of Home.
 
@@ -814,6 +845,7 @@ def build_view(
         confirmation: Details of the pending confirmation (``get_confirmation_status``), or None.
         start_models: What is read by a start model (``active_start_models``).
         mqtt_problem: Why the broker is not connected, if that is known.
+        dial_doubts: What speaks against the dials in the calibrated mode.
     """
     digit_ids, dial_ids = _positions(config)
     labels = {position: f"D{i + 1}" for i, position in enumerate(digit_ids)}
@@ -844,4 +876,5 @@ def build_view(
         evidence_note=_evidence_note(state, findings, health),
         status=status,
         start_models=_START_MODELS.get(start_models, ""),
+        dials=_dials(dial_doubts, labels, dial_ids, unit),
     )

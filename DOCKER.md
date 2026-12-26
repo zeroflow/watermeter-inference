@@ -121,7 +121,7 @@ host, see [Restarts](#restarts). The compose file and `./debug.sh --detach` set 
 - `/training/explore` — Browse labelled images, find wrong labels and near-duplicates
 - `/label` — Label images by keypad or keyboard, with undo
 - `/roi-config` — Camera, regions and MQTT, step by step
-- `/calibration` — Calibrate the dials (in the navigation only with `arrows_mode: calibrated`)
+- `/calibration` — Calibrate the dials (in the navigation only with `arrows_mode: calibrated`, the setting of new installs)
 - `/config-editor` — Settings, `config.yaml`, and correcting the reading
 
 All pages except `/setup`, `/login` and `/health` need a login. The interactive API pages
