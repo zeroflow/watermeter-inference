@@ -65,8 +65,8 @@ IDs: R reading, F reliability, S security, UP upgrade and new install, A11Y keyb
 | 3.2 | Keyboard, focus, contrast, labels | Done on `82b76d6`: no blocker, no major, 14 minors. axe-core without a violation on ten pages in both themes at 1280 and 360 px; the main actions tried work by keyboard alone. Not checked: a real screen reader, speech input, a real phone, Firefox and Safari, a running training, the banners for a lost connection |
 | 3.3 | Maintainer does tasks 1 and 3 without help | |
 | 3.4 | README and DOCKER.md for a new user | Done on `34e3551` by following the Quick Start in an empty directory: 1 blocker (UP-B1), 2 majors (UP-M1, UP-M3, both fixed), the gaps of the documentation are minor (BL-138). At that time the documents did not suffice. Not checked: the Quick Start again after the fixes, the duration of a first build, Docker on a NAS, Windows or macOS |
-| 4.1 | Trial run of at least 72 hours | |
-| 4.2 | Three planned interruptions | |
+| 4.1 | Trial run of at least 72 hours | Running on `e6aaefb` since 2026-12-26, 18:34. The first manual reading of the meter agrees with the app within 0.1 l |
+| 4.2 | Three planned interruptions | Done on `e6aaefb`, in the first hour of the trial. Camera unreachable for 21 min: problem in Home Assistant after about 1 min, OK about 1 min after its return. Broker unreachable for 10 min: unavailable after about 80 s, available about 25 s after its return; readings went on. Container stopped for 8 min: unavailable at once, OK 3 s after the start. The value was unchanged each time. Seen in the history of the maintainer's Home Assistant |
 
 ### Scenarios of the three fixes
 

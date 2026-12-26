@@ -23,7 +23,7 @@
 ## 4. Trial run
 
 - [ ] 4.1 Run the finished version for at least 72 hours (D4), with the maintainer reading the meter at start and end; verify the pass criteria from the logs and Home Assistant history
-- [ ] 4.2 Do the three planned interruptions; verify each was reported and cleared
+- [x] 4.2 Do the three planned interruptions; verify each was reported and cleared
 
 ## 5. Resolve and decide
 
