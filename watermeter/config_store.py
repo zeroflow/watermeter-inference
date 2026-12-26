@@ -11,6 +11,7 @@ import logging
 import os
 import secrets
 import shutil
+import stat
 import threading
 from pathlib import Path
 
@@ -25,6 +26,8 @@ _CANNOT_REPLACE = (errno.EBUSY, errno.EACCES, errno.EPERM, errno.EROFS, errno.EX
 
 # First byte while a file is written in place. No YAML file can start with it.
 _UNFINISHED = b"\0"
+
+_OLD_DEFAULT = 0o644  # mode of a config.yaml from the first start of older versions
 
 _version_key = secrets.token_bytes(32)
 
@@ -47,17 +50,48 @@ def _sync_directory(directory: Path) -> None:
         os.close(fd)
 
 
+def _tighten(target: Path) -> None:
+    """Make the config private if everybody on the host can read it only by default.
+
+    0644 is what the first start of older versions left behind, so it says nothing about what the owner wants. Every
+    other mode, and a file with an access list, was set on purpose and stays. A file of another user is left alone:
+    the app could lose access to it. Best effort, some file systems have no modes.
+    """
+    try:
+        info = os.stat(target)
+        if stat.S_IMODE(info.st_mode) != _OLD_DEFAULT or info.st_uid != os.geteuid() or _has_access_list(target):
+            return
+        os.chmod(target, 0o600)
+        if not os.access(target, os.R_OK | os.W_OK):
+            os.chmod(target, _OLD_DEFAULT)
+        elif stat.S_IMODE(os.stat(target).st_mode) == 0o600:  # an SMB share can ignore the change without an error
+            logger.warning(f"{target.name} can contain passwords: only its owner can read it from now on (mode 0600)")
+    except OSError as e:
+        logger.debug(f"The mode of {target.name} was not changed: {e.strerror}")
+
+
+def _has_access_list(target: Path) -> bool:
+    try:
+        return "system.posix_acl_access" in os.listxattr(target)
+    except OSError:  # the file system has none
+        return False
+
+
 def _create(path: Path, data: bytes, like: Path | None) -> None:
     """Write a new synced file with owner, mode and attributes of ``like``. Removes it again after an error."""
     path.unlink(missing_ok=True)  # left by a crash
-    # The config holds passwords, so the file is private until it has the mode of the original
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666 if like is None else 0o600)
+    # The config holds passwords, so a new file is private, and a copy until it has the mode of the original
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         if like is not None:
             old, new = os.stat(like), os.fstat(fd)
             if (old.st_uid, old.st_gid) != (new.st_uid, new.st_gid):
                 os.fchown(fd, old.st_uid, old.st_gid)
-            shutil.copystat(like, path)
+            try:
+                shutil.copystat(like, path)
+            except OSError as e:
+                if e.errno not in (errno.ENOTSUP, errno.ENOSYS):  # a file system without modes: nothing to keep
+                    raise
         rest = memoryview(data)
         while rest:
             rest = rest[os.write(fd, rest) :]
@@ -188,6 +222,8 @@ def write_text(path: str | Path, text: str) -> None:
         exists = target.exists()
         if exists and not os.access(target, os.W_OK):  # a replacement would ignore the permission
             raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+        if exists:
+            _tighten(target)  # first, so that the new content and the copies are private from the start
         new = target.with_name(f".{target.name}.tmp")
         try:
             _create(new, data, like=target if exists else None)

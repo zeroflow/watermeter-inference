@@ -53,7 +53,8 @@ EOF
 # Initialize config directory if empty
 if [ ! -f /config/config.yaml ]; then
     echo "No config found, copying defaults..."
-    if ! cp /config_default/config.yaml /config/config.yaml; then
+    # Only for its owner: it will contain passwords
+    if ! (umask 077 && cp /config_default/config.yaml /config/config.yaml); then
         not_writable /config "The app cannot start without a config.yaml."
         exit 1
     fi

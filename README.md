@@ -351,6 +351,13 @@ A save replaces `config.yaml` in one step, so a crash or a full disk leaves the 
 
 Mount the directory (`./config:/config`), as the compose file does. If only the file `config.yaml` is mounted, it is written in place, with a backup next to it inside the container for the time of the write.
 
+**Who can read the file.** `config.yaml` can contain passwords, so the first start creates it for its owner only (mode `0600`). The owner is the user from `PUID` and `PGID`.
+
+- **Upgrading.** Older versions created it with mode `0644`, so every user of the host could read it. The next time the app writes the file, usually with the next save in the web UI, it changes exactly this mode to `0600` and says so in the log. If another user of the host, a backup or another container reads or edits the file, it has no access after that.
+- **Any other mode stays,** also a file with an access list (`setfacl`). To give a group access, run `chmod 640 config/config.yaml` (`660` to edit it as well). The group is the one from `PGID`, because the container sets it at every start.
+- **To close it without waiting for a save,** run `chmod 600 config/config.yaml`.
+- **On a share without modes** (SMB, some NFS) the options of the mount decide, and saving works as before.
+
 ### Addresses the server contacts
 
 The camera URL has to start with `http://` or `https://`. The server refuses it if the host is, or resolves to, an address in one of these ranges, in any notation. One refused address is enough if a name has several.
