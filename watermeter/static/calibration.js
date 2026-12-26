@@ -66,6 +66,10 @@
         const cal = st.calibration;
         const job = st.session.job || {};
         const problems = [];
+        if (st.no_needle && st.no_needle.length) {
+            problems.push(`Hardly any needle colour was found in ${st.no_needle.map(dialName).join(', ')}. ` +
+                'Do not calibrate before the Dials step of the ROI setup shows right values.');
+        }
         if (job.state === 'failed' && job.message) problems.push(`The last calibration failed: ${withDialNames(job.message)}`);
         if (!cal) return problems;
         const failed = (cal.report && cal.report.failed) || {};
@@ -91,6 +95,8 @@
                 texts.push(`The dials contradict each other by ${rep.calibrated.mae_after.toFixed(3)} on average, ` +
                     `${rep.opencv.mae.toFixed(3)} without the calibration.`);
             }
+        } else if (!st.analog_ids.length) {
+            texts.push('First draw the dials in the ROI setup. A meter without dials needs no calibration.');
         } else if (!st.session.collecting && !jobBusy(st)) {
             texts.push('Collect images first. Until then the dials are read without correction.');
         }
@@ -127,7 +133,7 @@
         const stopHadFocus = document.activeElement === $('collect-stop');
         $('collect-idle').hidden = s.collecting;
         $('collect-running').hidden = !s.collecting;
-        $('collect-start').disabled = jobBusy(st);
+        $('collect-start').disabled = jobBusy(st) || !st.analog_ids.length;
         if (stopHadFocus && !s.collecting) $('collect-start').focus();
         if (!s.collecting || !s.target) return;
         const elapsed = s.elapsed_seconds || 0;

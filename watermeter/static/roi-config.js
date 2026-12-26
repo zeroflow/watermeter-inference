@@ -657,6 +657,7 @@
                 } else {
                     region.image = `data:image/jpeg;base64,${data.image_base64}`;
                     region.state = data.no_model ? 'no_model' : 'read';
+                    region.noNeedle = data.no_needle === true;
                     if (!data.no_model) {
                         region.prediction = data.prediction;
                         region.confidence = data.confidence;
@@ -805,6 +806,13 @@
             if (result) result.textContent = regionText(region);
             showPreview('analog', index, region, `Image of A${index + 1}`);
             showRegionResults('analog', overlays.analogs, 'A');
+            const without = overlays.analogs.flatMap((r, i) => (r.defined && r.noNeedle ? [`A${i + 1}`] : []));
+            const warning = document.getElementById('arrows-no-needle');
+            const text = without.length ? `Hardly any needle colour was found in ${without.join(', ')}, so the value means nothing. ` +
+                'Check the box. If your needles are not red, set their colour under inference.opencv_arrows on the Config ' +
+                'page, or choose \u201cTrained model\u201d and train one for the dials.' : '';
+            if (warning.textContent !== text) warning.textContent = text;
+            warning.hidden = !text;
         }
 
         async function runAnalogInference(index) {
@@ -842,7 +850,10 @@
                 select.value = arrowsMode;
             } finally {
                 select.disabled = false;
-                document.getElementById('arrows-mode-calibrate').hidden = arrowsMode !== 'calibrated';
+                ['arrows-mode-calibrate', 'setup-calibrate'].forEach((id) => {
+                    const text = document.getElementById(id);
+                    if (text) text.hidden = arrowsMode !== 'calibrated';
+                });
             }
         }
 

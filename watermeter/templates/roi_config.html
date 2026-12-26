@@ -43,9 +43,12 @@
                 <b id="setup-complete-title" tabindex="-1">Setup is complete</b>
                 {% if 'digits' in start_models %}
                 <p>Now enter the value of the meter on the <a href="/config-editor">Config page</a>. Readings alone cannot give it yet: a start model reads the digits. It often misreads and is only meant for collecting images.</p>
-                <p>Then <a href="/label">label images</a> of your meter, and <a href="/training">train and activate your own model</a>.</p>
                 {% else %}
                 <p>Enter the value of the meter on the Config page, then press Read now on Home. Without it, the first value counts when three readings in a row agree and the last digit is not turning.</p>
+                {% endif %}
+                <p id="setup-calibrate"{% if arrows_mode is not defined or arrows_mode() != 'calibrated' %} hidden{% endif %}>Next, <a href="/calibration">start the calibration of the dials</a>. It collects images for about a day of normal water use and then runs by itself. Until it is done, the value can be wrong by 0.1 m³ or more.</p>
+                {% if 'digits' in start_models %}
+                <p>Meanwhile, <a href="/label">label images</a> of your meter, and <a href="/training">train and activate your own model</a>.</p>
                 {% endif %}
                 <p class="roi-finish"><a href="/" class="wm-btn primary">Go to Home</a></p>
             </div>
@@ -196,9 +199,11 @@
                         </select>
                         <p id="arrows-mode-hint" class="wm-muted" role="status"></p>
                         <p id="arrows-mode-calibrate" class="wm-muted"{% if amode != 'calibrated' %} hidden{% endif %}>
-                            Collect images and calibrate on the <a href="/calibration">Calibration page</a>.
-                            Until then the needle colour is used.
+                            This works for red needles.
+                            Calibrate the dials on the <a href="/calibration">Calibration page</a> after the setup.
+                            Until then they are read less exactly.
                         </p>
+                        <p id="arrows-no-needle" class="wm-status check" role="status" hidden></p>
                     </div>
                 </li>
 

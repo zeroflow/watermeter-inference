@@ -23,7 +23,7 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 ## Features
 
 - **AI-Powered Reading**: Digit classification and analog arrow regression using OpenVINO inference; supports CPU and Intel GPU
-- **Calibrated Arrow Reading** (`inference.arrows_mode: calibrated`, switchable on the ROI page): geometric needle reading around the calibrated pivot (parallax-corrected), interpolated between the detected scale ticks. The **Calib** tab collects frames (duration or frame target), calibrates automatically, shows a per-dial overlay preview and lets you correct the centre of a needle
+- **Calibrated Arrow Reading** (`inference.arrows_mode: calibrated`, the setting of new installs, switchable on the ROI page): geometric needle reading around the calibrated pivot (parallax-corrected), interpolated between the detected scale ticks. The **Calib** tab collects frames (duration or frame target), calibrates automatically, shows a per-dial overlay preview and lets you correct the centre of a needle
 - **Live Dashboard**: The accepted reading as meter rollers with the camera image and raw value below each digit and dial. One status line says whether the value counts, what is unusual and what to do. Light and dark theme, usable on a phone
 - **Model Training**: Built-in web UI backed by PyTorch and timm; 16 architectures across 3 tiers; training queue with auto-benchmark after each job
 - **Smart Validation**: Digits and dials are checked against each other, and every reading against the last value and the possible flow
@@ -69,9 +69,9 @@ On first run the container will:
 - Create data directories for state, readings, and training images
 
 > [!IMPORTANT]
-> **Do not trust the readings of the start models.** They were trained on synthetic images and are only meant for collecting the first images. On one real meter they got about 4 of 10 digits right, and some wrong ones with high confidence, so a wrong value can be sent to Home Assistant. Before you use the value: label images of your meter on the Label page, train your own models on the Training page and activate them.
+> **Do not trust the readings of the start models.** They were trained on synthetic images and are only meant for collecting the first images. On one real meter they got about 4 of 10 digits right, and some wrong ones with high confidence, so a wrong value can be sent to Home Assistant. Before you use the value: label images of the digits on the Label page, train your own digit model on the Training page and activate it. The dials need no model, but [a calibration](#calibrating-the-dials).
 
-After the setup, enter the value of your meter on the Config page. As long as the digits are read by a start model, there is no [first value](#the-first-value) without it. With your own model it can take a while without it.
+After the setup, enter the value of your meter on the Config page. As long as the digits are read by a start model, there is no [first value](#the-first-value) without it. With your own model it can take a while without it. Then start the [calibration of the dials](#calibrating-the-dials) on the Calib page: it collects images for about a day and runs by itself.
 
 The compose file uses the image tag `dev`, the latest state of `main`, because there is no release yet. `docker compose pull && docker compose up -d` updates it.
 
@@ -81,10 +81,24 @@ Home, the last page of the setup and the model list on the Training page say whe
 
 - **The way out.** Enter the value of the meter, label images of it, train a model and activate it. A start model is often sure of a wrong digit, and only uncertain images are saved by themselves. So select images on Home to send them to labelling, or switch on `inference.data_collection`. The note then disappears.
 - **How a start model is recognised.** By the content of its `.bin` file. So copies from older versions and renamed ones are found, and a model you trained is never taken for one.
-- **The dial model** is only named while `inference.arrows_mode` is `model`. The other modes do not use it.
+- **The dial model** is only used, and named, while `inference.arrows_mode` is `model`. New installs start with `calibrated`, which needs no model.
 - **After the value was entered,** readings count as usual, but they cannot move the value by 0.5 m³ or more, however often they agree: that looks like a misread digit. The value stays, and the problem sensor turns on after the usual limits. If the water was really used, for example while the app was off, enter the value once.
 - **What stays uncertain.** If at least 1 m³ flowed while the app was off, a digit that is one too low can fit the last value exactly. So compare the value with the meter until your own model is active.
 - **A meter without dials** counts in whole units. There, one unit up counts as use, although it can be a misread digit.
+
+### Calibrating the Dials
+
+New installs read the dials by the colour of their needles (`inference.arrows_mode: calibrated`). The camera looks at the needles from the side, so a needle seems to turn around another point than the centre of its scale. The calibration measures this point.
+
+- **How.** Open the Calib page and select *Start collecting*. Every reading adds one image, so readings have to run. The needles have to turn: 24 hours of normal water use are a good choice. The calibration then starts by itself and takes one to two minutes.
+- **Until then** Home says that the dials are not calibrated. The dials are read around the centre of their boxes, so the cross of each box should lie on the centre of the needle. The value can be 0.1 m³ or more off, also in Home Assistant, and Home may say that dials contradict each other. The problem sensor stays off, because readings count.
+- **How good it is.** Measured on one real meter, with about 900 images each for calibration and test. The shipped dial model gave a wrong value (more than 0.015 m³ off) in 73 % of the images. Without a calibration it was none with the boxes of this meter, but dials contradicted each other in 43 %. With 48 other, slightly shifted boxes, up to 88 % were wrong in the worst one, and 6 % on average. After the calibration it was at most 1 % with each of these boxes.
+- **If it fails,** for example because hardly any water was used, the Calib page says why and the dials are read as before. Collect again for longer. If a single dial fails, check that its box shows the whole scale.
+- **After moving a box** on the ROI page, that dial is read without calibration again, and Home says so. Collected images stay usable: select *Calibrate now*.
+- **Needles that are not red.** The ROI page and Home say when hardly any needle colour is found; the values are then meaningless. Set the colour under `inference.opencv_arrows` (`hue_ranges`, from 0 to 179). Black, white or grey needles have no hue: choose *Trained model* in the Dials step of the ROI page, and [train a dial model](#start-models) on your own images.
+- **Separate images** (`images.process_separate: true`) cannot be calibrated. Choose *Trained model* there.
+
+**Upgrading.** Nothing changes: an existing `config.yaml` is not rewritten, and without the line `arrows_mode` the dials are read by the dial model as before. If you had already chosen `calibrated`, readings stay the same; Home now says when a dial is not calibrated. To switch, choose *Calibrated needle* in the Dials step of the ROI page, then calibrate. *Trained model* switches back.
 
 ## Configuration
 

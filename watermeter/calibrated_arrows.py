@@ -22,15 +22,18 @@ from watermeter.arrow_calibration import (
     measure,
     needle_mask,
 )
-from watermeter.opencv_arrows import OpenCVArrowDetector
+from watermeter.opencv_arrows import OpenCVArrowDetector, detect_color_mask
+from watermeter.position_utils import DialDoubts
 
 logger = logging.getLogger(__name__)
 
 CALIBRATION_DIR = Path("/data")  # the calibration file is written by an API call: keep it inside /data
 DEFAULT_CALIBRATION_FILE = "/data/arrow_calibration.json"
 _CROP_SIZE_TOLERANCE = 2  # px
-_RECALIBRATE_HINT = "re-run the calibration (POST /api/arrows/calibrate)"
+_RECALIBRATE_HINT = "calibrate the dials on the Calibration page"
 _NAN_RESULT = {"class": "NaN", "confidence": 0.0}
+# Less of the needle colour in a crop is print or noise: a needle covered 10 % and more of it, everything else below 1 %
+MIN_NEEDLE_SHARE = 0.02
 
 
 def calibration_path(config: dict) -> Path:
@@ -70,6 +73,22 @@ def matching_dial(raw: dict | None, crop: np.ndarray, roi: dict | None) -> DialC
     return dial
 
 
+def lacks_needle(crop: np.ndarray, hue_ranges=None, saturation_min: int = 50, value_min: int = 50) -> bool:
+    """Whether hardly anything in the crop has the needle colour. A value read from it means nothing."""
+    return float(np.mean(detect_color_mask(crop, hue_ranges, saturation_min, value_min) > 0)) < MIN_NEEDLE_SHARE
+
+
+def dial_doubts(config: dict, detector: object, progress: str = "") -> DialDoubts:
+    """Without doubts for every other mode, and with separately fetched images, which cannot be calibrated."""
+    rois = analog_rois_from_config(config)
+    if not rois or not isinstance(detector, CalibratedArrowDetector):
+        return DialDoubts()
+    calibrated, no_needle = detector.calibrated_ids, detector.no_needle_ids
+    return DialDoubts(
+        tuple(rid for rid in rois if rid not in calibrated), tuple(rid for rid in rois if rid in no_needle), progress
+    )
+
+
 def compare_readings(crop: np.ndarray, dial: DialCalibration | None, inference_cfg: dict) -> dict:
     """Value and angle of a dial as measured around the crop centre, and as corrected by its calibration."""
 
@@ -105,6 +124,7 @@ class CalibratedArrowDetector:
         self.tip_percentile = tip_percentile
         self._fallback = OpenCVArrowDetector(hue_ranges, saturation_min, value_min)
         self._warned: set = set()
+        self._no_needle: frozenset[str] = frozenset()
         self._dials: dict[str, DialCalibration] = dict(calibrations)
         self._rois: dict[str, dict] | None = None
         self.set_rois(rois)
@@ -155,6 +175,11 @@ class CalibratedArrowDetector:
         """Dials with a calibration that matches the current ROIs."""
         return sorted(rid for rid in self._dials if not self._is_stale(rid))
 
+    @property
+    def no_needle_ids(self) -> frozenset[str]:
+        """Dials whose last crop had hardly any needle colour."""
+        return self._no_needle
+
     def _warn_once(self, key: str, msg: str) -> None:
         if key not in self._warned:
             self._warned.add(key)
@@ -167,6 +192,9 @@ class CalibratedArrowDetector:
         return {"class": str(value), "confidence": confidence}
 
     def _predict_image(self, image: np.ndarray, image_id: str | None) -> dict:
+        if image_id:
+            missing = lacks_needle(image, self.hue_ranges, self.saturation_min, self.value_min)
+            self._no_needle = self._no_needle | {image_id} if missing else self._no_needle - {image_id}
         dial = self._dials.get(image_id) if image_id else None
         if dial is not None and self._is_stale(image_id):
             return self._fallback_result(image)  # warned in set_rois

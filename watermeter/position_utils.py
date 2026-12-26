@@ -7,12 +7,20 @@ that was previously spread across multiple methods in WatermeterService.
 
 import logging
 import math
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from .findings import note, to_finding
 from .whole_number import find_whole_number, to_digits
 
 logger = logging.getLogger(__name__)
+
+
+class DialDoubts(NamedTuple):
+    """What speaks against the dials in arrows_mode 'calibrated'. For the note on Home; no reading depends on it."""
+
+    uncalibrated: tuple[str, ...] = ()
+    no_needle: tuple[str, ...] = ()  # hardly any needle colour in the last reading
+    progress: str = ""  # of the calibration: "collecting", "running", "failed" or nothing
 
 
 def get_position_ids(config: Dict) -> Tuple[List[str], List[str]]:

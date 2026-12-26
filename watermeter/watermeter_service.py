@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from .calibrated_arrows import analog_rois_from_config
+from .calibrated_arrows import analog_rois_from_config, dial_doubts
 from .calibration_session import CalibrationSession
 from .config_utils import load_runtime_config
 from .confirmation import ConfirmationManager
@@ -32,6 +32,7 @@ from .metrics import PipelineMetrics
 from .mqtt_publisher import RETAINED_QOS, MqttPublisher
 from .persistence import FailureStore, StateStore
 from .plausibility import PlausibilityChecker, PlausibilityResult
+from .position_utils import DialDoubts
 from .position_utils import calculate_total as _calculate_total_impl
 from .published_value import follow_accepted
 from .rate_tracker import RateTracker
@@ -624,6 +625,12 @@ class WatermeterService:
         connected = bool(self.mqtt_client and self.mqtt_client.is_connected())
         return {"connected": connected, "problem": None if connected else self._mqtt.connection_problem}
 
+    def _dial_doubts(self) -> DialDoubts:
+        if (self.config.get("inference") or {}).get("arrows_mode") != "calibrated":
+            return DialDoubts()
+        detector = get_inference_service().get_classifier("arrows")
+        return dial_doubts(self.config, detector, self.calibration_session.progress)
+
     def reading_view(self) -> ReadingView:
         """What Home shows right now, with a fresh health result."""
         health = self.refresh_health()
@@ -637,6 +644,7 @@ class WatermeterService:
             published_value=self._state.published_value,
             confirmation=self.get_confirmation_status(),
             start_models=active_start_models(self.config),
+            dial_doubts=self._dial_doubts(),
         )
 
     def update_health(self) -> None:

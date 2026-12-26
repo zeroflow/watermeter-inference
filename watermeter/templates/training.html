@@ -302,6 +302,9 @@
                 <button type="button" class="wm-btn" id="benchmark-all-btn">Benchmark all</button>
             </div>
             <p id="active-models"></p>
+            {% if arrows_mode is defined and arrows_mode() != 'model' %}
+            <p class="wm-muted">The dials are read by the needle and not by a model. To use a dial model, choose “Trained model” in the Dials step of the <a href="/roi-config">ROI setup</a>.</p>
+            {% endif %}
             <div id="benchmark-problem" role="status"></div>
             <div id="model-filter" class="wm-choices" role="radiogroup" aria-label="Models to show">
                 <label class="wm-check"><input type="radio" name="model-filter" value="all" checked> All</label>

@@ -22,7 +22,13 @@ from ..arrow_calibration import (
     render_overlay,
     save_calibration,
 )
-from ..calibrated_arrows import analog_rois_from_config, calibration_path, compare_readings, matching_dial
+from ..calibrated_arrows import (
+    analog_rois_from_config,
+    calibration_path,
+    compare_readings,
+    dial_doubts,
+    matching_dial,
+)
 from ..calibration_session import ROI_ID_RE, SessionBusy, SessionError
 from ..inference import get_inference_service
 from ..recognition import RecognitionHangs
@@ -219,6 +225,7 @@ async def calibration_status():
             "session": service.calibration_session.status(),
             "calibration": summary,
             "readings": readings,
+            "no_needle": list(dial_doubts(config, get_inference_service().get_classifier("arrows")).no_needle),
         }
     )
 

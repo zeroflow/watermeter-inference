@@ -14,10 +14,12 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .. import config_utils, watermeter_service
+from ..calibrated_arrows import CalibratedArrowDetector, lacks_needle
 from ..config_changes import CONFIG_PATH, update_running_config
 from ..health import format_age
 from ..image_pipeline import BrokenImage, apply_fisheye_correction, decode_image, rotate_image_full
 from ..inference import get_inference_service
+from ..opencv_arrows import OpenCVArrowDetector
 from ..recognition import recognize_image
 from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch, syntax_error
 
@@ -903,7 +905,8 @@ async def preview_analog_inference(submission: RoiBounds):
         image_base64 = base64.b64encode(buffer).decode("utf-8")
 
         # Check if arrows model is available
-        if get_inference_service().get_classifier("arrows") is None:
+        reader = get_inference_service().get_classifier("arrows")
+        if reader is None:
             return JSONResponse({"success": True, "no_model": True, "image_base64": image_base64})
 
         # Run inference
@@ -911,9 +914,10 @@ async def preview_analog_inference(submission: RoiBounds):
         prediction = inference_result["class"]
         confidence = inference_result["confidence"]
 
-        return JSONResponse(
-            {"success": True, "prediction": prediction, "confidence": confidence, "image_base64": image_base64}
-        )
+        answer = {"success": True, "prediction": prediction, "confidence": confidence, "image_base64": image_base64}
+        if isinstance(reader, (CalibratedArrowDetector, OpenCVArrowDetector)):
+            answer["no_needle"] = lacks_needle(roi_img, reader.hue_ranges, reader.saturation_min, reader.value_min)
+        return JSONResponse(answer)
 
     except Exception as e:
         logger.error(f"Error in analog preview: {e}")
