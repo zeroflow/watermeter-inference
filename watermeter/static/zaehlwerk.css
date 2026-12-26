@@ -55,6 +55,7 @@
   --radius-2: 4px;
   --recess: inset 0 2px 3px rgba(0,0,0,0.55);
   --font-sans: "B612", "DejaVu Sans", Verdana, sans-serif;
+  /* Numbers too: all digits are equally wide, and the point is narrow. Mono is for code, logs and typed text. */
   --font-mono: "B612 Mono", "DejaVu Sans Mono", ui-monospace, monospace;
 }
 :root[data-theme="dark"] {
@@ -116,7 +117,7 @@ input { accent-color: var(--cabinet); }
 .wm h1, .wm h2, .wm p, .wm dl, .wm dd { margin: 0; }
 .wm h1 { font-size: 24px; line-height: 30px; font-weight: 700; letter-spacing: -.01em; }
 .wm h2 { font-size: 17px; line-height: 24px; font-weight: 700; }
-.wm-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.wm-num { font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
 .wm-muted { color: var(--ink-2); font-size: 13px; line-height: 18px; }
 .wm-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
@@ -146,9 +147,9 @@ input { accent-color: var(--cabinet); }
 .wm-reg img, .wm-reg .none { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: var(--radius-1); background: var(--well); }
 .wm-reg .none { display: grid; place-items: center; color: var(--ink); font: 400 13px/16px var(--font-sans); }
 .wm-reg .digits img, .wm-dialog .digits { filter: grayscale(1) brightness(2.6) contrast(1.15); }
-.wm-reg .raw, .wm-reg .sure { display: block; margin-top: 8px; padding-block: 2px; overflow-wrap: anywhere; font: 400 15px/20px var(--font-mono); }
+.wm-reg .raw, .wm-reg .sure { display: block; margin-top: 8px; padding-block: 2px; overflow-wrap: anywhere; font: 400 15px/20px var(--font-sans); }
 .wm-reg .sure { margin-top: 0; font-size: 13px; line-height: 18px; }
-.wm-reg .place { display: block; margin-top: 8px; color: var(--ink-2); font: 400 13px/18px var(--font-mono); }
+.wm-reg .place { display: block; margin-top: 8px; color: var(--ink-2); font: 400 13px/18px var(--font-sans); }
 .wm-reg .place b, .wm-reg .place span { display: block; }
 .wm-reg .check .raw { background: var(--check); color: var(--on-check); font-weight: 700; border-radius: var(--radius-1); }
 .wm-reg .no-images { display: none; }
@@ -205,7 +206,7 @@ body:not(.auth-page) { display: flex; }
 
 /* Data bars */
 .wm-bars { display: grid; gap: 4px; }
-.wm-bars > div { display: grid; grid-template-columns: 48px minmax(0,1fr) 56px; gap: 12px; align-items: center; font: 400 14px/22px var(--font-mono); }
+.wm-bars > div { display: grid; grid-template-columns: 48px minmax(0,1fr) 56px; gap: 12px; align-items: center; font: 400 14px/22px var(--font-sans); }
 .wm-bars > div > :last-child { text-align: right; }
 .wm-bars .track { height: 14px; background: var(--well); }
 .wm-bars .track i { display: block; height: 100%; background: var(--ink-2); }
@@ -226,6 +227,7 @@ body:not(.auth-page) { display: flex; }
 .wm-field { display: grid; gap: 4px; align-content: start; }
 .wm-field > label { font-weight: 700; font-size: 13px; line-height: 18px; }
 .wm-input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-2); background: var(--plate); color: var(--ink); font: 400 16px/22px var(--font-mono); }
+.wm-input[inputmode="decimal"] { font-family: var(--font-sans); }
 textarea.wm-input { min-height: 88px; padding-block: 10px; resize: vertical; }
 .wm-input[aria-invalid=true] { border: 2px solid var(--ink); }
 .wm-error { margin: 4px 0 0; color: var(--ink); font: 700 13px/18px var(--font-sans); } /* added by number.js */

@@ -42,7 +42,7 @@
 #value-images > div { display: flex; gap: 8px; }
 #value-images figure { flex: 1 1 0; max-width: 112px; }
 #value-images img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--well); border-radius: var(--radius-1); }
-#value-images figcaption { margin-top: 4px; font: 400 13px/18px var(--font-mono); text-align: center; }
+#value-images figcaption { margin-top: 4px; font: 400 13px/18px var(--font-sans); text-align: center; }
 #value-message:empty { position: absolute; } /* no gap, but still in the page: its next text is announced */
 #crop-image { width: 100%; max-height: 50vh; object-fit: contain; background: var(--well); border-radius: var(--radius-1); }
 #crop-message:empty { margin-top: -16px; }
@@ -114,7 +114,7 @@
 
 /* Both charts have the same rows: name, bar, count with the mark of a small class */
 .training .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 24px 32px; }
-.training .wm-bars > div, .training .wm-bars summary, .training .tenths > div { display: grid; grid-template-columns: 12px 32px minmax(0, 1fr) 80px; gap: 8px; align-items: center; min-height: 28px; font: 400 14px/22px var(--font-mono); }
+.training .wm-bars > div, .training .wm-bars summary, .training .tenths > div { display: grid; grid-template-columns: 12px 32px minmax(0, 1fr) 80px; gap: 8px; align-items: center; min-height: 28px; font: 400 14px/22px var(--font-sans); }
 .training .wm-bars > div > :first-child, .training .tenths > div > :first-child { grid-column: 2; }
 .training .wm-bars summary::before { margin: 0; }
 .training .wm-bars summary { min-height: 44px; }
@@ -225,7 +225,7 @@
 .roi-step[data-state=active] { padding: 11px 15px; border: 2px solid var(--ink); }
 .roi-step[data-state=locked] { background: transparent; }
 .step-head { display: flex; gap: 12px; align-items: center; min-height: 44px; }
-.step-head::before { content: counter(step); flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line-strong); border-radius: var(--radius-1); font: 700 15px/1 var(--font-mono); }
+.step-head::before { content: counter(step); flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line-strong); border-radius: var(--radius-1); font: 700 15px/1 var(--font-sans); }
 .roi-step[data-state=active] .step-head::before { background: var(--ink); border-color: var(--ink); color: var(--plate); }
 .step-head h2 { flex: 1; }
 .roi-step:not([data-state=done]) .step-head .wm-icon { display: none; }
@@ -233,7 +233,7 @@
 .roi-step[data-state=locked] .step-note { color: var(--ink-2); font-size: 13px; line-height: 18px; }
 .step-result { overflow-wrap: anywhere; }
 div.step-result { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 12px 8px; }
-div.step-result > div { display: grid; gap: 4px; align-content: start; font: 400 15px/20px var(--font-mono); }
+div.step-result > div { display: grid; gap: 4px; align-content: start; font: 400 15px/20px var(--font-sans); }
 div.step-result .unsure { padding: 0 4px; background: var(--check); color: var(--on-check); border-radius: var(--radius-1); }
 div.step-result img { width: 100%; height: 72px; object-fit: contain; background: var(--well); border-radius: var(--radius-1); }
 .step-edit, .step-fields, .regions { display: grid; gap: 12px; }
@@ -274,7 +274,7 @@ div.step-result img { width: 100%; height: 72px; object-fit: contain; background
 .cal-pivot { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 2px solid #86c8d1; border-radius: 50%; outline: 2px solid #0c2024; pointer-events: none; }
 .cal-dial dl { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .cal-dial dt { color: var(--ink-2); font-size: 13px; line-height: 18px; }
-.cal-dial dd { font: 700 17px/24px var(--font-mono); }
+.cal-dial dd { font: 700 17px/24px var(--font-sans); }
 .cal-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .cal-edit > p, .cal-edit > .step-actions { grid-column: 1 / -1; }
 
