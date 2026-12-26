@@ -255,7 +255,7 @@ def images_config(**changes):
 
 @pytest.fixture
 def allow_loopback(monkeypatch):
-    monkeypatch.setattr(url_guard, "check_url", AsyncMock())
+    monkeypatch.setattr(url_guard, "check_url", AsyncMock(return_value=["127.0.0.1"]))
 
 
 @pytest.mark.parametrize("separate", [False, True])

@@ -263,9 +263,10 @@ async def test_mqtt_connection(request: Request):
             client.username_pw_set(username, password or None)
 
         try:
-            if not is_saved_broker:  # the service itself connects to the saved one, for example on the same host
-                await check_host(broker, port, BROKER_LOOKUP_TIMEOUT)
-            problem = await asyncio.to_thread(mqtt_login.log_in, client, broker, port)
+            addresses = [broker]  # the service itself connects to the saved one, for example on the same host
+            if not is_saved_broker:
+                addresses = await check_host(broker, port, BROKER_LOOKUP_TIMEOUT)
+            problem = await asyncio.to_thread(mqtt_login.log_in_any, client, addresses, port)
         except UrlRefused as e:
             message = f"This broker address cannot be tested: {e}. Save it first if it is the right one."
             return JSONResponse({"success": False, "message": message}, status_code=400)

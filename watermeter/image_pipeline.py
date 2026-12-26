@@ -19,7 +19,7 @@ import numpy as np
 
 from .config_utils import mask_url
 from .feature_alignment import FeatureAligner
-from .url_guard import FETCH_ERRORS, describe_fetch_error, fetch, session
+from .url_guard import FETCH_ERRORS, AnswerTooLarge, describe_fetch_error, fetch, session
 
 logger = logging.getLogger(__name__)
 
@@ -180,6 +180,7 @@ class ImagePipeline:
         Raises:
             UrlRefused: the camera address is not allowed.
             TimeoutError: ``images.max_fetch_seconds`` is over.
+            AnswerTooLarge: an answer is too large to be an image. The reading fails with this reason.
         """
         images = {}
         images_cfg = self.config["images"]
@@ -209,6 +210,8 @@ class ImagePipeline:
                     response = await fetch_one(url)
                     images[image_id] = (response.content, image_class)
                     logger.debug(f"✓ Fetched {image_id} ({len(response.content)} bytes)")
+                except AnswerTooLarge:
+                    raise
                 except FETCH_ERRORS as e:
                     logger.error(f"Failed to fetch {image_id} from {mask_url(url)}: {describe_fetch_error(e)}")
                     # Continue with other images
@@ -226,6 +229,7 @@ class ImagePipeline:
         Raises:
             UrlRefused: the camera address is not allowed.
             TimeoutError: ``images.max_fetch_seconds`` is over.
+            AnswerTooLarge: an answer is too large to be an image. The reading fails with this reason.
         """
         src_url = self.config["images"]["src"]
         timeout = self.config["images"].get("timeout", DEFAULT_FETCH_TIMEOUT)
@@ -237,6 +241,8 @@ class ImagePipeline:
                 response = await fetch(src_url, timeout)
             logger.info(f"Successfully fetched whole image ({len(response.content)} bytes)")
             return response.content
+        except AnswerTooLarge:
+            raise
         except FETCH_ERRORS as e:
             logger.error(f"Failed to fetch whole image from {mask_url(src_url)}: {describe_fetch_error(e)}")
             return None
