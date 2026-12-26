@@ -88,6 +88,7 @@ def test_dial_model_counts_only_if_it_reads(tmp_path):
     inference = {"digits_model": str(own_model(tmp_path / "d")), "arrows_model": str(install(tmp_path / "a", "arrows"))}
     assert active_start_models({"inference": inference}) == ("arrows",)
     assert active_start_models({"inference": {**inference, "arrows_mode": "model"}}) == ("arrows",)
+    assert active_start_models({"inference": {**inference, "arrows_mode": "unknown"}}) == ("arrows",)  # it reads
     for mode in ("opencv", "calibrated"):
         assert active_start_models({"inference": {**inference, "arrows_mode": mode}}) == ()
     assert active_start_models({}) == active_start_models({"inference": None}) == ()

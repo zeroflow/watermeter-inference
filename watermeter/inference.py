@@ -1,6 +1,7 @@
 import copy
 import logging
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
@@ -269,6 +270,22 @@ def _load_model(model_type: str, path: str, inference_config: dict) -> Classifie
     return Classifier(path, classes, resolution, "arrow_value", device=device, bin_width=arrow_bin_width(classes))
 
 
+# Methods that read the dials without a model, with their names on the ROI page
+NEEDLE_METHODS = {"opencv": "Needle colour", "calibrated": "Calibrated needle"}
+
+
+@dataclass(frozen=True)
+class Reader:
+    """What reads the digits or the dials."""
+
+    method: str  # as in inference.arrows_mode; digits are always read by a "model"
+    model: str | None = None  # id of the model
+
+    @property
+    def name(self) -> str:
+        return self.model or NEEDLE_METHODS[self.method]
+
+
 class InferenceService:
     """Thread-safe inference service with hot-reload support."""
 
@@ -288,7 +305,7 @@ class InferenceService:
         """
         with self.lock.models():
             self._load_models(config["inference"], _create_arrows_backend(config))
-            logger.info(f"Inference service initialized (loaded: {self.loaded_model_types})")
+            logger.info(f"Inference service initialized ({self._reader_names()})")
 
     def reload_models(self, config: dict):
         """
@@ -304,7 +321,7 @@ class InferenceService:
             try:
                 logger.info("Starting model hot-reload...")
                 self._load_models(config["inference"], _create_arrows_backend(config))
-                logger.info(f"Model hot-reload completed (loaded: {self.loaded_model_types})")
+                logger.info(f"Model hot-reload completed ({self._reader_names()})")
                 return True
 
             finally:
@@ -443,15 +460,23 @@ class InferenceService:
         """Check if both model types are loaded and ready."""
         return self._digits_classifier is not None and self._arrows_classifier is not None
 
-    @property
-    def loaded_model_types(self) -> list:
-        """Return list of model types that are loaded."""
-        types = []
-        if self._digits_classifier is not None:
-            types.append("digits")
-        if self._arrows_classifier is not None:
-            types.append("arrows")
-        return types
+    def reader(self, model_type: str) -> Reader | None:
+        """What reads "digits" or "arrows" at the moment, whatever the config says, or None.
+
+        Follows from the loaded object itself, so both always fit together. Never waits for a recognition.
+        """
+        loaded = self.get_classifier(model_type)
+        if loaded is None:
+            return None
+        if isinstance(loaded, CalibratedArrowDetector):
+            return Reader("calibrated")
+        if isinstance(loaded, OpenCVArrowDetector):
+            return Reader("opencv")
+        return Reader("model", Path(loaded.model_path).stem)
+
+    def _reader_names(self) -> str:
+        readers = {"digits": self.reader("digits"), "dials": self.reader("arrows")}
+        return ", ".join(f"{kind}: {reader.name if reader else 'nothing'}" for kind, reader in readers.items())
 
     @property
     def digits_classifier(self) -> Classifier:

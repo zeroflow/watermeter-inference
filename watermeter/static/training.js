@@ -821,7 +821,11 @@ async function clearQueue() {
 // ============================================================================
 
 let allModels = null; // { digits: [], arrows: [] }
-let activeModels = {};
+let activeModels = {}; // what reads now; the config can name another model
+let configuredModels = {};
+let readers = {};
+const NEEDLES = { opencv: 'needle colour', calibrated: 'calibrated needle' }; // names as on the ROI page
+const needleOf = (type) => (type === 'arrows' && NEEDLES[readers.arrows?.method]) || '';
 let showAll = false;
 let sortColumn = 'accuracy';
 let sortAsc = false;
@@ -851,6 +855,8 @@ async function loadModels() {
     if (answer.ok) {
         allModels = answer.data.models;
         activeModels = answer.data.active_models || {};
+        configuredModels = answer.data.configured_models || {};
+        readers = answer.data.readers || {};
         renderModels();
     } else {
         allModels = null;
@@ -902,6 +908,7 @@ function modelCells(model) {
     return [
         [el('b', { textContent: model.id }), muted(model.seed === undefined || model.seed === null ? '' : 'Seed ' + model.seed),
             muted(model.start_model ? 'Start model, only for collecting images' : ''),
+            muted(isSelected(model) && !isActive(model) ? 'Selected, not in use' : ''),
             state && el('span', { textContent: state })],
         [{ digits: 'Digits', arrows: 'Dials' }[model.model_type]],
         [model.architecture_display || prettifyModelName(model.architecture) || 'unknown', muted(model.architecture)],
@@ -914,8 +921,13 @@ function modelCells(model) {
     ];
 }
 
+const isActive = (model) => activeModels[model.model_type] === model.id;
+const isSelected = (model) => configuredModels[model.model_type] === model.id;
+
 function modelButtons(model) {
-    const active = activeModels[model.model_type] === model.id;
+    const active = isActive(model);
+    const selected = isSelected(model);
+    const needle = needleOf(model.model_type);
     const button = (label, action, disabled) => {
         const element = el('button', {
             type: 'button', className: 'wm-btn small', textContent: label, disabled: Boolean(disabled),
@@ -925,15 +937,16 @@ function modelButtons(model) {
         element.addEventListener('click', () => action(model));
         return element;
     };
-    if (['failed', 'damaged'].includes(model.status)) return [button('Log', viewModelLog), button('Delete', deleteModel, active)];
+    if (['failed', 'damaged'].includes(model.status)) return [button('Log', viewModelLog), button('Delete', deleteModel, active || selected)];
     const benchmark = button('Benchmark', startBenchmark, byId('benchmark-all-btn').disabled);
     benchmark.classList.add('benchmark-btn');
     return [
-        button(active ? 'Active' : 'Activate', activateModel, active),
+        // A selected model that was refused can be activated again after it was repaired
+        button(active ? 'Active' : !needle ? 'Activate' : selected ? 'Selected' : 'Select', activateModel, active || (needle && selected)),
         benchmark,
         button('Log', viewModelLog),
         button(model.status === 'archived' ? 'Archived' : 'Archive', archiveModel, model.status === 'archived'),
-        button('Delete', deleteModel, active),
+        button('Delete', deleteModel, active || selected),
     ];
 }
 
@@ -943,10 +956,24 @@ function modelRow(model) {
     )), el('td', {}, el('div', { className: 'actions' }, ...modelButtons(model))));
 }
 
+/** Why the model in the config does not read, or ''. */
+function selectedProblem(type, name) {
+    const [active, selected] = [activeModels[type], configuredModels[type]];
+    if (!selected || selected === active || needleOf(type)) return '';
+    if (active) return selected + ' is selected and is used after a restart.';
+    const problem = readers[type]?.problem;
+    return 'No model reads the ' + name + '. ' + (problem ? problem[0].toUpperCase() + problem.slice(1) + '.'
+        : selected + ' is selected, but its file is missing or was not loaded.');
+}
+
 function renderModels() {
     if (!allModels) return;
-    const named = [['digits', activeModels.digits], ['dials', activeModels.arrows]].filter(([, id]) => id);
-    byId('active-models').textContent = named.length ? 'Active: ' + named.map(([type, id]) => type + ' ' + id).join(', ') : 'No model is active.';
+    const types = [['digits', 'digits'], ['arrows', 'dials']];
+    const named = types.map(([type, name]) => [name, activeModels[type] || needleOf(type)]).filter(([, reader]) => reader);
+    const problems = types.map(([type, name]) => selectedProblem(type, name)).filter(Boolean);
+    const active = named.length ? 'Active: ' + named.map((pair) => pair.join(' ')).join(', ') : 'No model is active.';
+    byId('active-models').textContent = [active + (named.length && problems.length ? '.' : ''), ...problems].join(' ');
+    byId('needle-hint').hidden = !needleOf('arrows');
     const container = byId('models-container');
     const models = sortedModels(document.querySelector('input[name="model-filter"]:checked').value);
     const shown = showAll ? models : models.slice(0, MODELS_SHOWN);
@@ -977,8 +1004,12 @@ async function changeModel(model, url, method, done, failed) {
     if (answer.ok) await loadModels();
 }
 
-function activateModel(model) {
-    return changeModel(model, modelUrl(model) + '/activate', 'POST', 'is active now', 'was not activated');
+async function activateModel(model) {
+    const answer = await api(modelUrl(model) + '/activate', { method: 'POST' });
+    if (!answer.ok) return showMessage(model.id + ' was not activated. ' + answer.problem, true);
+    await loadModels();
+    if (answer.data.in_use) showMessage(model.id + ' is active now.');
+    else showMessage(answer.data.message, !needleOf(model.model_type));
 }
 
 function archiveModel(model) {

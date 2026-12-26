@@ -1195,13 +1195,9 @@ class WatermeterService:
         return self._metrics.snapshot()
 
     def _get_active_model_name(self, model_type: str) -> Optional[str]:
-        """Return the active model directory name for a model type, or None."""
-        from .model_manager import get_model_manager
-
-        try:
-            return get_model_manager().get_active_model(model_type, self.config)
-        except Exception:
-            return None
+        """Name of the model that reads, or of the method that reads the dials without one, or None."""
+        reader = get_inference_service().reader(model_type)
+        return reader.name if reader else None
 
     def _compute_raw_total(self, raw_values: Dict) -> Optional[float]:
         """Unrounded total from the continuous arrow predictions (computed by calculate_total)."""

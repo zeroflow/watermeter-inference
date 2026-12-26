@@ -43,7 +43,7 @@ def active_start_models(config: dict) -> tuple[str, ...]:
     """What is read by a start model at the moment: "digits", "arrows", both or nothing."""
     inference = config.get("inference") or {}
     types = ["digits"] if is_start_model(inference.get("digits_model")) else []
-    # The other modes read the dials without a model
-    if (inference.get("arrows_mode") or "model") == "model" and is_start_model(inference.get("arrows_model")):
+    # These modes read the dials without a model. Every other value counts as "model", as in inference.py
+    if inference.get("arrows_mode") not in ("opencv", "calibrated") and is_start_model(inference.get("arrows_model")):
         types.append("arrows")
     return tuple(types)

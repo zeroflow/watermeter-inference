@@ -162,9 +162,9 @@ class ModelManager:
             logger.error(f"Error deleting model {model_dir}: {e}")
             return False
 
-    def get_active_model(self, model_type: str, config: Dict) -> Optional[str]:
+    def get_configured_model(self, model_type: str, config: Dict) -> Optional[str]:
         """
-        Get the currently active model ID from config.
+        Get the model ID in the config. Whether this model reads is known by InferenceService.reader().
 
         Args:
             model_type: "digits" or "arrows"
