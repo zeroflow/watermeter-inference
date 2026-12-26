@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-148
+Next ID: BL-151
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -410,3 +410,9 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `on_frame` in `calibration_session.py`
 - **BL-147** `idea` — **Home does not count incomplete readings that are rejected**: if every reading is refused because a digit is not clear, the status says "The last reading was rejected" also after several of them. Only complete readings that are rejected are counted there. Name the number in both cases.
   - **Ref**: `_rejected` in `reading_view.py`
+- **BL-148** `planned` — **The collection of training images drops different dial positions as duplicates**: the check compares with every waiting image, also of other dials and positions. In a test with images of one meter it kept 22 of 1168 images and 22 of 91 positions. Compare only images of the same dial at the same position. The clean-up at the start has the same fault. Images that were deleted or labelled otherwise still count towards the limit per class.
+  - **Ref**: `DataCollector.collect` in `data_collector.py`, `image_hash.py`
+- **BL-149** `planned` — **Dial labels are cut off, not rounded**: a reading of 3.47 is collected as 3.4, so labels are 0.05 too low on average, and a regression model learns that. Round for regression; check what discrete models with floored classes need before changing it.
+  - **Ref**: `_training_label` in `data_collector.py`, `RegressionArrowDataset` in `training_core.py`
+- **BL-150** `planned` — **Dial images labelled by the calibration**: with calibrated dials, archived camera images can become labelled training images without work by hand. Useful for meters where a model is wanted. The scope depends on a comparison of calibrated and uncorrected labels.
+  - **Ref**: `scripts/replay_archive.py`, `alignment.archive_raw_images`
