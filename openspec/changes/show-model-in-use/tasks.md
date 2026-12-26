@@ -22,5 +22,5 @@ Containers use names starting with `mu-`, ports 8005 to 8007 and their own image
 
 ## 4. Check of the whole
 
-- [ ] 4.1 Throwaway container in the browser at 1280 and 360 px, light and dark: calibrated, needle colour, trained model, refused model; select, switch, activate, delete; look at the screenshots
-- [ ] 4.2 Unit and regression tests, ruff, `openspec validate --all --strict`
+- [x] 4.1 Throwaway container in the browser at 1280 and 360 px, light and dark: calibrated, needle colour, trained model, refused model; select, switch, activate, delete; look at the screenshots
+- [x] 4.2 Unit and regression tests, ruff, `openspec validate --all --strict`
