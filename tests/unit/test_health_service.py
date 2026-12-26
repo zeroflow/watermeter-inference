@@ -1,6 +1,7 @@
 """Health of the running service: rejections, a hanging reading, failures by stage, reset and manual values."""
 
 import asyncio
+import copy
 import json
 import time
 from datetime import datetime, timedelta
@@ -11,7 +12,7 @@ import paho.mqtt.client
 import pytest
 import yaml
 
-from tests.unit.reading_scenarios import ROOT, bench
+from tests.unit.reading_scenarios import ROOT, Clock, bench
 from tests.unit.test_consecutive_failures import make_failing_service, make_succeeding
 from tests.unit.test_mqtt_availability import TOPIC, make_publisher
 from watermeter import scheduling
@@ -225,3 +226,39 @@ def test_missing_models_are_named(service, monkeypatch):
 def test_health_update_never_raises(service):
     service._mqtt.publish_health = MagicMock(side_effect=RuntimeError("broker"))
     service.update_health()
+
+
+def test_time_of_the_setup_is_no_wait_for_a_reading(tmp_path, monkeypatch):
+    """36 min of setup, then 29 min without an accepted reading: only the time after the setup counts."""
+
+    async def scenario():
+        with bench(tmp_path, monkeypatch, trigger={"mode": "mqtt"}) as b:
+            service = b.service
+            rois = service.config["detection"]["digits"].pop("rois")
+            assert service.refresh_health().reason == "setup_incomplete"
+            Clock.advance(20 * 60)
+            finished = copy.deepcopy(service.config)
+            finished["detection"]["digits"]["rois"] = rois
+            service.reload_config(finished)
+            Clock.advance(16 * 60)  # at the MQTT step: no reading starts by itself so far
+            skipped = copy.deepcopy(finished)
+            skipped["trigger"]["mode"] = "cyclic"
+            service.reload_config(skipped)
+            for minutes, reason in ((0, "ok"), (29, "ok"), (2, "reading_too_old")):
+                Clock.advance(minutes * 60)
+                health = service.refresh_health()
+                assert health.reason == reason
+            assert "for 31 min" in health.message
+
+    asyncio.run(scenario())
+
+
+def test_a_saved_setting_does_not_start_the_wait_again(tmp_path, monkeypatch):
+    async def scenario():
+        with bench(tmp_path, monkeypatch, trigger={"mode": "cyclic"}) as b:
+            for _ in range(4):
+                Clock.advance(10 * 60)
+                b.service.reload_config(copy.deepcopy(b.service.config))
+            assert b.service.refresh_health().reason == "reading_too_old"
+
+    asyncio.run(scenario())

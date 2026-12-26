@@ -81,6 +81,10 @@ def ago(**kwargs):
         # Never accepted, or reset: the age counts from the start or the reset
         ({"reading_age_s": None}, CYCLIC, "reading_too_old", "3 d"),
         ({"reading_age_s": None, "reset_age_s": ago(minutes=10)}, CYCLIC, "ok", ""),
+        ({"reading_age_s": None, "ready_s": ago(minutes=2)}, CYCLIC, "ok", ""),
+        ({"reading_age_s": None, "ready_s": ago(minutes=31)}, CYCLIC, "reading_too_old", "31 min"),
+        ({"reading_age_s": ago(days=2), "ready_s": ago(minutes=4)}, CYCLIC, "ok", ""),
+        ({"reading_age_s": ago(days=2), "ready_s": ago(minutes=5)}, CYCLIC, "reading_too_old", "2 d"),
         ({"reading_age_s": None, "reset_age_s": ago(minutes=40)}, CYCLIC, "reading_too_old", "40 min"),
         # Grace period after a start; other failures are reported at once
         ({"reading_age_s": ago(days=2), "uptime_s": ago(minutes=4)}, CYCLIC, "ok", ""),

@@ -78,7 +78,9 @@ async def get_status():
     tags=["Status & Reading"],
     summary="Get the accepted reading",
     description="The value that the next reading is checked against, with one decimal per dial. "
-    "value is null if no reading was accepted yet, pending tells that the value still waits for a confirmation",
+    "value is null if no reading was accepted yet, pending tells that the value still waits for a confirmation. "
+    "suggested is what a field for the value starts with, and suggested_from its source: reading (the last one, which "
+    "was rejected), value (the accepted one) or empty",
 )
 async def get_accepted_reading():
     """The value a correction replaces, written as on Home."""
@@ -89,6 +91,8 @@ async def get_accepted_reading():
             "decimals": sum(column.decimal for column in view.columns),
             "unit": view.unit,
             "pending": view.pending,
+            "suggested": view.suggested,
+            "suggested_from": view.suggested_from,
         }
     )
 

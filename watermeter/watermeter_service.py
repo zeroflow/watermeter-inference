@@ -592,6 +592,10 @@ class WatermeterService:
         self._derive_pipeline_status()
         state = self.current_state
         reasons = state.get("last_rejected_reasons") or []
+        setup_missing = self._setup_missing()
+        if self._state.setup_open and not setup_missing:
+            self._state.ready_since = time.monotonic()
+        self._state.setup_open = bool(setup_missing)
         health = evaluate(
             HealthSnapshot(
                 pipeline_status=state["pipeline_status"],
@@ -599,7 +603,8 @@ class WatermeterService:
                 reading_age_s=reading_age(self._state),
                 uptime_s=seconds_since(self._state.started_at),
                 reset_age_s=seconds_since(self._state.reset_at),
-                setup_missing=self._setup_missing(),
+                ready_s=seconds_since(self._state.ready_since),
+                setup_missing=setup_missing,
                 camera_refused=self._camera_refused(),
                 model_refused=self._model_refused(),
                 failure_stage=state.get("failure_stage"),
@@ -1505,7 +1510,10 @@ class WatermeterService:
         self._image_pipeline.config = new_config
 
         # Re-sync cached scalars
+        was_cyclic = self._cyclic_enabled()
         self.trigger_mode, self.cyclic_interval = trigger_settings(new_config)
+        if self._cyclic_enabled() and not was_cyclic:
+            self._state.ready_since = time.monotonic()  # nobody could expect a reading before
         self._rate_tracker.max_size = new_config.get("plausibility", {}).get("rate_history_size", 5)
         self.ha_publish_enabled = ha_enabled
         self.current_state["ha_publish_enabled"] = ha_enabled

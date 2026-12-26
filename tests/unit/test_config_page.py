@@ -96,4 +96,6 @@ def test_accepted_reading(test_client, mock_service, value, dials, expected):
         "decimals": dials,
         "unit": "m³",
         "pending": False,
+        "suggested": expected or "",
+        "suggested_from": "value" if expected else "",
     }

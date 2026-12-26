@@ -9,7 +9,7 @@ from watermeter.position_utils import calculate_total
 
 MINUTE = 60
 CYCLIC = {"trigger": {"mode": "cyclic", "cyclic_interval": 300}}
-ENTER = "nter the value of the meter on the Config page. That ends the wait at once."
+ENTER = "nter the value of the meter. That ends the wait at once."
 UNCLEAR = {"digit_1": 0.38, "digit_2": 0.31, "digit_3": 0.22}
 
 

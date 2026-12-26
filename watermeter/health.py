@@ -88,6 +88,7 @@ class HealthSnapshot:
     last_good_reading: datetime | None  # local time, only to be shown; None if there is none
     reading_age_s: float | None  # None: no reading was accepted, or its time is unknown (elapsed.py)
     uptime_s: float
+    ready_s: float | None = None  # how long readings have been possible; None: since the start
     reset_age_s: float | None = None
     setup_missing: str | None = None
     camera_refused: str | None = None  # why the configured camera address must not be contacted
@@ -239,11 +240,12 @@ def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> H
             f"{MISREAD}",
         )
 
-    # Without an accepted reading the age counts from the reset, or from the start.
+    # Without an accepted reading the age counts from the reset, or from when readings became possible.
+    ready = min(t for t in (snapshot.ready_s, snapshot.uptime_s) if t is not None)
     waited = age
     if waited is None:
-        waited = min(t for t in (snapshot.reset_age_s, snapshot.uptime_s) if t is not None)
-    in_grace = snapshot.uptime_s < STARTUP_GRACE_S
+        waited = min(t for t in (snapshot.reset_age_s, ready) if t is not None)
+    in_grace = ready < STARTUP_GRACE_S
     unsettled = waited
     if snapshot.waiting_age_s is not None:
         # A step that waits is accepted about three intervals after the last value: that alone is no problem.

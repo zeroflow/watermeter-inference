@@ -71,7 +71,9 @@ On first run the container will:
 > [!IMPORTANT]
 > **Do not trust the readings of the start models.** They were trained on synthetic images and are only meant for collecting the first images. On one real meter they got about 4 of 10 digits right, and some wrong ones with high confidence, so a wrong value can be sent to Home Assistant. Before you use the value: label images of the digits on the Label page, train your own digit model on the Training page and activate it. The dials need no model, but [a calibration](#calibrating-the-dials).
 
-After the setup, enter the value of your meter on the Config page. As long as the digits are read by a start model, there is no [first value](#the-first-value) without it. With your own model it can take a while without it. Then start the [calibration of the dials](#calibrating-the-dials) on the Calib page: it collects images for about a day and runs by itself.
+The last step of the setup, MQTT, can be skipped if you do not use Home Assistant or want to [set it up later](#mqtt-connection).
+
+After the setup, open Home and select *Enter the value*. The field contains what the camera read: compare every digit with your meter and correct what is wrong. As long as the digits are read by a start model, there is no [first value](#the-first-value) without it. With your own model it can take a while without it. Then start the [calibration of the dials](#calibrating-the-dials) on the Calib page: it collects images for about a day and runs by itself.
 
 The compose file uses the image tag `dev`, the latest state of `main`, because there is no release yet. `docker compose pull && docker compose up -d` updates it.
 
@@ -128,6 +130,8 @@ The full schema is available at `/api/config/schema.json`.
 - If `config.yaml` is empty or not valid YAML, the container stops. See [Troubleshooting](DOCKER.md#troubleshooting).
 
 ### MQTT Connection
+
+**Without MQTT.** *Skip MQTT* in the MQTT step of the setup sets `trigger.mode: cyclic` and `homeassistant.enabled: false`: the app reads at the fixed interval (`trigger.cyclic_interval`, default 300 seconds), shows the value on Home and sends nothing to Home Assistant. To set it up later, select *Change* in the step *MQTT and Home Assistant* on the ROI page, enter the broker and switch on sending to Home Assistant. An install that already has a broker does not see the button.
 
 *Test connection* in the MQTT step of the ROI page logs in at the broker once. It reports success only if the broker accepts the login, and otherwise says what is wrong: login refused, login missing, no MQTT broker at this address and port, or no answer within 5 seconds. The connection of the app is not affected. Encrypted connections (TLS) are not supported.
 
@@ -227,7 +231,7 @@ Two pictures of a live camera are never exactly the same, even if the meter stan
 The app stores the accepted value in the data directory (`/data`), so that it can go on after a restart. If that fails, readings go on and Home Assistant gets the right value, but the problem `value_not_stored` is on: a restart would bring back an older value, or none.
 
 - **What to do.** The message names the cause. `No space left on device`: free some space on the disk of the data directory. `Read-only file system` or `Permission denied`: make the directory writable for the user of the container, see `PUID` and `PGID` in [DOCKER.md](DOCKER.md). Then do nothing: the app tries again after every reading, accepted or not, and the problem ends by itself. Avoid a restart before that.
-- **Setting or resetting the value** in the meantime works, but the Config page shows an error, because a restart would undo it. `/api/set-value` and `/api/reset` answer with status 500 and `"applied": true`. You do not have to enter it again once there is space.
+- **Setting or resetting the value** in the meantime works, but the page shows an error, because a restart would undo it. `/api/set-value` and `/api/reset` answer with status 500 and `"applied": true`. You do not have to enter it again once there is space.
 - **After a restart with a full disk** the older value counts, and the problem stays on. The next accepted reading corrects it; if you had set or reset the value, do it again.
 - **Upgrading.** Earlier versions only wrote this to the log, and setting the value was answered as successful. If the problem appears after the update, the fault was there before.
 
@@ -237,7 +241,7 @@ Statistics are less important: if `metrics.json`, `failure_history.json` or `col
 
 After an install or a reset there is no earlier value that would show a mistake.
 
-**With a start model** you have to enter the value on the Config page. Readings do not count before, because a [start model](#start-models) repeats its mistakes, and three wrong readings would agree.
+**With a start model** you have to enter the value: select *Enter the value* on Home. Readings do not count before, because a [start model](#start-models) repeats its mistakes, and three wrong readings would agree.
 
 **With your own model** a reading counts as the first value only if
 
@@ -245,13 +249,13 @@ After an install or a reset there is no earlier value that would show a mistake.
 - the last digit cannot be turning, which means the first dial is between 1 and 9, and
 - three such readings in a row agree.
 
-Until then nothing is sent to Home Assistant, and Home names what is missing. **Entering the value of the meter on the Config page ends the wait at once.** With one reading every 5 minutes the first value takes 10 to 15 minutes. If the last digit is just turning, which is the case in about one of five installs, it takes until enough water was used, so enter the value then. The same applies if readings are rare.
+Until then nothing is sent to Home Assistant, and Home names what is missing. **Entering the value of the meter on Home ends the wait at once.** With one reading every 5 minutes the first value takes 10 to 15 minutes. If the last digit is just turning, which is the case in about one of five installs, it takes until enough water was used, so enter the value then. The same applies if readings are rare.
 
-- **Problem sensor.** It turns on after the usual limits: 10 rejected readings, or no accepted reading for `health.max_reading_age_minutes`.
+- **Problem sensor.** It turns on after the usual limits: 10 rejected readings, or no accepted reading for `health.max_reading_age_minutes`. Without a value, this time counts from the moment when readings became possible, so the setup itself does not count.
 - **Other meters.** Without dials, only clear digits and three readings that agree are needed. With dials only, just the three readings.
 - **Settings.** `plausibility.enable_rate_limit` and `reanchor_after` do not switch this off. Questions of the [confirmation](#confidence-of-a-dial) come after it. The one-shot mode takes a single reading and does not check it.
 
-**Lost value.** If the stored value cannot be read, for example because the file was cut off in a power failure, the problem sensor is on at once with the reason `value_lost`. Home Assistant still shows the value from before. Enter the value of the meter on the Config page, or wait until readings count as described above. Both end the problem, and so does a reset; a restart does not. The damaged file is kept as `state.json.damaged` in the data directory until then. The next value continues the statistics and does not count as a new meter.
+**Lost value.** If the stored value cannot be read, for example because the file was cut off in a power failure, the problem sensor is on at once with the reason `value_lost`. Home Assistant still shows the value from before. Enter the value of the meter on Home, or wait until readings count as described above. Both end the problem, and so does a reset; a restart does not. The damaged file is kept as `state.json.damaged` in the data directory until then. The next value continues the statistics and does not count as a new meter.
 
 **Upgrading with a start model.** A stored value stays, and readings go on as before. Only if there is no stored value do you have to enter it now, until your own digit model is active: after a reset or a lost value, and after every start if `persistence.enabled` is `false`. Until then the problem sensor turns on after the usual limits. The same applies if 0.5 m³ or more was used since the last accepted reading, for example during a longer downtime: enter the value once, and the readings go on.
 
@@ -271,6 +275,10 @@ It counts when three readings in a row agree: none falls, and none rises by more
 - **Switching it off.** `plausibility.enable_rate_limit: false` switches off the wait together with both limits. `reanchor_after: 0` does not affect it.
 - **Automations** that compare the sensor `Status` with fixed values may need the new value `waiting`.
 
+### Correcting a Wrong Value
+
+If the stored value is wrong, right readings are rejected. Home then says "The camera reads X, but Y is stored" and offers *Correct the value*. The field contains the last complete reading, or the stored value if there is none. Compare every digit with the images, correct what is wrong, and confirm the old and the new value. *Details of the last reading* lists what was unusual about single digits and dials. If the camera is wrong and the stored value is right, do not change it: see "A digit that is misread every time" above.
+
 ### The Value in Home Assistant
 
 `Water Usage` is the last accepted reading. It falls only in these cases:
@@ -279,14 +287,14 @@ It counts when three readings in a row agree: none falls, and none rises by more
 |---|---|---|
 | The accepted reading was too high by at most `plausibility.max_rate_per_reading` (0.15 m³) | Stays until the meter has reached it. Home says so and names both values; `Water Usage Raw` shows the lower reading | Right as soon as the meter has caught up |
 | It was too high by more | Falls to the right value | Fall by the difference |
-| You entered a reading on the Config page, or corrected one in Home Assistant | Your value, at once | Change by the difference |
+| You entered a value on Home or the Config page, or corrected one in Home Assistant | Your value, at once | Change by the difference |
 | The meter rolled over, for example from 999 to 0 | The new value | A new cycle begins (`last_reset`); the use before stays |
 | You selected *Reset reading*, and the first new value is below 90 % of the last one | The new value | A new cycle begins; the use before stays |
 
-- **After a longer downtime.** The dials do not show how often they went round. If the last digit is just turning, two values can be possible, for example 12.95 and 13.95. The reading is then refused, and Home names both values. It ends by itself when the digit is clear, or at once when you enter the meter value on the Config page.
+- **After a longer downtime.** The dials do not show how often they went round. If the last digit is just turning, two values can be possible, for example 12.95 and 13.95. The reading is then refused, and Home names both values. It ends by itself when the digit is clear, or at once when you enter the meter value on Home.
 - **Negative bar.** A correction appears in the energy dashboard as negative use in that hour. That is intended: it takes back what was counted too much, and the sum is right.
 - **Utility meters.** A `utility_meter` helper ignores negative steps, so it keeps a corrected error until its next cycle. With its option *Net consumption* it follows corrections.
-- **When to use Reset.** Only after the meter was replaced, before the first reading of the new one. The next value then counts like a [first value](#the-first-value). Without a reset, the value of the old meter can be subtracted from the statistics. If only the reading is wrong, enter the right one under *Correct the reading* instead: after a reset, a clearly lower value would count as the use of a new meter.
+- **When to use Reset.** Only after the meter was replaced, before the first reading of the new one. The next value then counts like a [first value](#the-first-value). Without a reset, the value of the old meter can be subtracted from the statistics. If only the reading is wrong, enter the right one with *Correct the value* on Home or under *Correct the reading* on the Config page instead: after a reset, a clearly lower value would count as the use of a new meter.
 
 **Upgrading (breaking for some automations).** Earlier versions never sent a lower value, and a reading that was once too high stayed until the meter had caught up. Now `Water Usage` can fall, and its state class changes from `total_increasing` to `total`. The entity keeps its id and history, and no setting changes. If the old version held a value that was more than 0.15 m³ too high, the first accepted reading corrects it. Check automations that rely on a value that never falls, and your `utility_meter` helpers.
 
@@ -462,7 +470,7 @@ All endpoints below except `/health` need a logged-in session (see [Authenticati
 
 ```
 GET  /api/status                          Current reading and system state (full JSON)
-GET  /api/accepted-reading                Value the next reading is checked against, one decimal per dial
+GET  /api/accepted-reading                Value the next reading is checked against, one decimal per dial, and the suggestion for a correction
 POST /api/trigger                         Trigger an immediate reading cycle
 POST /api/arrows/calibrate                Calibrate the arrow dials from the raw-image archive
 GET  /api/arrows/calibration              Current arrow calibration and its report

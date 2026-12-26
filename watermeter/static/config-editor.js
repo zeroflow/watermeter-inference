@@ -258,22 +258,8 @@ function hideMessage() {
     document.getElementById('message-toast').textContent = '';
 }
 
-// Reset and manual value are applied after a running reading, and only then does the server answer
-async function postAfterReading(url, options = {}) {
-    const waiting = setTimeout(
-        () => showMessage('Waiting for the running reading to finish', 'info', true), 1000);
-    try {
-        const response = await fetch(url, {method: 'POST', ...options});
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            // applied: the change is used, but could not be stored
-            throw Object.assign(new Error(data.message || `Status ${response.status}`), {applied: data.applied === true});
-        }
-        return data;
-    } finally {
-        clearTimeout(waiting);
-    }
-}
+const showWaiting = () => showMessage('Waiting for the running reading to finish', 'info', true);
+const postAfterReading = (url, options = {}) => window.wmMeterValue.post(url, options, showWaiting);
 
 function toggleHaPublish() {
     const checkbox = document.getElementById('ha-publish-toggle');
@@ -365,11 +351,21 @@ async function setRefreshInterval() {
 
 // ----- Correct the reading -----
 
-// The reading can change while the page is open, so it is asked for when the confirmation opens
-async function acceptedReading() {
-    const response = await fetch('/api/accepted-reading');
-    if (!response.ok) throw new Error(`Status ${response.status}`);
-    return response.json();
+let suggested = ''; // what the field was filled with, if that was a rejected reading
+let valueTouched = false;
+
+// Only a field that the user has not touched is filled
+async function suggestValue() {
+    let old;
+    try {
+        old = await window.wmMeterValue.accepted();
+    } catch (error) {
+        return; // the field stays empty, and its hint says what to type
+    }
+    if (valueTouched) return;
+    document.getElementById('meter-value-input').value = old.suggested;
+    document.getElementById('meter-value-hint').textContent = window.wmMeterValue.HINTS[old.suggested_from];
+    suggested = old.suggested_from === 'reading' ? old.suggested : '';
 }
 
 // True if the user confirms. Escape and Cancel change nothing
@@ -400,28 +396,23 @@ async function correctReading(action) {
 
 const setMeterValue = () => correctReading(async () => {
     const input = document.getElementById('meter-value-input');
-    const entered = window.wmNumber.read(input, {min: 0, max: 999999.9999}); // the limits of the server
+    const entered = window.wmNumber.read(input, window.wmMeterValue.LIMITS);
     if (entered === null) {
         input.focus();
         return;
     }
-    const old = await acceptedReading();
+    const old = await window.wmMeterValue.accepted();
     const value = entered.toFixed(old.decimals);
-    const waiting = old.pending ? ' It still waits for a confirmation, which ends with this.' : '';
-    const text = (old.value === null
-        ? `No reading was accepted yet. It starts at ${value} ${old.unit}.`
-        : `Change ${old.value} to ${value} ${old.unit}?${waiting}`) + ' The next reading is checked against the new value.';
+    const text = window.wmMeterValue.question(old, value, value === suggested);
     if (!await confirmCorrection('Set the reading?', text, 'Set reading')) return;
-    const data = await postAfterReading('/api/set-value', {
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({value: Number(value)})
-    });
+    const data = await window.wmMeterValue.send(value, showWaiting);
     showMessage(data.message || `The reading is set to ${value} ${old.unit}.`, 'success');
-    input.value = '';
+    valueTouched = false;
+    await suggestValue();
 });
 
 const resetReadings = () => correctReading(async () => {
-    const old = await acceptedReading();
+    const old = await window.wmMeterValue.accepted();
     const text = (old.value === null
         ? 'No reading was accepted yet. The collected history is deleted.'
         : `The reading ${old.value} ${old.unit} and its history are forgotten.`) +
@@ -429,6 +420,7 @@ const resetReadings = () => correctReading(async () => {
     if (!await confirmCorrection('Reset the reading?', text, 'Reset reading')) return;
     const data = await postAfterReading('/api/reset');
     showMessage(data.message || 'The reading was reset.', 'success');
+    await suggestValue();
 });
 
 document.getElementById('ha-publish-toggle').addEventListener('change', toggleHaPublish);
@@ -436,6 +428,8 @@ document.getElementById('refresh-interval').addEventListener('change', setRefres
 document.getElementById('reload-config-btn').addEventListener('click', loadConfig);
 document.getElementById('save-btn').addEventListener('click', saveConfig);
 document.getElementById('reset-value-btn').addEventListener('click', resetReadings);
+document.getElementById('meter-value-input').addEventListener('input', () => { valueTouched = true; });
+suggestValue();
 document.getElementById('set-value-form').addEventListener('submit', (event) => {
     event.preventDefault();
     setMeterValue();

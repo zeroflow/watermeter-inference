@@ -50,13 +50,15 @@ async def dashboard(request: Request):
 
     service = watermeter_service.get_service()
     inference_svc = get_inference_service()
+    view = service.reading_view()
     return templates.TemplateResponse(
         request,
         "dashboard.html",
         context={
             "nav_active": "dashboard",
             "models_loaded": inference_svc.models_loaded,
-            "name": service.reading_view().name,
+            "name": view.name,
+            "other_action": bool(view.status.button and view.status.button.main),
             "refresh_seconds": config_utils.refresh_interval(service.config),
         },
     )

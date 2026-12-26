@@ -6,7 +6,7 @@ the one status can be tested without a browser. A value is only called accepted 
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .health import MISREAD, HealthResult
 from .position_utils import DialDoubts, get_position_ids
@@ -40,6 +40,15 @@ class Column:
 
 
 @dataclass(frozen=True)
+class Button:
+    """The way out beside the title. Without ``href`` it opens the dialog that enters the value."""
+
+    label: str
+    main: bool = True  # solves what the title says; otherwise it is only one of several ways
+    href: str = ""
+
+
+@dataclass(frozen=True)
 class Item:
     """One finding in words."""
 
@@ -48,6 +57,9 @@ class Item:
     action: str = ""
     position: str | None = None
     doubt: bool = False  # doubts the value, although it was accepted
+    button: Button | None = None
+    key: str = ""  # stands for the text in the key of the status, if the text changes with every reading
+    refused: bool = False  # the reading does not count: this explains a health problem better than its message
 
 
 @dataclass(frozen=True)
@@ -62,6 +74,8 @@ class Status:
     position: str | None
     reason: str | None  # reason code of the health result, for a fault
     more: tuple[Item, ...] = ()
+    button: Button | None = None
+    details: tuple[str, ...] = ()  # about the last reading, folded: they do not lead to the value
 
 
 @dataclass(frozen=True)
@@ -81,6 +95,8 @@ class ReadingView:
     status: Status
     start_models: str = ""  # what a start model reads, in words; a note and not a finding
     dials: Item | None = None  # the dials are not calibrated or show no needle; a note as well
+    suggested: str = ""  # what the field for the value starts with
+    suggested_from: str = ""  # "reading": the last one, which was rejected; "value": the current value
 
 
 @dataclass(frozen=True)
@@ -158,7 +174,7 @@ def _digit_unresolved(f: dict, c: _Context) -> Item:
     return Item(
         f"{position} is between two digits",
         f"{position} shows no clear digit, and there is no earlier value or dial to tell which one counts.",
-        "Read again when the digit has moved on, or set the value on the Config page.",
+        "Read again when the digit has moved on, or enter the value on the Config page.",
         f["position"],
     )
 
@@ -243,19 +259,19 @@ def _baseline_moved(f: dict, c: _Context) -> Item:
 
 
 def _below_previous(f: dict, c: _Context) -> Item:
-    return Item("The reading is too low", f"It is below the last value, {c.number(f['previous'])}.")
+    return Item("The reading is too low", "The reading is below the stored value, and a meter does not run backwards.")
 
 
 def _jump_too_high(f: dict, c: _Context) -> Item:
     return Item(
         "The reading is too high",
-        f"It is {c.amount(f['change'])} above the last value. One step may be {f['limit']:g} {c.unit}.",
+        f"The reading is {c.amount(f['change'])} above the stored value. One step may be {f['limit']:g} {c.unit}.",
     )
 
 
 def _start_model_doubt(f: dict, c: _Context) -> Item:
     change = f["change"]
-    text = f"It is {c.amount(abs(change))} {'below' if change < 0 else 'above'} the last value"
+    text = f"The reading is {c.amount(abs(change))} {'below' if change < 0 else 'above'} the stored value"
     if abs(change) < f["most"]:
         text += ", but the readings before it were much too low, so a digit is probably misread."
     else:
@@ -266,10 +282,13 @@ def _start_model_doubt(f: dict, c: _Context) -> Item:
 # The rule for a value that nothing can be compared with, and the way around it
 _FIRST_RULE = "The first value counts when all digits are clear and three readings in a row agree."
 _BY_HAND_RULE = (
-    "The first value has to be entered by hand, because a start model reads the digits. It misreads many of them, "
-    "and the same ones every time."
+    "The first value has to be entered by hand, because a start model reads the digits and often misreads them."
 )
-_ENTER_FIRST = "Enter the value of the meter on the Config page. That ends the wait at once."
+_ENTER_FIRST = "Enter the value of the meter. That ends the wait at once."
+_ENTER = Button("Enter the value")
+_ENTER_OR_WAIT = Button("Enter the value", main=False)
+_CORRECT_VALUE = Button("Correct the value")
+_CORRECT_OR_NOT = Button("Correct the value", main=False)
 
 
 def _first_value_unclear(f: dict, c: _Context) -> Item:
@@ -282,7 +301,7 @@ def _first_value_unclear(f: dict, c: _Context) -> Item:
 
 
 def _first_value_by_hand(f: dict, c: _Context) -> Item:
-    return Item("No meter value yet", "", _ENTER_FIRST)  # the rule stands beside every rejected first value
+    return Item("No meter value yet", "", _ENTER_FIRST, button=_ENTER)  # the rule stands beside every rejected first value
 
 
 def _step_waits(f: dict, c: _Context) -> Item:
@@ -293,6 +312,7 @@ def _step_waits(f: dict, c: _Context) -> Item:
             f"The camera read {c.amount(f['value'])}. There is no earlier value to compare it with, so it counts only "
             f"when {missing} agree{'s' if f['missing'] == 1 else ''}.",
             f"The next readings decide. If you do not want to wait: {_ENTER_FIRST[0].lower()}{_ENTER_FIRST[1:]}",
+            button=_ENTER_OR_WAIT,
         )
     return Item(
         "A step is being checked",
@@ -307,7 +327,7 @@ def _step_waits(f: dict, c: _Context) -> Item:
 def _flow_too_high(f: dict, c: _Context) -> Item:
     return Item(
         "The reading is too high",
-        f"It means {f['rate']:.2f} {c.unit} per hour. The limit is {f['limit']:g}.",
+        f"The step means {f['rate']:.2f} {c.unit} per hour. The limit is {f['limit']:g}.",
     )
 
 
@@ -356,7 +376,8 @@ def _discarded(f: dict, c: _Context, reason: str) -> Item:
     return Item(
         "Reading rejected",
         f"{named} discarded, because {reason}. {kept}",
-        "If the value is wrong, correct it on the Config page." if c.value else _ENTER_FIRST,
+        "If the value is wrong, correct it." if c.value else _ENTER_FIRST,
+        button=_CORRECT_OR_NOT if c.value else _ENTER,
     )
 
 
@@ -385,6 +406,7 @@ def _value_reset(f: dict, c: _Context) -> Item:
         "No value after the reset",
         f"The stored value was deleted. {c.first_rule}",
         _ENTER_FIRST if c.by_hand else f"{_ENTER_FIRST} Or select Read now until three readings agree.",
+        button=_ENTER,
     )
 
 
@@ -474,36 +496,64 @@ def _of_kind(findings: list[dict], kinds: tuple[str, ...], context: _Context) ->
     return [_sentence(f, context) for kind in kinds for f in findings if f.get("kind") == kind]
 
 
-def _rejected(state: dict, findings: list[dict], health: HealthResult, context: _Context) -> tuple[Item, list[dict]]:
-    """The rejected reading in words, and the findings that are not part of it."""
+def _is_rejected(state: dict) -> bool:
+    """Whether the last reading was rejected, also while the next one runs."""
+    return state.get("status") == "rejected" or (
+        bool(state.get("processing")) and state.get("pipeline_status") == "REJECTED"
+    )
+
+
+def _rejected(
+    state: dict, findings: list[dict], health: HealthResult, context: _Context
+) -> tuple[Item, list[dict], list[str]]:
+    """The rejected reading in words, the findings that are not part of it, and its details."""
     reasons = [str(reason) for reason in state.get("last_rejected_reasons") or []]
     causes = [f for f in findings if f.get("text") in reasons]
     causes += [{"kind": "other", "text": r} for r in reasons if r not in {f.get("text") for f in causes}]
     # An unresolved reading lists all its notes as reasons: name what prevented it, the rest stays a finding
     causes = [f for f in causes if f.get("kind") in _PREVENTS] or causes
+    kinds = {f.get("kind") for f in causes}
     items = [_sentence(f, context) for f in causes]
+    because = [i.text for i in items if i.text]
+    rest = [f for f in findings if f not in causes and f.get("kind") != "rejected_in_a_row"]
+    count = next((f.get("count") for f in findings if f.get("kind") == "rejected_in_a_row"), None)
+    rejected = f"The last {count} readings were rejected." if count else "The last reading was rejected."
     value = state.get("last_rejected_value")
     read = "The images gave no complete reading." if value is None else f"The camera read {context.amount(value)}."
-    kept = f"{context.value} {context.unit} still counts." if context.value else context.first_rule
-    action = "Compare the images with the meter. "
-    misread = "" if MISREAD in health.hint else f" {MISREAD}"
+    details: list[str] = []
+    button: Button | None
+
     if not context.value:
-        action = f"{_ENTER_FIRST} If the images are dark or show something else, check the camera and the regions too."
-    elif value is not None:
-        action += f"If {context.number(value)} is right, set it on the Config page.{misread}"
-    elif any(f.get("kind") == "digit_ambiguous" for f in causes):
-        action += _ENTER_NOW
-    elif any(f.get("kind") == "digit_contradicts" for f in causes):
-        action += f"If {context.value} is wrong, enter the right one on the Config page.{misread}"
+        title, action, button = "No meter value yet", _ENTER_FIRST, _ENTER
+        text = [context.first_rule, read, *because]
+        details = [rejected, "If the images are dark or show something else, check the camera and the regions."]
+        if health.reason == "reading_too_old":
+            details.insert(0, health.message)
     else:
-        action += "If the value is wrong, correct it on the Config page."
-    item = Item(
-        "Reading rejected" if context.value else "No meter value yet",
-        " ".join([read, *(i.text for i in items if i.text), kept]),
-        action,
-        next((i.position for i in items if i.position), None),
-    )
-    return item, [f for f in findings if f not in causes]
+        kept = f"{context.value} {context.unit} still counts."
+        text = [rejected, *because, kept]
+        if health.reason == "reading_too_old":
+            text.insert(0, health.message)
+        if value is None:
+            title = "The last images gave no complete reading"
+            button = _CORRECT_OR_NOT
+            action = "Compare the images with the meter. "
+            if "digit_ambiguous" in kinds:
+                action, button = action + _ENTER_NOW, _CORRECT_VALUE
+            elif "digit_contradicts" in kinds:
+                action += f"If {context.value} is wrong, enter the right one. {MISREAD}"
+            else:
+                action += "If the value is wrong, correct it."
+        else:
+            title = f"The camera reads {context.amount(value)}, but {context.amount(float(context.value))} is stored"
+            if "start_model_doubt" in kinds:  # more often a misread digit than a wrong value
+                action, button = f"If {context.value} is right, keep it. {MISREAD}", _CORRECT_OR_NOT
+            else:
+                action = f"If {context.number(value)} is right, correct the value. {MISREAD}"
+                button = _CORRECT_VALUE
+    position = next((i.position for i in items if i.position), None)
+    key = " ".join(sorted(str(kind) for kind in kinds))
+    return Item(title, " ".join(text), action, position, button=button, key=f"rejected {key}", refused=True), rest, details
 
 
 def _pending(state: dict, confirmation: dict, published_value: float | None, context: _Context) -> Item:
@@ -540,7 +590,12 @@ def _connection(state: dict, config: dict, confirmation: dict | None, problem: s
         parts.append("Home Assistant gets no new values until the connection is back.")
     if triggers:
         parts.append("Readings that are triggered over MQTT do not start.")
-    return Item("MQTT is not connected", " ".join(parts), "Check the broker and the MQTT settings on the ROI page.")
+    return Item(
+        "MQTT is not connected",
+        " ".join(parts),
+        "Check the broker and the MQTT settings on the ROI page.",
+        button=Button("Open the ROI page", href="/roi-config"),
+    )
 
 
 def _published_differs(
@@ -569,16 +624,17 @@ def _checks(
     confirmation: dict | None,
     config: dict,
     context: _Context,
-) -> list[Item]:
-    """Everything that needs a look, the most important first."""
+) -> tuple[list[Item], list[str]]:
+    """Everything that needs a look, the most important first, and the details of a reading that does not count."""
     status, reading = state.get("status"), bool(state.get("processing"))
+    details: list[str] = []
     was_reset = any(f.get("kind") == "value_reset" for f in findings)
     items: list[Item] = []
 
     items += _of_kind(findings, _FIRST, context)
-    rejected = status == "rejected" or (reading and state.get("pipeline_status") == "REJECTED")
+    rejected = _is_rejected(state)
     if rejected and not was_reset and not any(f.get("kind") == "declined" for f in findings):
-        item, findings = _rejected(state, findings, health, context)
+        item, findings, details = _rejected(state, findings, health, context)
         items.append(item)
 
     if value is None:
@@ -586,9 +642,11 @@ def _checks(
             items += _of_kind(findings, ("value_reset",), context)
         elif not (reading or items or health.problem):
             if context.by_hand:
-                items.append(Item("No value yet", f"The meter was not read so far. {_BY_HAND_RULE}", _ENTER_FIRST))
+                text = f"The meter was not read so far. {_BY_HAND_RULE}"
+                items.append(Item("No value yet", text, _ENTER_FIRST, button=_ENTER))
             else:
-                items.append(Item("No value yet", "The meter was not read so far.", "Select Read now to read it."))
+                text, action = "The meter was not read so far.", "Select Read now to read it."
+                items.append(Item("No value yet", text, action, button=_ENTER_OR_WAIT))
     elif confirmation:
         items.append(_pending(state, confirmation, published_value, context))
     elif status == "idle" and not reading:
@@ -632,16 +690,75 @@ def _checks(
                 "Check that the camera has not moved, the lens is clean and the light works.",
             )
         )
-    items += _of_kind(findings, _POSITIONS + _LOW_CONFIDENCE, context)
+    positions = _of_kind(findings, _POSITIONS + _LOW_CONFIDENCE, context)
+    if value is None or rejected:  # what to do is said above, and the same for all of them
+        details += [f"{i.text}{'' if i.action == _COMPARE else ' ' + i.action}" for i in positions]
+    else:
+        items += positions
     placed = (*_FIRST, *_LEAK, *_POSITIONS, *_LOW_CONFIDENCE, *_BY_HAND, *_NOTES, "value_reset")
     items += [_sentence(f, context) for f in findings if f.get("kind") not in placed]
     if items:  # alone they stand under "Accepted"
         items += _of_kind(findings, _NOTES, context)
-    return items
+    return items, details
 
 
 def _key(state: str, *parts: str | None) -> str:
     return ":".join([state, *(part or "" for part in parts)])
+
+
+def _links(health: HealthResult) -> Button | None:
+    """Where a health problem is solved, if that is another page."""
+    if health.reason == "camera_address_refused":
+        return Button("Change the camera address", href="/roi-config?setup=1")
+    if health.reason == "model_refused" or "no recognition models" in health.message:
+        return Button("Open Training", href="/training")
+    if health.reason == "setup_incomplete":
+        return Button("Finish the setup", href="/roi-config?setup=1")
+    return None
+
+
+def _fault(
+    state: dict,
+    value: float | None,
+    findings: list[dict],
+    checks: list[Item],
+    details: list[str],
+    health: HealthResult,
+    confirmation: dict | None,
+    context: _Context,
+) -> Status:
+    refusing = health.reason in ("rejected_repeatedly", "reading_too_old")
+    if refusing and checks and checks[0].refused:  # says the same as the health message, and what to do
+        lead, more = checks[0], checks[1:]
+        key = _key(FAULT, health.reason, lead.key)
+        return Status(
+            FAULT, key, lead.title, lead.text, lead.action, lead.position, health.reason, tuple(more), lead.button,
+            tuple(details),
+        )
+
+    if value is None:
+        counts = "There is no accepted value."
+    elif confirmation:
+        counts = "The value shown is not confirmed."
+    elif health.reason == "value_not_stored":
+        counts = "The value shown is the last accepted one and counts until a restart."
+    else:
+        counts = "The value shown is the last accepted one and can be out of date."
+    hint, button = health.hint, _links(health)
+    if value is None and button is None:
+        if refusing and any(f.get("kind") in _NO_FIRST_VALUE for f in findings):
+            hint = _ENTER_FIRST  # readings arrive, but none of them can be the first value
+        button = _ENTER if hint == _ENTER_FIRST or health.reason == "value_lost" else _ENTER_OR_WAIT
+    elif button is None and _is_rejected(state):
+        button = _CORRECT_OR_NOT
+    if button == _ENTER:  # the same advice once
+        details = [*(i.text for i in checks if i.refused), *details]
+        checks = [i for i in checks if not i.refused]
+    message = plain(health.message, context.labels).rstrip(".")
+    return Status(
+        FAULT, _key(FAULT, health.reason), message, counts, hint, None, health.reason, tuple(checks), button,
+        tuple(details),
+    )
 
 
 def _status(
@@ -649,6 +766,7 @@ def _status(
     value: float | None,
     findings: list[dict],
     checks: list[Item],
+    details: list[str],
     health: HealthResult,
     confirmation: dict | None,
     context: _Context,
@@ -656,29 +774,7 @@ def _status(
     """The first of fault, check, reading and accepted that applies."""
     reading = bool(state.get("processing"))
     if health.problem:
-        if value is None:
-            counts = "There is no accepted value."
-        elif confirmation:
-            counts = "The value shown is not confirmed."
-        elif health.reason == "value_not_stored":
-            counts = "The value shown is the last accepted one and counts until a restart."
-        else:
-            counts = "The value shown is the last accepted one and can be out of date."
-        hint = health.hint
-        if value is None and health.reason in ("rejected_repeatedly", "reading_too_old"):
-            if any(f.get("kind") in _NO_FIRST_VALUE for f in findings):
-                hint = _ENTER_FIRST  # readings arrive, but none of them can be the first value
-        message = plain(health.message, context.labels)
-        return Status(
-            FAULT,
-            _key(FAULT, health.reason),
-            message.rstrip("."),
-            counts,
-            hint,
-            None,
-            health.reason,
-            tuple(checks),
-        )
+        return _fault(state, value, findings, checks, details, health, confirmation, context)
 
     if checks:
         lead = checks[0]
@@ -686,8 +782,13 @@ def _status(
         settled = state.get("status") in _GOOD_STATUS or (reading and state.get("pipeline_status") == "OK")
         if value is not None and settled and (lead.position or lead.doubt):
             title = f"Accepted, but {title.replace('Something', 'something')}"
-        key = _key(CHECK, title, lead.position, lead.text)
-        return Status(CHECK, key, title, lead.text, lead.action, lead.position, None, tuple(checks[1:]))
+        key = _key(CHECK, lead.key or title, lead.position, "" if lead.key else lead.text)
+        button = lead.button
+        if value is None and button is None:
+            button = _ENTER_OR_WAIT
+        return Status(
+            CHECK, key, title, lead.text, lead.action, lead.position, None, tuple(checks[1:]), button, tuple(details)
+        )
 
     if reading:
         stays = (
@@ -695,7 +796,8 @@ def _status(
             if value is not None
             else "There is no value yet."
         )
-        return Status(READING, _key(READING), "Reading now", stays, "", None, None)
+        button = _ENTER_OR_WAIT if value is None else None
+        return Status(READING, _key(READING), "Reading now", stays, "", None, None, button=button)
 
     by_hand = _of_kind(findings, _BY_HAND, context)
     if by_hand:
@@ -706,6 +808,28 @@ def _status(
     if not state.get("ha_publish_enabled"):
         text += " Sending to Home Assistant is switched off."
     return Status(ACCEPTED, _key(ACCEPTED, title), title, text, "", None, None)
+
+
+def _once(status: Status) -> Status:
+    """The same advice is given once, and the way over the Config page only if there is no shorter one."""
+    here = status.button is not None and not status.button.href
+
+    def text(action: str) -> str:
+        return action.replace(" on the Config page", "") if here else action
+
+    said, more = {status.action}, []
+    for item in status.more:
+        more.append(replace(item, action="" if item.action in said else text(item.action)))
+        said.add(item.action)
+    return replace(status, action=text(status.action), more=tuple(more))
+
+
+def _suggestion(state: dict, context: _Context) -> tuple[str, str]:
+    """What the field for the value starts with: the last complete reading if it was rejected, or the current value."""
+    read = state.get("last_rejected_value")
+    if read is not None and state.get("total_value") == read:  # another total is from a later reading
+        return context.number(read), "reading"
+    return (context.value, "value") if context.value else ("", "")
 
 
 _ONLY_FOR_IMAGES = "Start models often misread and are only meant for collecting images."
@@ -857,8 +981,11 @@ def build_view(
 
     findings = _findings(state, health)
     mqtt = None if mqtt_connected else _connection(state, config, confirmation, mqtt_problem)
-    checks = _checks(state, accepted_value, findings, health, mqtt, published_value, confirmation, config, context)
-    status = _status(state, accepted_value, findings, checks, health, confirmation, context)
+    checks, details = _checks(
+        state, accepted_value, findings, health, mqtt, published_value, confirmation, config, context
+    )
+    status = _once(_status(state, accepted_value, findings, checks, details, health, confirmation, context))
+    suggested, suggested_from = _suggestion(state, context)
 
     threshold = (config.get("inference") or {}).get("confidence_threshold", 0)
     predictions = state.get("predictions") or []
@@ -877,4 +1004,6 @@ def build_view(
         status=status,
         start_models=_START_MODELS.get(start_models, ""),
         dials=_dials(dial_doubts, labels, dial_ids, unit),
+        suggested=suggested,
+        suggested_from=suggested_from,
     )

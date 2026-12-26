@@ -70,7 +70,7 @@
                     <div class="wm-field">
                         <label for="meter-value-input">Reading of the meter in m³</label>
                         <input type="text" inputmode="decimal" autocomplete="off" id="meter-value-input" class="wm-input" aria-describedby="meter-value-hint">
-                        <p id="meter-value-hint" class="wm-muted">With a point or a comma, such as 12.5. Later readings are checked against it.</p>
+                        <p id="meter-value-hint" class="wm-muted">Type the number that your meter shows, with a point or a comma, such as 12.5.</p>
                     </div>
                     <button type="submit" class="wm-btn">Set reading</button>
                 </form>
@@ -94,6 +94,7 @@
     <div id="message-toast" class="wm-status wm-toast" role="status"></div>
 
     <!-- Loads the Monaco editor from its CDN, or falls back to a plain text field -->
+    <script src="/static/meter-value.js?v={{ build_id() }}"></script>
     <script src="/static/config-editor.js?v={{ build_id() }}"></script>
 </body>
 </html>

@@ -1037,6 +1037,8 @@
             const complete = document.getElementById('setup-complete');
             if (window.setupMode && complete && ORDER.every(isDone)) {
                 complete.hidden = false;
+                // The next step compares the value with the images, and the interval would bring the first ones late
+                fetch('/api/trigger', { method: 'POST' }).catch(() => {});
                 document.getElementById('setup-complete-title').focus();
             } else {
                 document.getElementById(`${step}-change`).focus();

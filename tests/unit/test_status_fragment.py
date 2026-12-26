@@ -112,7 +112,11 @@ def test_exactly_one_status_with_the_texts_of_the_view(show, name):
     assert status.all(tag="b")[0].text == " ".join(title.split())
     for text in (expected.text, expected.action, *(t for i in expected.more for t in (i.title, i.text, i.action))):
         assert " ".join(text.split()) in status.text
-    assert len(status.all(tag="li")) == len(expected.more)
+    assert [item.text for folded in status.all(tag="details") for item in folded.all(tag="li")] == list(expected.details)
+    assert len(status.all(tag="li")) == len(expected.more) + len(expected.details)
+    buttons = status.all("wm-btn")
+    assert [b.text for b in buttons] == ([expected.button.label] if expected.button else [])
+    assert [("primary" in b.classes) for b in buttons] == ([expected.button.main] if expected.button else [])
     assert len(root.all("check")) == (state == "check") + (position is not None)
     assert not root.all(role="status"), "each refresh would announce it again"
 
@@ -128,6 +132,13 @@ def test_fault_names_its_reason_and_links_to_the_camera_setting(show):
     (status,) = show(make_state(), health=refused).all("wm-status")
     assert status.attrs["data-reason"] == "camera_address_refused"
     assert [link.attrs["href"] for link in status.all(tag="a")] == ["/roi-config?setup=1"]
+
+
+def test_way_to_the_config_page_is_a_link(show):
+    """Only where the value is not entered on Home."""
+    (link,) = show(make_state([MISMATCH], status="warning")).all("wm-status")[0].all(tag="a")
+    assert (link.text, link.attrs["href"]) == ("Config page", "/config-editor#correct-title")
+    assert not show(rejected()).all("wm-status")[0].all(tag="a")
 
 
 def test_foreign_text_is_escaped(templates):
@@ -172,6 +183,8 @@ def test_rejected_reading_does_not_replace_the_value(show):
     root = show(rejected(predictions=ALL))
     assert root.all(role="img")[0].attrs["aria-label"] == "12.3000 m³"
     assert "12.2000" in root.all("wm-status")[0].text
+    (button,) = root.all(id="enter-value")
+    assert (button.attrs["data-suggested"], button.attrs["data-from"]) == ("12.2000", "reading")
 
 
 @pytest.mark.parametrize("digits, dials", [(d, a) for d in range(1, 7) for a in range(7)])
@@ -285,6 +298,21 @@ def test_refresh_interval(dashboard, expected):
     """Absent, valid, too small, too large and not a whole number."""
     assert config_utils.refresh_interval({"dashboard": dashboard}) == expected
     assert config_utils.refresh_interval({}) == 5
+
+
+def test_page_has_one_main_action(templates):
+    render = templates.get_template("dashboard.html").render
+    button = re.compile(r'<button[^>]*id="read-now"[^>]*>')
+    for other in (False, True):
+        html = render(name="x", refresh_seconds=5, models_loaded=True, other_action=other)
+        assert ("primary" in button.search(html).group()) is not other
+
+
+def test_dialog_for_the_value_is_outside_the_refreshed_part(templates):
+    page = Tree(templates.get_template("dashboard.html").render(name="x", refresh_seconds=5, models_loaded=True)).root
+    assert page.all(id="value-dialog") and not page.all(id="reading")[0].all(id="value-dialog")
+    (field,) = page.all(id="value-input")
+    assert field.attrs["inputmode"] == "decimal" and page.all(tag="label", **{"for": "value-input"})
 
 
 def test_routes_print_the_view(test_client, mock_service, templates, monkeypatch):

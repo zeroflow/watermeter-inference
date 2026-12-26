@@ -9,9 +9,10 @@ const path = require('path');
 const vm = require('vm');
 
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); };
-const READING = { value: '12.3000', decimals: 4, unit: 'm³', pending: false };
+const READING = { value: '12.3000', decimals: 4, unit: 'm³', pending: false, suggested: '12.3000', suggested_from: 'value' };
 
-function open({ typed = '12.5', reading = READING } = {}) {
+/** typed: null leaves the field as the page filled it. */
+async function open({ typed = '12.5', reading = READING, answer = true } = {}) {
     const elements = {};
     const makeElement = () => ({
         value: '', textContent: '', className: '', style: {}, dataset: {}, attributes: {},
@@ -20,7 +21,7 @@ function open({ typed = '12.5', reading = READING } = {}) {
         getAttribute(name) { return this.attributes[name] || null; },
         removeAttribute(name) { delete this.attributes[name]; },
         insertAdjacentElement(where, other) { elements[other.id] = other; },
-        addEventListener() {}, appendChild() {}, focus() {}, querySelector: () => null, querySelectorAll: () => [],
+        handlers: {}, addEventListener(name, handler) { this.handlers[name] = handler; }, appendChild() {}, focus() {}, querySelector: () => null, querySelectorAll: () => [],
     });
     const element = (id) => (elements[id] = elements[id] || makeElement());
     const timers = new Map();
@@ -47,10 +48,16 @@ function open({ typed = '12.5', reading = READING } = {}) {
     });
     const script = process.argv[2];
     vm.runInContext(fs.readFileSync(path.join(path.dirname(script), 'number.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(path.join(path.dirname(script), 'meter-value.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(script, 'utf8'), context);
     timers.clear();
     calls.length = 0;
-    Object.assign(element('meter-value-input'), { id: 'meter-value-input', value: typed });
+    const field = Object.assign(element('meter-value-input'), { id: 'meter-value-input' });
+    if (!answer) field.value = typed; // typed before the page knows the value
+    if (!answer) field.handlers.input();
+    await settle();
+    page.filled = field.value;
+    if (typed !== null) field.value = typed;
     const dialog = element('correct-dialog');
     dialog.addEventListener = (name, handler) => { dialog.onclose = handler; };
     dialog.showModal = () => { page.opened += 1; };
@@ -67,7 +74,7 @@ function open({ typed = '12.5', reading = READING } = {}) {
 }
 
 async function waits(action, answer) {
-    const page = open();
+    const page = await open();
     await page.run(`showMessage('older', 'success'); ${action}()`);
     await page.close('confirm');
     page.fire(1000);
@@ -85,7 +92,7 @@ async function waits(action, answer) {
 }
 
 async function entry(typed, sent, shown) {
-    const page = open({ typed });
+    const page = await open({ typed });
     await page.run('setMeterValue()');
     assert.strictEqual(page.opened, 1, typed);
     assert.ok(page.text().includes('12.3000') && page.text().includes(shown), page.text());
@@ -104,7 +111,7 @@ async function entry(typed, sent, shown) {
         result = await waits(action, { ok: false, status: 500, json: async () => ({}) });
         assert.deepStrictEqual(result.shown, ['Error: Status 500', 'wm-status wm-toast fault']);
 
-        const unstored = open();  // used, but not stored: the message stands, so that it can be read
+        const unstored = await open();  // used, but not stored: the message stands, so that it can be read
         await unstored.run(`${action}()`);
         await unstored.close('confirm');
         unstored.respond({ ok: false, status: 500, json: async () => ({ applied: true, message: 'Set, but not stored' }) });
@@ -114,7 +121,7 @@ async function entry(typed, sent, shown) {
             ['Error: Set, but not stored', 'wm-status wm-toast fault']);
 
         for (const answer of ['cancel', '']) {  // the button, and Escape
-            const page = open();
+            const page = await open();
             await page.run(`${action}()`);
             await page.close(answer);
             assert.deepStrictEqual(page.calls, [], `${action} after "${answer}"`);
@@ -127,7 +134,7 @@ async function entry(typed, sent, shown) {
     await entry(' 12,34567 ', 12.3457, '12.3457');  // what is shown is what is sent
 
     for (const typed of ['', 'abc', '1.234,5', '-1', '1000000']) {
-        const page = open({ typed });
+        const page = await open({ typed });
         await page.run('setMeterValue()');
         assert.strictEqual(page.opened, 0, typed);
         assert.deepStrictEqual(page.calls, []);
@@ -135,18 +142,37 @@ async function entry(typed, sent, shown) {
         assert.ok(page.exists('meter-value-input-error'));
     }
 
-    const none = { ...READING, value: null };
-    let page = open({ reading: none });
+    const none = { ...READING, value: null, suggested: '', suggested_from: '' };
+    let page = await open({ reading: none });
     await page.run('setMeterValue()');
     assert.match(page.text(), /No reading was accepted yet.*12\.5000/);
-    page = open({ reading: none });
+    page = await open({ reading: none });
     await page.run('resetReadings()');
     assert.match(page.text(), /No reading was accepted yet/);
-    page = open();
+    page = await open();
     await page.run('resetReadings()');
     assert.match(page.text(), /12\.3000.*three readings in a row agree/);
-    page = open({ reading: { ...READING, pending: true } });
+    page = await open({ reading: { ...READING, pending: true } });
     await page.run('setMeterValue()');
     assert.match(page.text(), /waits for a confirmation/);
+
+    // What the field starts with
+    const refused = { ...READING, suggested: '12.2000', suggested_from: 'reading' };
+    for (const [reading, filled, hint] of [[READING, '12.3000', /stored value/], [refused, '12.2000', /camera read/], [none, '', /Type the number/]]) {
+        page = await open({ reading, typed: null });
+        assert.strictEqual(page.filled, filled);
+        assert.match(page.element('meter-value-hint').textContent, hint);
+    }
+    page = await open({ reading: refused, typed: '7', answer: false });
+    assert.strictEqual(page.filled, '7', 'what was typed first stays');
+    page = await open({ reading: refused, typed: null });
+    await page.run('setMeterValue()');
+    assert.match(page.text(), /Change 12\.3000 to 12\.2000.*exactly what the camera read/);
+    page = await open({ typed: null });
+    await page.run('setMeterValue()');
+    assert.match(page.text(), /12\.3000 m³ is stored already\. Set it again\?/);
+    page = await open({ reading: refused, typed: '12.21' });
+    await page.run('setMeterValue()');
+    assert.doesNotMatch(page.text(), /exactly what the camera read/);
     console.log('meter actions: all checks passed');
 })().catch((error) => { console.error(error); process.exit(1); });

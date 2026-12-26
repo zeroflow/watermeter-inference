@@ -47,8 +47,9 @@
     }
 
     function onUpdate(build) {
-        // The dashboard holds no unsaved input. Reload once per build: a cached page must not loop.
+        // The dashboard holds no unsaved input outside its dialogs. Reload once per build: a cached page must not loop.
         if (document.documentElement.hasAttribute('data-auto-reload')) {
+            if (document.querySelector('dialog[open]')) return; // somebody is typing: the next check comes soon
             var key = 'wm-reloaded-for';
             var done = null;
             try {

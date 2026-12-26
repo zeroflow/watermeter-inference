@@ -1,4 +1,4 @@
-/* Home: refreshes the reading, announces a changed status, enlarges the crops and loads the metrics. */
+/* Home: refreshes the reading, announces a changed status, enters the value, enlarges the crops, loads the metrics. */
 (function () {
     'use strict';
 
@@ -20,6 +20,8 @@
 
     let figures = null; // the digits before the swap
     let statusKey = null;
+    let detailsOpen = false;
+    let scrolled = 0;
     let failures = 0;
 
     const currentFigures = () => [...reading.querySelectorAll('.drums .figure')];
@@ -47,15 +49,21 @@
     }
 
     document.body.addEventListener('htmx:beforeSwap', (evt) => {
-        if (isReading(evt) && evt.detail.shouldSwap && reading.querySelector('.drums')) {
-            figures = currentFigures().map((figure) => figure.textContent);
-        }
+        if (!isReading(evt) || !evt.detail.shouldSwap) return;
+        if (reading.querySelector('.drums')) figures = currentFigures().map((figure) => figure.textContent);
+        const details = byId('reading-details');
+        if (details) detailsOpen = details.open;
+        scrolled = window.scrollY;
     });
 
     document.body.addEventListener('htmx:afterSwap', (evt) => {
         if (!isReading(evt)) return;
         failures = 0;
         home.classList.remove('unconfirmed', 'outdated');
+        if (detailsOpen && byId('reading-details')) byId('reading-details').open = true;
+        if (window.scrollY !== scrolled) window.scrollTo(0, scrolled); // the page was shorter for a moment
+        // One main action per page
+        byId('read-now').classList.toggle('primary', !reading.querySelector('.wm-status .wm-btn.primary'));
         rollChangedDigits();
         announceChangedStatus();
         noteNewerImage();
@@ -203,6 +211,7 @@
     reading.addEventListener('click', (evt) => {
         const button = evt.target.closest('button.crop');
         if (button) openCrop(button);
+        if (evt.target.closest('#enter-value')) openValue(evt.target.closest('#enter-value'));
     });
     sendButton.addEventListener('click', sendCrop);
     byId('crop-close').addEventListener('click', () => dialog.close());
@@ -212,6 +221,127 @@
     dialog.addEventListener('close', () => {
         const button = byId(crop.opener); // a refresh may have replaced the one that was pressed
         if (button) button.focus();
+    });
+
+    // ----- Enter the value of the meter: compare and type, then confirm with the old and the new value -----
+
+    const valueDialog = byId('value-dialog');
+    const valueInput = byId('value-input');
+    const meterValue = window.wmMeterValue;
+    let entry = null; // null while the dialog is closed
+
+    function valueMessage(text, fault) {
+        byId('value-message').textContent = text;
+        byId('value-message').className = text ? 'wm-status' + (fault ? ' fault' : '') : '';
+    }
+
+    /** The images of the reading that the field starts with, digits and dials in one row each. */
+    function valueImages() {
+        const rows = ['digits', 'arrows'].map((model) => {
+            const row = document.createElement('div');
+            reading.querySelectorAll(`.crop[data-model="${model}"]`).forEach((crop) => {
+                const figure = document.createElement('figure');
+                const image = document.createElement('img');
+                const caption = document.createElement('figcaption');
+                image.src = crop.querySelector('img').src;
+                image.className = model;
+                image.alt = 'Camera image of ' + crop.dataset.label;
+                caption.textContent = `${crop.dataset.label}: ${crop.dataset.raw}`;
+                figure.append(image, caption);
+                row.append(figure);
+            });
+            return row;
+        });
+        byId('value-images').replaceChildren(...rows.filter((row) => row.children.length));
+    }
+
+    function showValueForm() {
+        byId('value-title').textContent = entry.title;
+        byId('value-text').textContent = meterValue.HINTS[entry.from];
+        byId('value-form').hidden = false;
+        byId('value-confirm').hidden = true;
+        valueMessage('');
+    }
+
+    function openValue(button) {
+        const { suggested, from } = button.dataset;
+        entry = { title: button.textContent, suggested, from, value: null, busy: false };
+        window.wmNumber.mark(valueInput, '');
+        valueInput.value = suggested;
+        valueImages();
+        showValueForm();
+        valueDialog.showModal();
+        byId('value-title').focus(); // not the field: a phone would cover the images with its keyboard
+        valueDialog.scrollTop = 0;
+    }
+
+    /** One step at a time. The dialog can be closed while the server works; its answer is then for nobody. */
+    async function valueStep(action) {
+        const current = entry;
+        if (!current || current.busy) return;
+        current.busy = true;
+        try {
+            await action(current);
+        } catch (error) {
+            if (entry !== current) {
+                showMessage(error.message);
+                return;
+            }
+            valueMessage(error.applied ? error.message : 'The value was not set. ' + error.message, true);
+            if (error.applied) byId('value-confirm').hidden = true;
+            valueDialog.scrollTop = valueDialog.scrollHeight;
+        } finally {
+            current.busy = false;
+            refresh();
+        }
+    }
+
+    byId('value-form').addEventListener('submit', (evt) => {
+        evt.preventDefault();
+        const entered = window.wmNumber.read(valueInput, meterValue.LIMITS);
+        if (entered === null) {
+            valueInput.focus();
+            return;
+        }
+        valueStep(async (current) => {
+            const old = await meterValue.accepted();
+            if (entry !== current) return;
+            current.value = entered.toFixed(old.decimals);
+            current.unit = old.unit;
+            const untouched = current.from === 'reading' && current.value === current.suggested;
+            byId('value-title').textContent = 'Set the value?';
+            byId('value-text').textContent = meterValue.question(old, current.value, untouched);
+            byId('value-form').hidden = true;
+            byId('value-confirm').hidden = false;
+            valueMessage('');
+            byId('value-title').focus();
+        });
+    });
+
+    byId('value-set').addEventListener('click', (evt) => {
+        if (evt.detail > 1) return; // the second half of a double click on Continue
+        valueStep(async (current) => {
+            const data = await meterValue.send(current.value, () => {
+                if (entry === current) valueMessage('Waiting for the running reading to finish');
+            });
+            if (entry === current) {
+                byId('enter-value')?.removeAttribute('id'); // the next refresh takes it away, so it must not get the focus
+                valueDialog.close(); // the status says that the value was set by hand
+            } else {
+                showMessage(data.message || `The value is set to ${current.value} ${current.unit}.`);
+            }
+        });
+    });
+
+    byId('value-back').addEventListener('click', () => {
+        if (entry.busy) return;
+        showValueForm();
+        valueInput.focus();
+    });
+    byId('value-cancel').addEventListener('click', () => valueDialog.close());
+    valueDialog.addEventListener('close', () => {
+        entry = null;
+        (byId('enter-value') || byId('read-now')).focus({ preventScroll: true });
     });
 
     // ----- Pipeline metrics -----
