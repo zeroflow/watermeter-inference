@@ -149,3 +149,10 @@ Someone with host access SHALL be able to reset the password without knowing the
 #### Scenario: Forgotten password
 - **WHEN** the operator runs the recovery command in the container
 - **THEN** the new password works immediately and all earlier sessions are ended
+
+### Requirement: Refused requests cannot forge log lines
+Text from a request without a valid session SHALL be logged on one line, with line breaks and other characters that are not printable escaped.
+
+#### Scenario: Line break in the path
+- **WHEN** an anonymous client sends a refused request whose path contains an encoded line break and an invented log line
+- **THEN** the log has one line for this request, and the line break is shown as `\n`
