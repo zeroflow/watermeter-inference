@@ -226,7 +226,8 @@ def load_backends(config: dict) -> dict[str, float]:
     service = inference.get_inference_service()
     service.initialize(config)
     if not service.models_loaded:
-        raise RuntimeError(f"Models not loaded, only: {service.loaded_model_types}")
+        missing = [kind for kind in ("digits", "arrows") if service.get_classifier(kind) is None]
+        raise RuntimeError(f"Models not loaded: {missing}")
     positions: dict[str, float] = {}
     backend = service.arrows_classifier
     if isinstance(backend, inference.Regressor):
