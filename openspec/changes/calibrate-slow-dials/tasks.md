@@ -5,7 +5,7 @@ Containers use names starting with `sd-`, ports 8005 to 8007 and their own image
 ## 1. Calculation (D1, D2, D3, D7)
 
 - [ ] 1.1 `calibrate_dials`: parallax samples from measured pivots, hand-set ones only without a measurement. Verify with synthetic dials (`test_arrow_calibration.py`): with a wrong hand-set centre of A2, A1 is within 0.2 on the whole scale (0.57 before); a hand-set centre as the only one still feeds the model
-- [ ] 1.2 Report entries `measured_pivot` and `seen`. Verify the numbers for a dial seen in one arc, in two arcs and across zero; a file from before the change loads with the same readings, and `CALIBRATION_VERSION` is unchanged
+- [ ] 1.2 Report entries `override_off_px` and `seen`. Verify the numbers for a dial seen in one arc, in two arcs and across zero; a file from before the change loads with the same readings, and `CALIBRATION_VERSION` is unchanged
 
 ## 2. Comparison before replacing (D4)
 

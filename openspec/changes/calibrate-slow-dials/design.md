@@ -49,7 +49,7 @@ No other estimate is better on both dials by an amount that matters. All stay fa
 
 ### D2: A hand-set centre that contradicts the measurement is named
 
-The report gets `measured_pivot` for a dial with a condition up to 20. If the hand-set centre is more than 0.1 units away (distance divided by the mean radius of the scale), the page lists: "The centre of A2 set by hand is 16 px beside the measured one. Select “Use automatic centre” unless you are sure." 0.1 lies between the largest spread of measured centres (0.07) and the real case (0.21).
+If the hand-set centre of a measured dial is more than 0.1 units away from the measurement (distance divided by the mean radius of the scale), the report gets the distance as `override_off_px`, and the page lists: "The centre of A2 set by hand is 16 pixels beside the measured one. Select “Use automatic centre” there unless you are sure." 0.1 lies between the largest spread of measured centres (0.07) and the real case (0.21).
 
 Ignoring the hand-set centre was ruled out: the measurement can be fooled, for example by print in the colour of the needle, and then it is the way out.
 
@@ -61,22 +61,23 @@ It is no problem and asks for nothing. A day of normal use turns the slowest dia
 
 ### D4: The present calibration stays if the new one fits clearly worse
 
-`calibrate_from_archive` and `calibrate_dials` get the present calibrations as an optional argument and measure them on the same images. The report gets the mean contradiction of each dial for both. If any dial contradicts by more than 0.05 more than before, the run ends as failed: "The new calibration fits worse: A2 contradicts A3 by 0.22, with the present one by 0.03. The present one stays." The trial calibration above would have been stopped by this (0.031 before, 0.219 after).
+`calibrate_from_archive` and `calibrate_dials` get the present calibrations as an optional argument and measure them on the same images. The report gets the mean contradiction of each dial for both. If any dial contradicts by more than 0.05 more than before, and by 0.1 or more at all, the run ends as failed: "The last calibration failed: it fits worse than the present one, which stays. A2 contradicts the next dial by 0.22 on average, with the present calibration by 0.03." The second limit keeps a good calibration (0.06 at most) from being refused. The trial calibration above would have been stopped by this (0.031 before, 0.219 after).
 
-- It does not apply after setting or releasing a centre, because the owner decided that, nor if a box was moved or no calibration exists.
-- The page shows "0.273 with the previous calibration, 0.012 now" in place of today's comparison without calibration, if there is a previous one.
-- `scripts/calibrate_arrows.py --compare FILE` prints the same without writing anything.
+- It does not apply after setting or releasing a centre, because the owner decided that, nor if a box was moved or no calibration exists. The message names this way out: "Use automatic centre" if the centre was set by hand, otherwise setting it. So nobody is stuck with a bad calibration.
+- A present calibration that is wrong elsewhere but looks good in these images does not block a good new one: that one looks good as well.
+- The page shows "The dials contradict each other by 0.023 on average, 0.034 with the calibration before, in the same images" in place of today's comparison without calibration, if there is a previous one.
+- `scripts/calibrate_arrows.py --compare FILE` prints the same without writing anything. It calculates every centre itself and does not use centres set by hand.
 
 The limit of this check: the new calibration is tested on its own images, so it looks a little better than it is, and nothing is known about parts of the scale that they do not show. A calibration that is good there and bad elsewhere passes, exactly like the present one did. D1 prevents the known cause, D5 finds the rest.
 
 ### D5: The running service watches the contradictions
 
-A new module `dial_fit.py` keeps for every dial but the finest a run of readings in a row that contradict in the same direction. It is fed from the arrows of `calculate_total` in the calibrated mode, for dials whose calibration is in use, and once per camera image. It is kept in memory and starts again when a calibration or the model is loaded.
+A new module `dial_fit.py` keeps for every dial but the finest a run of readings in a row that contradict. It is fed from the arrows of `calculate_total` in the calibrated mode, for dials whose calibration is in use, and once per camera image. It is kept in memory and starts again when a calibration or the model is loaded.
 
 | Level | Condition | Effect |
 |---|---|---|
-| note | 10 readings in a row at 0.2 or more | note on Home until the next calibration or restart |
-| problem | 10 readings in a row at 0.35 or more | health problem `dials_contradict`, until 10 readings in a row are below 0.35 |
+| note | 10 readings in a row at 0.2 or more in the same direction | note on Home until the next calibration or restart |
+| problem | 10 readings in a row at 0.35 or more, in any direction: near 0.5 it changes with every reading | health problem `dials_contradict`, until 10 readings in a row are below 0.35 |
 
 Measured, longest run at each limit:
 
@@ -91,10 +92,10 @@ So 0.2 has found every bad calibration, A2 already on the first day, without a f
 
 In a simulation with the error curve of the present calibration, the note comes at once and the problem about 0.1 m³ before the first wrong value, at up to 2 litres per reading. With 10 litres per reading without any pause the problem and the first wrong value come together, and with 30 litres neither level is reached in time. A household has pauses, and the needles then stand still for ten readings.
 
-- **Home.** `DialDoubts` gets the dials that do not fit, and the existing note below the status shows them: "The calibration of A1 does not fit. A1 is read 0.27 lower than A2 demands. The value is still right. It becomes wrong by up to 0.1 m³ if the difference grows to 0.5." The link says "Calibrate the dials again". At the second level the status itself says it. The order of the notes is: needle not found, not calibrated, does not fit.
+- **Home.** `DialDoubts` gets the dials that do not fit, and the existing note below the status shows them: "The calibration of A1 does not fit. A1 is read 0.27 lower than A2 demands. A difference of 0.5 makes the value wrong by 0.1 m³." The link says "Calibrate the dials again". At the second level the status itself says it. The order of the notes is: needle not found, not calibrated, does not fit.
 - **Why no warning at the first level.** A warning would be sent with every reading and ask for a confirmation each time where confirmations are on, and the status would say "needs a look" for days while the value is right.
 - **Home Assistant.** The problem sensor turns on at the second level with reason and text, as for every health problem. The first level is not sent.
-- **Text of the problem.** "A1 has contradicted A2 by 0.41 in the last 10 readings. The value can be wrong by 0.1 m³." Hint: "Compare the value with the meter. Then calibrate the dials again on the Calibration page." It ranks after everything that stops readings and before the value that is not stored.
+- **Text of the problem.** "A1 has contradicted A2 by 0.41 in the last 10 readings, so the value can be wrong by 0.1 m³." Hint: "Compare the value with the meter and correct it if it is wrong. Then calibrate the dials again on the Calibration page." It ranks after everything that stops readings and before the value that is not stored.
 - **Per reading**, `dials_mismatch` above 0.35 stays as it is.
 
 Persisting the runs was not chosen: after a restart ten readings bring back what still holds.
@@ -116,7 +117,7 @@ This is a clear gain, but only while a calibration is wrong by 0.35 or more. Wit
 
 ### D7: Files
 
-`DialCalibration` is unchanged, so `CALIBRATION_VERSION` stays 1. `seen`, `measured_pivot` and the comparison are optional entries of the report. An older image reads a new file.
+`DialCalibration` is unchanged, so `CALIBRATION_VERSION` stays 1. `seen`, `override_off_px` and the comparison are optional entries of the report. An older image reads a new file.
 
 ## Risks / Trade-offs
 

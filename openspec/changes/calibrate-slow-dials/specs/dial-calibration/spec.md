@@ -40,7 +40,7 @@ For a dial with a calculated centre, the Calibration page SHALL say near which n
 - **THEN** the page works as before
 
 ### Requirement: A clearly worse calibration is not used
-A new calibration SHALL be compared with the present one on the same images. If a dial then contradicts the next one by over 0.05 more on average, the present calibration SHALL stay, and the page SHALL give both numbers. This SHALL NOT apply after the owner set or released a centre, or for a dial whose box was moved. The page SHALL show both numbers after a successful calibration as well.
+A new calibration SHALL be compared with the present one on the same images. If a dial then contradicts the next one by over 0.05 more on average, and by 0.1 or more at all, the present calibration SHALL stay, and the page SHALL give both numbers and name a way to use a new calibration in any case. This SHALL NOT apply after the owner set or released a centre, or for a dial whose box was moved. The page SHALL show both numbers after a successful calibration as well.
 
 #### Scenario: New calibration fits worse
 - **WHEN** a dial contradicts by 0.03 with the present calibration and by 0.22 with the new one

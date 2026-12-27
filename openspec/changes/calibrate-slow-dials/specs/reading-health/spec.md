@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Dials that keep contradicting each other are a problem
-In the calibrated mode, the health result SHALL be a problem with the reason `dials_contradict` when a calibrated dial has contradicted the next faster one by 0.35 or more, in the same direction, in 10 readings in a row. The problem SHALL end after 10 readings in a row below this limit or with a new calibration. Readings SHALL still be accepted and published.
+In the calibrated mode, the health result SHALL be a problem with the reason `dials_contradict` when a calibrated dial has contradicted the next faster one by 0.35 or more in 10 readings in a row. The problem SHALL end after 10 readings in a row below this limit or with a new calibration. Readings SHALL still be accepted and published.
 
 #### Scenario: Calibration is off where the needle is now
 - **WHEN** the slowest dial contradicts the next one by 0.4 in 10 readings in a row

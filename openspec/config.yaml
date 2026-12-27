@@ -15,7 +15,7 @@ context: |
   stabilize-service-runtime, rework-ui-zaehlwerk, publish-correct-readings,
   flag-hidden-faults, guide-new-installs, fix-correction-and-model-type,
   start-with-calibrated-dials, close-review-minors, enter-value-on-home, show-model-in-use,
-  explain-architectures, collect-many-images,
+  explain-architectures, collect-many-images, calibrate-slow-dials,
   review-production-readiness.
 
 rules:

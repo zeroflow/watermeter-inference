@@ -421,3 +421,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `scripts/replay_archive.py`, `alignment.archive_raw_images`
 
 - **BL-151** `idea` — **MobileNetV4 does not learn to read dials**: with our training settings `mobilenetv4_conv_small` read dials far worse than other architectures, and `mobilenetv4_conv_medium` learned nothing from the first epoch on. Digits were not tried. Find the cause (learning rate, normalisation, precision), then decide about suggesting them again.
+
+- **BL-155** `idea` — **Use the last value when a dial stands between two digits**: if a dial contradicts the next faster one by 0.35 or more, two digits are possible, and `calculate_total` could take the one closer to the last value. Simulated with a calibration that is off by up to 0.54: accepted wrong values fall from 22.7 % to 0 % at 0.5 litres per reading, from 8.8 % to 0 % at 10 litres, and from 15.7 % to 7.1 % with 0.09 m³ used during a gap of 3 hours.
+  - **Why not now**: it only acts while a calibration is badly off, which `calibrate-slow-dials` prevents and reports. After a gap it guesses, a wrong last value could hold itself, and it needs rules for gaps like those for the whole number.
+  - **Ref**: `openspec/changes/calibrate-slow-dials/design.md` (D6)
