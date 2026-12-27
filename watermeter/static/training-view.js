@@ -47,6 +47,58 @@ function dialBars(counts) {
     return { rows: withShares(rows), total: rows.reduce((sum, row) => sum + row.count, 0) };
 }
 
+// ----- Labels of the calibration -----
+
+/** What is there before a run, from an answer of /api/training-data/calibrated/status without a run. */
+function labellingStock(status) {
+    const { archived, images, outdated, problem } = status.stock;
+    const lines = [];
+    if (problem) lines.push(problem + '.');
+    if (!archived) {
+        lines.push('There are no archived images. Set archive_raw_images: true under alignment in the configuration'
+            + ' and let the app read for some days.');
+    } else {
+        lines.push(plural(archived, 'image') + ' in the archive.' + (archived > status.limit
+            ? ' A run uses ' + status.limit + ' of them, spread over the whole time.' : ''));
+    }
+    lines.push(images ? plural(images, 'dial image') + (images === 1 ? ' is' : ' are') + ' labelled by the calibration.'
+        : 'No dial image is labelled by the calibration yet.');
+    if (outdated) {
+        lines.push(outdated + ' of these ' + (outdated === 1 ? 'has a value' : 'have values')
+            + ' of an earlier calibration. The next run replaces them with images from the archive.');
+    }
+    return { text: lines.join(' '), canStart: !problem && archived > 0, canDelete: images > 0 };
+}
+
+/** "analog_2" is "Dial 2" */
+function dialName(id) {
+    return 'Dial ' + String(id).replace(/^analog_/, '');
+}
+
+/** What a run did: look, title and lines. */
+function labellingResult(result) {
+    const dials = Object.keys(result.dials);
+    const lines = [];
+    const added = plural(result.added, 'dial image') + ' added';
+    if (result.problem) lines.push(result.problem + '. ' + added + '.');
+    if (result.replaced) lines.push(plural(result.replaced, 'image') + ' of an earlier calibration deleted.');
+    dials.forEach((id) => {
+        const { added: own, read, left_out: left } = result.dials[id];
+        lines.push(dialName(id) + ': ' + (result.calibrated.includes(id)
+            ? own + ' added, ' + left + ' of ' + plural(read, 'reading') + ' left out' : 'no calibration that fits') + '.');
+    });
+    if (result.skipped) lines.push(plural(result.skipped, 'archived image') + ' could not be used: damaged, or the meter was not found.');
+    const misfits = dials.filter((id) => result.dials[id].misfit);
+    misfits.forEach((id) => {
+        const { contradicts, compared } = result.dials[id];
+        lines.push(dialName(id) + ' contradicts ' + dialName(dials[dials.indexOf(id) + 1]).toLowerCase() + ' in ' + contradicts
+            + ' of ' + compared + ' images. Its calibration does not fit. Calibrate the dials again, then run this again.');
+    });
+    const failed = result.state === 'failed';
+    const title = failed ? 'The run ended early' : result.state === 'stopped' ? 'Stopped. ' + added : added;
+    return { look: failed ? 'fault' : misfits.length ? 'check' : '', title, lines };
+}
+
 // ----- Input -----
 
 /** The seeds of a comma-separated list, or null if a part is not a whole number that the training accepts. */
