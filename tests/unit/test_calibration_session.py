@@ -35,7 +35,8 @@ class FakeCalibrate:
         self.report = report or {"frames": 1}
 
     def __call__(
-        self, config, archive_dir, max_frames=300, reference_path=None, pivot_overrides=None, progress=None, previous=None
+        self, config, archive_dir, max_frames=300, reference_path=None, pivot_overrides=None, progress=None,
+        previous=None,
     ):
         self.calls.append({"archive_dir": archive_dir, "pivot_overrides": pivot_overrides, "previous": previous})
         if progress:
@@ -407,7 +408,7 @@ def test_small_differences_do_not_refuse(env, before, after):
     assert s.status()["job"]["state"] == "done"
 
 
-@pytest.mark.parametrize("content", [None, "broken", '{"version": 99, "dials": {}}', '{"version": 1, "dials": {"a": {}}}'])
+@pytest.mark.parametrize("content", [None, "broken", '{"version": 99, "dials": {}}', '{"version": 1, "dials": {"a": 1}}'])
 def test_unusable_present_calibration_is_replaced(env, content):
     if content:
         (env["dir"] / "cal.json").write_text(content)

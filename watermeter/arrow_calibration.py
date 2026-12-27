@@ -410,7 +410,7 @@ def fits_worse(report: dict) -> str | None:
             return (
                 f"it fits worse than the present one, which stays. {rid} contradicts the next dial by {after:.2f} on "
                 f"average, with the present calibration by {before:.2f}. {cause}To use a new calibration in any case, "
-                f"{'select “Use automatic centre” for' if by_hand else 'set the centre of the needle of'} {rid}"
+                f"{'select “Use automatic centre” for' if by_hand else 'set the centre of the needle of'} {rid}."
             )
     return None
 

@@ -187,8 +187,8 @@ def test_problem_and_its_end(tmp_path, monkeypatch, calibrated):
         assert len(b.sent()) == messages + 1 and b.service.current_state["total_value"] == 12.34
         b.service._mqtt._availability_topic = "watermeter/availability"  # set by a real connection
         b.service.update_health()
-        sent = [str(call.args[1]) for call in b.client.publish.call_args_list if "last_good_reading" in str(call.args[1])]
-        assert "dials_contradict" in sent[-1]
+        sent = [str(call.args[1]) for call in b.client.publish.call_args_list]
+        assert "dials_contradict" in [text for text in sent if "last_good_reading" in text][-1]
         await b.fail("camera")
         assert "camera" in b.service.refresh_health().message
         view = await read(b, 0.0)

@@ -89,7 +89,8 @@
         const measured = (cal && cal.report && cal.report.dials) || {};
         return st.analog_ids.filter((id) => cal && cal.dials[id] && !cal.dials[id].stale
             && cal.dials[id].pivot_source === 'manual' && (measured[id] || {}).override_off_px)
-            .map((id) => `The centre of ${dialName(id)} set by hand is ${Math.round(measured[id].override_off_px)} pixels ` +
+            .map((id) => `The centre of ${dialName(id)} set by hand is ` +
+                `${Math.round(measured[id].override_off_px)} pixels ` +
                 'beside the measured one. Select \u201cUse automatic centre\u201d there unless you are sure.');
     }
 
@@ -280,7 +281,9 @@
             card.edit.hidden = !editing;
             card.box.classList.toggle('editing', editing);
             card.set.disabled = busy || !reading || (pivotEdit !== null && !editing);
-            card.auto.hidden = !(d && d.pivot_source === 'manual');
+            // Also if the centre is only remembered for the next calibration: a refused one names this button
+            const byHand = (st.calibration && st.calibration.pivot_overrides) || {};
+            card.auto.hidden = !(d && (d.pivot_source === 'manual' || byHand[id]));
             card.auto.disabled = busy;
             // The image stays as it is while its centre is being set
             if (!editing) card.img.src = `/api/calibration/preview/${id}.jpg?t=${Date.now()}`;
