@@ -21,6 +21,7 @@ class DialDoubts(NamedTuple):
     uncalibrated: tuple[str, ...] = ()
     no_needle: tuple[str, ...] = ()  # hardly any needle colour in the last reading
     progress: str = ""  # of the calibration: "collecting", "running", "failed" or nothing
+    misfit: tuple[tuple[str, float], ...] = ()  # calibrated, but keeps contradicting the next dial (dial_fit.py)
 
 
 def get_position_ids(config: Dict) -> Tuple[List[str], List[str]]:

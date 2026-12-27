@@ -10,6 +10,7 @@ import time
 from datetime import datetime
 from typing import Dict, Optional
 
+from .dial_fit import DialFit
 from .elapsed import AcceptedAt
 from .image_watch import ImageWatch
 
@@ -25,6 +26,7 @@ class MeterState:
         self.ready_since: Optional[float] = None  # time.monotonic() when it was, or None: since the start
         self.reset_at: Optional[float] = None  # time.monotonic() of the last reset
         self.images = ImageWatch()
+        self.dial_fit = DialFit()
         self.published_value: Optional[float] = None  # what Home Assistant has, see published_value.py
         self.last_reset: Optional[str] = None  # start of the current meter cycle; None before the first new one
         self.first_after_reset: bool = False  # the owner has reset the value and none was accepted since
