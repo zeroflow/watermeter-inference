@@ -9,6 +9,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 
+from ..archive_labels import get_archive_labels
 from ..body_limit import UPLOAD_PATH
 from ..job_guard import TRAINING_START, ZIP_IMPORT, JobRefused, get_job_guard
 from ..training_import import ImportRefused, import_zip
@@ -85,6 +86,7 @@ async def get_training_status():
 async def start_training(config: TrainingConfig):
     """Start a new training job or queue it if one is already running."""
     try:
+        get_archive_labels().refuse_others()
         training_mgr = get_training_manager()
         result = training_mgr.start_training(
             config.dict(),

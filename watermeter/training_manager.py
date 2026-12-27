@@ -149,6 +149,19 @@ class TrainingManager:
         # Taken from the acceptance of a job until the queue is empty after it; guarded by _queue_lock. The job status
         # has gaps: it is not RUNNING before the thread starts, nor while a finished job is being saved.
         self._training_slot_taken = False
+        self._benchmark_series: Optional[threading.Thread] = None
+
+    @property
+    def busy(self) -> bool:
+        """Whether a training or benchmark runs or waits, also between two of them."""
+        with self._queue_lock:
+            job, series = self.active_benchmark_job, self._benchmark_series
+            return bool(
+                self._training_slot_taken
+                or self._auto_benchmark_pending
+                or (series and series.is_alive())
+                or (job and job.status in (JobStatus.PENDING, JobStatus.RUNNING))
+            )
 
     @property
     def auto_benchmark_pending(self) -> List[tuple]:
@@ -475,8 +488,8 @@ class TrainingManager:
                 except Exception as e:
                     logger.error(f"Auto-benchmark failed for {model_type}/{model_id}: {e}")
 
-        thread = threading.Thread(target=run_sequential, daemon=True)
-        thread.start()
+        self._benchmark_series = threading.Thread(target=run_sequential, daemon=True)
+        self._benchmark_series.start()
 
     def _execute_training(self, job: TrainingJob, seed: int) -> Optional[Dict]:
         """

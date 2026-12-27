@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
+from .archive_labels import without_mark
 from .body_limit import MAX_ZIP_BYTES
 
 logger = logging.getLogger(__name__)
@@ -193,10 +194,12 @@ def _store(by_class: dict[str, list[tuple[PurePosixPath, Path]]], ground_truth_d
 
 def _open_new(folder: Path, path: PurePosixPath) -> BinaryIO:
     """Create a file named like ``path``, or with the suffix _imported, _imported_2 and so on if the name is taken."""
-    name, counter = path.name, 1
+    # The mark would make the image belong to the calibration of this meter, which then may delete it
+    name, counter = without_mark(path.name), 1
+    stem = Path(name).stem
     while True:
         try:
             return open(folder / name, "xb")
         except FileExistsError:
-            name = f"{path.stem}_imported{'' if counter == 1 else f'_{counter}'}{path.suffix}"
+            name = f"{stem}_imported{'' if counter == 1 else f'_{counter}'}{path.suffix}"
             counter += 1

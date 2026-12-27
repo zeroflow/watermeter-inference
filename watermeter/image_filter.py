@@ -10,6 +10,7 @@ import os
 import re
 import statistics
 import threading
+from collections.abc import Collection
 from pathlib import Path
 
 import cv2
@@ -158,10 +159,12 @@ class SeenImages:
         if position is not None:
             self.add(model_type, position, reading or folder_class, _read_picture(path))
 
-    def add_labelled(self, folder: Path, model_type: str) -> None:
+    def add_labelled(self, folder: Path, model_type: str, leave_out: Collection[str] = ()) -> None:
+        """Add all labelled images except those with a name in ``leave_out``."""
         for class_dir in _classes(folder / model_type / "ground_truth"):
             for path in _images(class_dir):
-                self.add_file(model_type, path, class_dir.name)
+                if path.name not in leave_out:
+                    self.add_file(model_type, path, class_dir.name)
 
 
 class StoredImages(SeenImages):

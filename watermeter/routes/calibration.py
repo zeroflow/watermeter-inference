@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .. import config_utils, watermeter_service
+from ..archive_labels import get_archive_labels
 from ..arrow_calibration import (
     CalibrationError,
     _same_roi,
@@ -31,6 +32,7 @@ from ..calibrated_arrows import (
 )
 from ..calibration_session import ROI_ID_RE, SessionBusy, SessionError
 from ..inference import get_inference_service
+from ..job_guard import JobRefused
 from ..recognition import RecognitionHangs
 
 logger = logging.getLogger(__name__)
@@ -60,6 +62,10 @@ async def calibrate_arrows(request: Optional[CalibrateRequest] = None):
     """Run the calibration in a worker thread and return its report."""
     if _calibration_lock.locked():
         return JSONResponse({"success": False, "message": "Calibration already running"}, status_code=409)
+    try:
+        get_archive_labels().refuse_others()
+    except JobRefused as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=e.status_code)
     async with _calibration_lock:
         config = watermeter_service.get_service().config
         try:
@@ -128,13 +134,20 @@ class PivotRequest(BaseModel):
     y: float
 
 
-def _session_call(fn, *args):
+def calibration_runs(service) -> bool:
+    """Whether one of the two ways to calibrate is at work."""
+    return _calibration_lock.locked() or service.calibration_session.progress == "running"
+
+
+def _session_call(fn, *args, calibrates: bool = False):
     """Run a session method and map its errors to HTTP status codes."""
     try:
+        if calibrates:
+            get_archive_labels().refuse_others()
         fn(*args)
     except SessionError as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=400)
-    except SessionBusy as e:
+    except (SessionBusy, JobRefused) as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=409)
     return JSONResponse({"success": True, "session": watermeter_service.get_service().calibration_session.status()})
 
@@ -242,7 +255,7 @@ async def calibration_collect_stop():
 
 @router.post("/api/calibration/run", tags=["Calibration"], summary="Calibrate from the collected frames now")
 async def calibration_run():
-    return _session_call(watermeter_service.get_service().calibration_session.run)
+    return _session_call(watermeter_service.get_service().calibration_session.run, calibrates=True)
 
 
 @router.get(
@@ -295,7 +308,7 @@ async def calibration_set_pivot(roi_id: str, request: PivotRequest):
     h, w = crop.shape[:2]
     if not (0 <= request.x < w and 0 <= request.y < h):
         return JSONResponse({"success": False, "message": f"pivot outside the {w}x{h} crop"}, status_code=400)
-    return _session_call(service.calibration_session.set_pivot_override, roi_id, request.x, request.y)
+    return _session_call(service.calibration_session.set_pivot_override, roi_id, request.x, request.y, calibrates=True)
 
 
 @router.delete("/api/calibration/pivot/{roi_id}", tags=["Calibration"], summary="Back to the automatic pivot")
@@ -303,4 +316,4 @@ async def calibration_clear_pivot(roi_id: str):
     bad = _bad_roi_id(roi_id)
     if bad:
         return bad
-    return _session_call(watermeter_service.get_service().calibration_session.clear_pivot_override, roi_id)
+    return _session_call(watermeter_service.get_service().calibration_session.clear_pivot_override, roi_id, calibrates=True)

@@ -5,6 +5,7 @@ import logging
 import shutil
 from pathlib import Path
 
+from .archive_labels import without_mark
 from .inference import Regressor, get_inference_service, with_own_infer_request
 from .training_core import circular_error
 
@@ -156,14 +157,15 @@ def confirm_mislabeled(model_type: str, training_path: Path, selected_paths: lis
         folder_label = src.parent.name
 
         # Build new filename with label hint
-        new_name = f"{src.stem}_label={folder_label}{src.suffix}"
+        stem = without_mark(src.stem)
+        new_name = f"{stem}_label={folder_label}{src.suffix}"
         dest = input_dir / new_name
 
         # Avoid overwriting existing files
         if dest.exists():
             counter = 1
             while dest.exists():
-                new_name = f"{src.stem}_label={folder_label}_{counter}{src.suffix}"
+                new_name = f"{stem}_label={folder_label}_{counter}{src.suffix}"
                 dest = input_dir / new_name
                 counter += 1
 
