@@ -53,15 +53,15 @@ The page loads the suggestions once. If that fails, the list says so, the group 
 
 | Suggestion | Time | Sentence |
 |---|---|---|
-| `mobilenetv4_conv_small` | 15 % | Made for phones. The fastest of the suggestions. |
 | `hgnetv2_b0` | 25 % | Smallest of its series, made for fast reading on ordinary processors and graphics cards. |
 | `efficientnet_lite0` | 25 % | EfficientNet without the parts that are slow on small devices. |
-| `mobilenetv4_conv_medium` | 55 % | The larger sister of MobileNetV4 Conv Small. |
 | `repvit_m1` | 60 % | A convolutional network built like a vision transformer, made for phones. |
 | `repvgg_a0` | 85 % | Plain convolutions only. The smallest RepVGG. |
 | `resnet18` | 100 % | The classic, and the measure for the others. A good first choice. |
 | `efficientnetv2_rw_t` | 135 % | Similar in size to ResNet-18, but with many more layers. |
 | `convnext_nano` | 165 % | A modern convolutional network with large filters. The slowest of the suggestions. |
+
+`mobilenetv4_conv_small` and `mobilenetv4_conv_medium` were suggestions at first. In a comparison of dial models with our training settings Small read dials far worse than the others, and Medium learned nothing. The cause is not known (BL-151). They stay in the search.
 
 Others that were measured in these runs get their time too, among them `emo2_2m` (about 1170 % with 2.2M parameters), which shows why the size says nothing about the time.
 

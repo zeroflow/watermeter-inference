@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-151
+Next ID: BL-152
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -416,3 +416,5 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `_training_label` in `data_collector.py`, `RegressionArrowDataset` in `training_core.py`
 - **BL-150** `planned` — **Dial images labelled by the calibration**: with calibrated dials, archived camera images can become labelled training images without work by hand. Useful for meters where a model is wanted. The scope depends on a comparison of calibrated and uncorrected labels.
   - **Ref**: `scripts/replay_archive.py`, `alignment.archive_raw_images`
+
+- **BL-151** `idea` — **MobileNetV4 does not learn to read dials**: with our training settings `mobilenetv4_conv_small` read dials far worse than other architectures, and `mobilenetv4_conv_medium` learned nothing from the first epoch on. Digits were not tried. Find the cause (learning rate, normalisation, precision), then decide about suggesting them again.

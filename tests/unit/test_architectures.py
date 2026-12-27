@@ -114,7 +114,7 @@ def test_what_is_special(facts, name, text):
 
 def test_suggestions_are_complete():
     suggested = architectures.suggestions()
-    assert [entry["group"] for entry in suggested] == ["Lightweight"] * 3 + ["Medium"] * 4 + ["Heavy"] * 2
+    assert [entry["group"] for entry in suggested] == ["Lightweight"] * 2 + ["Medium"] * 3 + ["Heavy"] * 2
     assert {entry["name"] for entry in suggested} - {"resnet18"} <= set(architectures.TIMES)
     assert all(entry["text"] for entry in suggested)
 
@@ -167,11 +167,11 @@ def test_without_usable_facts(facts, test_client, caplog, content):
     with caplog.at_level(logging.WARNING):
         suggested = test_client.get("/api/models/architectures")
         answer = test_client.get("/api/models/architectures", params={"q": "resnet"})
-    assert len(suggested.json()) == 9 and all(entry["text"] for entry in suggested.json())
-    assert suggested.json()[0]["facts"] == "Takes about 15 % of the time of ResNet-18."
+    assert len(suggested.json()) == 7 and all(entry["text"] for entry in suggested.json())
+    assert suggested.json()[0]["facts"] == "Takes about 25 % of the time of ResNet-18."
     assert answer.status_code == 503 and "not available" in answer.json()["message"]
     assert len([r for r in caplog.records if "suggested architectures" in r.getMessage()]) == 1
-    assert len(architectures.missing_suggestions()) == 9
+    assert len(architectures.missing_suggestions()) == 7
 
 
 # ----- Facts from timm -----

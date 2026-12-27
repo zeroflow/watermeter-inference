@@ -295,7 +295,7 @@ def curated_matrix():
     template = (package / "templates" / "training.html").read_text()
     block = template[template.index('id="matrix-resolutions"') : template.index('id="matrix-arch-tags"')]
     resolutions = [int(value) for value in re.findall(r'type="checkbox" value="(\d+)"', block)]
-    assert len(models) >= 9 and len(resolutions) >= 4
+    assert len(models) >= 7 and len(resolutions) >= 4
     return [
         {**TRAINING, "model_type": model_type, "architecture": model, "resolution": resolution}
         for model_type in ("digits", "arrows")

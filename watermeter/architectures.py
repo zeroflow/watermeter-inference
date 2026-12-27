@@ -20,14 +20,12 @@ UNAVAILABLE = "The search is not available: the list of architectures is missing
 
 # (group, name, sentence), in the order of the page
 SUGGESTIONS = (
-    ("Lightweight", "mobilenetv4_conv_small", "Made for phones. The fastest of the suggestions."),
     (
         "Lightweight",
         "hgnetv2_b0",
         "The smallest of its series, made for fast reading on ordinary processors and graphics cards.",
     ),
     ("Lightweight", "efficientnet_lite0", "EfficientNet without the parts that are slow on small devices."),
-    ("Medium", "mobilenetv4_conv_medium", "The larger sister of MobileNetV4 Conv Small."),
     ("Medium", "repvit_m1", "A convolutional network built like a vision transformer, made for phones."),
     ("Medium", "repvgg_a0", "Plain convolutions only. The smallest RepVGG."),
     ("Medium", "resnet18", "The classic, and the measure for the others. A good first choice."),

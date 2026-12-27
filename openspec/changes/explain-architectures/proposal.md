@@ -7,8 +7,8 @@ The list of architectures on the Training page does not help to choose. A sugges
 ## What Changes
 
 - New suggestions, chosen by the maintainer:
-  - Lightweight: `mobilenetv4_conv_small`, `hgnetv2_b0`, `efficientnet_lite0`
-  - Medium: `mobilenetv4_conv_medium`, `repvit_m1`, `repvgg_a0`, `resnet18` (stays the default)
+  - Lightweight: `hgnetv2_b0`, `efficientnet_lite0`
+  - Medium: `repvit_m1`, `repvgg_a0`, `resnet18` (stays the default)
   - Heavy: `efficientnetv2_rw_t`, `convnext_nano`
 - Each suggestion shows its size, its measured time compared with ResNet-18, and one sentence.
 - Every other architecture shows its size, its place in its family, and what is special: a fixed image size or an unusual licence. Common families get one more sentence that explains their names.
@@ -39,7 +39,7 @@ Measured in our image with timm 1.0.32, unless noted:
 - 1162 of 1383 architectures have pretrained weights. 207 of them work at none of 128, 160, 192 and 224 px, 6 of these because they are only encoders without classes. 13 more are tiny models for the tests of timm (`test_*`). 942 remain.
 - `fixed_input_size` in timm does not tell this: 94 marked ones accept all four sizes, and 14 unmarked ones accept none or only one. So the sizes are tried out.
 - Trying out without weights (`meta` device) gives the same answer as a real run: 88 architectures from 88 source files of timm, at 128 and 224 px, no difference.
-- All nine suggestions can be exported and loaded in OpenVINO, and their weights are under Apache 2.0 or MIT (`export_to_openvino`, 128 px, without weights).
+- All seven suggestions can be exported and loaded in OpenVINO, and their weights are under Apache 2.0 or MIT (`export_to_openvino`, 128 px, without weights).
 - Training always loads the default weights of an architecture (`create_model(architecture, pretrained=True)` in `training_manager.py`), so their licence is the one to show.
 - That the other 933 can be trained and exported is unverified, as before.
 
