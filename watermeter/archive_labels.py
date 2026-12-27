@@ -39,6 +39,7 @@ READING_POLL_S = 0.05
 
 _MARK = re.compile(r"_by=calibration-\d{8}T\d{6}")
 _MARKED = re.compile(r"analog_\d+_\d{20}_label=\d\.\d\d_by=calibration-(\d{8}T\d{6})\.jpg")
+_SENT_BACK = "_was=calibration"
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _FRAME = re.compile(r"\d{6}_\d{6}\.jpg")
 
@@ -49,8 +50,13 @@ LABELLING_RUNS = "Dials are being labelled by the calibration. Stop that on the 
 
 
 def without_mark(name: str) -> str:
-    """The name of an image that is no longer labelled by the calibration, because a person takes over."""
+    """The name of an image that belongs to the user, such as an uploaded one."""
     return _MARK.sub("", name)
+
+
+def sent_back(name: str) -> str:
+    """The name of an image that goes back to labelling. A person takes over, and a run does not add this view again."""
+    return _MARK.sub(_SENT_BACK, name)
 
 
 def _arrows(training: Path) -> Path:
@@ -222,8 +228,7 @@ class ArchiveLabels:
                 raise JobRefused(LABELLING_RUNS, 409)
             self._active = action
             self._stop.clear()
-            if action == "run":
-                self._state = {"done": 0, "total": 0, "result": None}
+            self._state = {"done": 0, "total": 0, "result": None}
 
     def release(self) -> None:
         with self._lock:
@@ -309,6 +314,8 @@ class ArchiveLabels:
         replaced = {path.name for path in outdated}
         seen = SeenImages()
         seen.add_labelled(training, "arrows", leave_out=replaced)
+        for path in (training / "arrows" / "input").glob(f"*{_SENT_BACK}*.jpg"):
+            seen.add_file("arrows", path)
         for number, frame in enumerate(frames, start=1):
             self._wait_while(busy)
             if self._stop.is_set():

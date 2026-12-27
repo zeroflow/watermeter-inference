@@ -296,6 +296,7 @@ def test_correction_by_hand_is_kept(meter, way):
         assert confirm_mislabeled("arrows", meter.training, [str(image)])["moved_count"] == 1
     waiting = next((meter.training / "arrows" / "input").glob("*.jpg"))
     assert "by=" not in waiting.name
+    assert meter.run()["added"] == 0  # not even before it is labelled again
     stored = label_image(meter.training, "arrows", waiting.name, "5.2")["stored"]
     assert labelled_dial_value(meter.labelled / "5.2" / stored) == 5.2
     assert meter.run()["added"] == 0

@@ -48,7 +48,7 @@ If a dial contradicts the next faster one in more than half of at least 20 compa
 - **THEN** no image of dial 1 is added, and the page says that its calibration does not fit
 
 ### Requirement: Only different views
-A run SHALL save a view only if no labelled image of the same dial with the same reading looks the same. Waiting images SHALL NOT prevent it.
+A run SHALL save a view only if no labelled image of the same dial with the same reading looks the same. Waiting images SHALL NOT prevent it, except those that were sent back from the labelled ones.
 
 #### Scenario: Slow dial
 - **WHEN** hundreds of archived images show a dial at the same position in the same light
@@ -72,6 +72,10 @@ Images labelled by the calibration SHALL be recognisable, also after a restart o
 #### Scenario: Corrected by hand
 - **WHEN** the owner sends such an image back to labelling and labels it as 5.2
 - **THEN** every kind of training uses 5.2, the image counts as labelled by hand, and a later run does not add the view with the old value
+
+#### Scenario: Sent back, not yet labelled
+- **WHEN** the owner sends such an image back to labelling and starts a run before labelling it
+- **THEN** the run does not add this view again
 
 ### Requirement: New calibration
 After a new calibration the page SHALL say how many images have values of an earlier one. The next run SHALL replace them. Until then they SHALL stay.

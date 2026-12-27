@@ -10,7 +10,7 @@ from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse
 
 from .. import architectures, config_utils, watermeter_service
-from ..archive_labels import get_archive_labels, without_mark
+from ..archive_labels import get_archive_labels, sent_back
 from ..config_changes import change_config
 from ..image_filter import compute_prune_preview, confirm_prune, delete_waiting_duplicates
 from ..inference import NEEDLE_METHODS, get_inference_service
@@ -768,7 +768,7 @@ def bulk_move_to_input_logic(training_path: Path, model_type: str, class_name: s
             errors.append(f"File not found: {filename}")
             continue
 
-        dest = input_dir / without_mark(src.name)
+        dest = input_dir / sent_back(src.name)
         if dest.exists():
             counter = 1
             stem, suffix = dest.stem, dest.suffix

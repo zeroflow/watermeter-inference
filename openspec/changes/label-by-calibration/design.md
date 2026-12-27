@@ -52,14 +52,14 @@ A reading is a few tenths of a second later, at one reading per minute. 2000 fra
 |---|---|
 | Second run, same calibration | Labelled images count as seen (`SeenImages.add_labelled`), so the same frames add nothing (measured: 0). Other frames of the grown archive add what is new. No list of used frames is kept. |
 | New calibration | The images stay and are used until the next run. The page counts them as outdated. The next run deletes them as soon as the first dial of a frame can be labelled, and then adds new ones. A run that is refused, stopped before or reads nothing deletes nothing. Without the deletion, the same view could be there twice with two values. |
-| *Send to labelling* on the Explore page | The mark is removed from the name. Whatever a person labels then is theirs. The view still counts as seen, so a run does not bring the old value back. |
+| *Send to labelling* on the Explore page | `_was=calibration` takes the place of the mark. Whatever a person labels then is theirs. The view still counts as seen, also while it waits, so a run does not bring the old value back. |
 | Deleted on the Explore page | The next run can bring it back. The README says: correct it instead. |
 | Imported as a ZIP file | The mark is removed: an upload belongs to the user. |
 | *Delete these images* | All images with the mark go, outdated or not, and class folders that are empty then. |
 
 Only files with exactly this form of name in a class folder count as marked. Links are left alone, folders as well as files, and a class folder that leads out of the training folder gets no image.
 
-Only labelled images count as seen, not waiting ones. With the collection on, waiting images show the same views, and a run would add almost nothing. *Delete duplicates of waiting images* then removes those that are labelled now.
+Apart from images that were sent back, only labelled ones count as seen, not waiting ones. With the collection on, waiting images show the same views, and a run would add almost nothing. *Delete duplicates of waiting images* then removes those that are labelled now.
 
 Rejected: a folder of its own (training, statistics and Explore would all have to learn it); reading the stored images again after a new calibration (the check with the next dial needs the whole frame).
 
