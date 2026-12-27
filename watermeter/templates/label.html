@@ -22,6 +22,11 @@
             Readings go on. New images appear here again as soon as they can be saved.</div></div>
         {% endif %}
 
+        {% if paused %}
+        <div id="collection-paused" class="wm-status check"><div><b>The collection is paused: {{ paused }}</b>
+            Readings go on, and uncertain images are still saved.</div></div>
+        {% endif %}
+
         {# Problems only. What was saved stands beside Undo #}
         <div id="message" class="wm-status wm-toast fault" role="status"></div>
 

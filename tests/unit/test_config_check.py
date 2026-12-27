@@ -87,9 +87,7 @@ class TestWorkingConfigs:
         assert used("detection.markers", [{"x": 0.1}], template) == ("missing", ["detection.markers"])
 
     def test_defaults_are_the_shipped_values(self):
-        for setting, value in {
-            **config_check.DEFAULTS, **config_check.SEPARATE_IMAGES, **config_check.DATA_COLLECTION
-        }.items():
+        for setting, value in {**config_check.DEFAULTS, **config_check.SEPARATE_IMAGES}.items():
             node = SHIPPED
             for name in setting.split("."):
                 node = node[name]

@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from .. import label_files, watermeter_service
+from ..image_filter import dial_class
 
 logger = logging.getLogger(__name__)
 
@@ -90,12 +91,16 @@ async def get_next_unlabeled_image(
     # Parse _label=X hint from filename stem (e.g. img001_label=5.jpg -> "5", dial_label=4.5.jpg -> "4.5")
     label_hint_match = re.search(r"_label=([^_.]+(?:\.\d+)?)", Path(name).stem)
 
+    label_hint = label_hint_match.group(1) if label_hint_match else None
+    if label_hint and model_type == "arrows":
+        label_hint = dial_class(label_hint)  # the name keeps the exact reading, the class is cut off
+
     response_data = {
         "has_images": True,
         "filename": name,
         "model_type": model_type,
         "image_base64": base64.b64encode(image).decode("utf-8"),
-        "label_hint": label_hint_match.group(1) if label_hint_match else None,
+        "label_hint": label_hint,
         "remaining": {**remaining, "total": sum(remaining.values())},
     }
     if helper:

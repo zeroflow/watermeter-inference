@@ -5,7 +5,6 @@ All meter values are invented.
 
 import asyncio
 import errno
-import json
 import logging
 import os
 import threading
@@ -16,17 +15,17 @@ import pytest
 
 import watermeter.app as app_module
 from tests.unit.reading_scenarios import dials, digits
+from tests.unit.test_image_filter import digit
 from tests.unit.test_lost_value import cannot_be_denied
 from tests.unit.test_published_value import run, usage
 from watermeter import json_files, label_files
-from watermeter.data_collector import DataCollector
 from watermeter.label_files import save_image
 from watermeter.low_confidence_capture import LowConfidenceCapture
 from watermeter.training_images import TrainingImages
 
 FULL = "No space left on device"
 UNSURE = {"digit_3": 0.4, "analog_1": 0.3}
-COLLECT = {"enabled": True, "quota_per_class": 100, "dedup_enabled": False}
+COLLECT = {"enabled": True, "dedup_enabled": False}
 
 
 def full_disk(path):
@@ -289,23 +288,6 @@ def test_a_failed_image_is_not_rate_limited(training, disk):
     assert len(files(training)) == 1
 
 
-# ----- Counters of the collection -----
-
-
-def test_counters_that_cannot_be_written(tmp_path, training, monkeypatch, caplog):
-    """The images are saved, the quota holds in memory, and all counts are written later."""
-    data = tmp_path / "data"
-    disk = Disk(monkeypatch, data)
-    disk.full = True
-    collector = DataCollector({**COLLECT, "quota_per_class": 2}, str(training), str(data))
-    results = [collector.collect("digits", "digit_1", "3", b"image %d" % i) for i in range(3)]
-    assert results == [True, True, False] and len(files(training)) == 2
-    assert len([r for r in caplog.records if "counters" in r.getMessage()]) == 1
-    disk.full = False
-    assert collector.collect("digits", "digit_1", "4", b"image")
-    assert json.loads((data / "collection_counts.json").read_text())["digits"]["digit_1"] == {"3": 2, "4": 1}
-
-
 # ----- Start and Home -----
 
 
@@ -321,27 +303,18 @@ def test_image_from_home_is_not_left_incomplete(test_client, mock_service, train
     assert len(files(training)) == 2
 
 
-@pytest.mark.parametrize("kind", ["digits", "arrows"])
-def test_images_that_cannot_be_listed_do_not_end_the_start(training, monkeypatch, caplog, kind):
-    for name in ("digits", "arrows"):
-        (training / name / "ground_truth").mkdir(parents=True)
-    denied = training / kind / "ground_truth"
-    iterdir = Path.iterdir
-
-    def deny(path):
-        if path == denied:
-            raise PermissionError(errno.EACCES, "Permission denied", str(path))
-        return iterdir(path)
-
-    monkeypatch.setattr(Path, "iterdir", deny)
-    started = []
+def test_start_leaves_all_images(training, monkeypatch):
+    """Also equal ones. An older version deleted images at the start that looked similar to it."""
+    for name in ("digit_1_20260105120000", "digit_1_20260105120100", "digit_2_20260105120000"):
+        save_image(training / "digits" / "input" / f"{name}.jpg", digit())
+    before = files(training)
     service = MagicMock(process_reading=AsyncMock(), config={"low_confidence": {"save_path": str(training)}})
     monkeypatch.setattr(app_module, "get_service", lambda: service)
     monkeypatch.setattr(app_module, "_auth_startup", AsyncMock())
 
     async def start():
         async with app_module.lifespan(app_module.app):
-            started.append(True)
+            pass
 
     asyncio.run(start())
-    assert started and any("Duplicate training images" in r.getMessage() for r in caplog.records)
+    assert files(training) == before

@@ -102,13 +102,11 @@ inference:
   #   calibration_file: "/data/arrow_calibration.json"
   #   tip_percentile: 95         # outermost 5 % of needle pixels = tip
 
-  # Data collection mode — fills training dataset with diverse images
-  # Set enabled: true to start collecting, then label via /label page
+  # Collects images of all readings that differ from the ones it has, for training.
+  # Set enabled: true and restart, then label them on the Label page. Pauses below 2 GB of free space.
   data_collection:
     enabled: false
-    quota_per_class: 10
-    dedup_enabled: true
-    dedup_threshold: 10
+    dedup_enabled: true  # false keeps every image: over 100 MB and thousands of images a day at one reading per minute
 
   # Digits model settings
   digits_model: "/app/models/digits/model_digits_resnext50_32x4d_r128/model_digits_resnext50_32x4d_r128.xml"

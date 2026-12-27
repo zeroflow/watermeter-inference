@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from .. import architectures, config_utils, watermeter_service
 from ..config_changes import change_config
-from ..image_hash import compute_prune_preview, confirm_prune, purge_duplicates
+from ..image_filter import compute_prune_preview, confirm_prune, delete_waiting_duplicates
 from ..inference import NEEDLE_METHODS, get_inference_service
 from ..job_guard import MISLABEL_SCAN, JobRefused, get_job_guard
 from ..mislabel_detector import confirm_mislabeled, scan_mislabeled
@@ -343,27 +343,19 @@ async def get_training_data_stats():
     "/api/training-data/dedup",
     tags=["Training Data"],
     summary="Deduplicate training data",
-    description="Purge near-duplicate images from input folders using perceptual hashing",
+    description="Delete waiting images that show the same digit or dial with the same reading as another one",
 )
 async def dedup_training_data():
-    """Purge near-duplicate images from input folders."""
+    """Delete duplicates of waiting images."""
     try:
         service = watermeter_service.get_service()
         config = service.config.get("low_confidence", {})
         training_path = Path(config.get("save_path", "/training"))
-        threshold = config.get("dedup_threshold", 10)
-        scope = config.get("dedup_scope", "input+ground_truth")
-
-        results = {}
-        for model_type in ("digits", "arrows"):
-            input_dir = training_path / model_type / "input"
-            gt_dirs = None
-            if scope == "input+ground_truth":
-                gt_base = training_path / model_type / "ground_truth"
-                if gt_base.is_dir():
-                    gt_dirs = [d for d in gt_base.iterdir() if d.is_dir()]
-
-            results[model_type] = purge_duplicates(input_dir, threshold, gt_dirs)
+        labelled = config.get("dedup_scope", "input+ground_truth") != "input"
+        results = {
+            model_type: await asyncio.to_thread(delete_waiting_duplicates, training_path, model_type, labelled)
+            for model_type in ("digits", "arrows")
+        }
 
         return JSONResponse({"success": True, "results": results})
 
@@ -402,10 +394,9 @@ async def prune_preview(request: dict):
         service = watermeter_service.get_service()
         config = service.config.get("low_confidence", {})
         training_path = Path(config.get("save_path", "/training"))
-        threshold = config.get("dedup_threshold", 10)
 
         gt_base = training_path / model_type / "ground_truth"
-        preview = compute_prune_preview(gt_base, threshold)
+        preview = await asyncio.to_thread(compute_prune_preview, gt_base)
 
         # Store preview for confirm step
         _prune_previews[model_type] = preview
@@ -423,7 +414,6 @@ async def prune_preview(request: dict):
             {
                 "success": True,
                 "type": model_type,
-                "threshold": preview["threshold"],
                 "median_class_size": preview["median_class_size"],
                 "total_before": preview["total_before"],
                 "total_after": preview["total_after"],
@@ -466,7 +456,7 @@ async def prune_confirm(request: dict):
         training_path = Path(config.get("save_path", "/training"))
 
         gt_base = training_path / model_type / "ground_truth"
-        result = confirm_prune(gt_base, preview)
+        result = await asyncio.to_thread(confirm_prune, gt_base, preview)
 
         # Clear stored preview after confirm
         _prune_previews.pop(model_type, None)
