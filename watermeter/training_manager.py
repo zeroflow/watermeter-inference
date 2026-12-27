@@ -12,6 +12,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from .image_filter import dial_class, labelled_dial_value
 from .json_files import write_json
 from .model_manager import get_model_manager
 
@@ -1136,8 +1137,8 @@ class TrainingManager:
             except ValueError:
                 continue
 
-            # Round to nearest step
-            new_value = math.floor(original_value / step) * step
+            # Cut off to the step. 2.9 / 0.1 is a little less than 29
+            new_value = math.floor(original_value / step + 1e-6) * step
             if new_value >= 10.0:
                 new_value = 0.0
 
@@ -1341,7 +1342,7 @@ class TrainingManager:
 
                 if training_mode == "continuous":
                     pred_value = regression_predict(result)
-                    expected_value = float(ground_truth)
+                    expected_value = labelled_dial_value(img_path)
 
                     all_predictions.append((pred_value, expected_value))
                     all_times.append(inference_time)
@@ -1384,7 +1385,7 @@ class TrainingManager:
             # Per-class MAE (using ground truth folder as key)
             class_errors = defaultdict(list)
             for pred_val, true_val in all_predictions:
-                key = f"{true_val:.1f}"
+                key = dial_class(str(true_val))
                 class_errors[key].append(circular_error(pred_val, true_val))
 
             per_class = {}

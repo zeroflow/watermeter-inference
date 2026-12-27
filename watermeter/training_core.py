@@ -22,6 +22,8 @@ from torchvision import transforms
 from torchvision.datasets import ImageFolder
 from torchvision.datasets.folder import IMG_EXTENSIONS
 
+from .image_filter import labelled_dial_value
+
 logger = logging.getLogger(__name__)
 
 
@@ -237,7 +239,7 @@ def preprocess_image(image_path: str, resolution: int) -> np.ndarray:
 
 class RegressionArrowDataset(torch.utils.data.Dataset):
     """
-    Dataset for arrow regression: maps folder name (e.g. "2.5") to normalized float target.
+    Dataset for arrow regression: the exact reading in the file name, or the folder (e.g. "2.5"), as normalized target.
 
     Args:
         root_dir: Path to ground_truth directory containing class folders (0.0, 0.1, ..., 9.9)
@@ -252,14 +254,12 @@ class RegressionArrowDataset(torch.utils.data.Dataset):
             if not class_dir.is_dir():
                 continue
             try:
-                value = float(class_dir.name)
+                float(class_dir.name)
             except ValueError:
                 continue
 
-            target = value / 10.0  # Normalize to [0.0, 1.0)
-
             for img_path in sorted(class_dir.glob("*.jpg")):
-                self.samples.append((str(img_path), target))
+                self.samples.append((str(img_path), labelled_dial_value(img_path) / 10.0))  # Normalize to [0.0, 1.0)
 
         if not self.samples:
             raise ValueError(f"No images found in {root_dir}")
@@ -281,7 +281,7 @@ def stratified_split_regression(dataset, train_ratio: float = 0.8):
     """
     Stratified train/val split for RegressionArrowDataset.
 
-    Groups samples by their target value (which corresponds to the folder)
+    Groups samples by their folder (targets can be exact, so most would be alone)
     and splits each group proportionally.
 
     Args:
@@ -293,15 +293,13 @@ def stratified_split_regression(dataset, train_ratio: float = 0.8):
     """
     from collections import defaultdict
 
-    indices_by_target = defaultdict(list)
-    for idx, (_, target) in enumerate(dataset.samples):
-        # Use string key to avoid float hashing issues
-        key = f"{target:.4f}"
-        indices_by_target[key].append(idx)
+    indices_by_folder = defaultdict(list)
+    for idx, (path, _) in enumerate(dataset.samples):
+        indices_by_folder[Path(path).parent.name].append(idx)
 
     train_idx = []
     val_idx = []
-    for key, indices in indices_by_target.items():
+    for indices in indices_by_folder.values():
         random.shuffle(indices)
         split_point = max(1, int(train_ratio * len(indices)))
         train_idx.extend(indices[:split_point])
