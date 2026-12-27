@@ -18,7 +18,9 @@ from ..arrow_calibration import (
     calibrate_from_archive,
     decode_image,
     encode_jpeg,
+    fits_worse,
     load_pivot_overrides,
+    load_previous,
     render_overlay,
     save_calibration,
 )
@@ -53,7 +55,8 @@ class CalibrateRequest(BaseModel):
     description=(
         "Compute the per-dial geometry for arrows_mode 'calibrated' (scale ticks, needle pivot incl. "
         "parallax, offsets) from the raw-image archive (alignment.archive_raw_images). Writes the "
-        "calibration file and hot-reloads when arrows_mode is 'calibrated'. Takes about a minute."
+        "calibration file and hot-reloads when arrows_mode is 'calibrated'. Takes about a minute. "
+        "The present calibration stays (422) if the new one fits clearly worse on the same images."
     ),
 )
 async def calibrate_arrows(request: Optional[CalibrateRequest] = None):
@@ -70,9 +73,13 @@ async def calibrate_arrows(request: Optional[CalibrateRequest] = None):
         max_frames = (request or CalibrateRequest()).max_frames
         try:
             overrides = load_pivot_overrides(path)  # manual pivots set in the calibration tab survive
+            previous = load_previous(path)
             dials, report = await asyncio.to_thread(
-                calibrate_from_archive, config, archive_dir, max_frames, pivot_overrides=overrides
+                calibrate_from_archive, config, archive_dir, max_frames, pivot_overrides=overrides, previous=previous
             )
+            worse = fits_worse(report)
+            if worse:
+                raise CalibrationError(worse)
         except CalibrationError as e:
             logger.warning(f"Arrow calibration failed: {e}")
             return JSONResponse({"success": False, "message": str(e)}, status_code=422)

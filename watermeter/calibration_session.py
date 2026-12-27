@@ -17,7 +17,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from watermeter.arrow_calibration import calibrate_from_archive, load_pivot_overrides, save_calibration
+from watermeter.arrow_calibration import (
+    CalibrationError,
+    calibrate_from_archive,
+    fits_worse,
+    load_pivot_overrides,
+    load_previous,
+    save_calibration,
+)
 from watermeter.calibrated_arrows import analog_rois_from_config, calibration_path
 
 logger = logging.getLogger(__name__)
@@ -255,13 +262,18 @@ class CalibrationSession:
             path = calibration_path(config)
             with self._lock:
                 overrides = self._merged_overrides(path)
+                decided = bool(self._state["pending_overrides"])  # the owner set or released a centre
             dials, report = self._calibrate(
                 config,
                 self.frames_dir,
                 max_frames=MAX_CALIBRATION_FRAMES,
                 pivot_overrides=overrides,
                 progress=self._progress,
+                previous=load_previous(path),
             )
+            worse = None if decided else fits_worse(report)
+            if worse:
+                raise CalibrationError(worse)
             save_calibration(path, dials, report, pivot_overrides=overrides)
         except Exception as e:  # CalibrationError, ValueError (path), I/O: the old calibration stays
             logger.warning(f"Arrow calibration failed: {e}")

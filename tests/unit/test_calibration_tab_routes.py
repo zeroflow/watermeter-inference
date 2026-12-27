@@ -28,7 +28,9 @@ class FakeCalibrate:
     def __init__(self):
         self.calls = []
 
-    def __call__(self, config, archive_dir, max_frames=300, reference_path=None, pivot_overrides=None, progress=None):
+    def __call__(
+        self, config, archive_dir, max_frames=300, reference_path=None, pivot_overrides=None, progress=None, previous=None
+    ):
         self.calls.append(pivot_overrides)
         return {}, {"frames": 1}
 
@@ -256,7 +258,7 @@ def test_legacy_calibrate_endpoint_keeps_manual_pivots(setup):
     save_calibration(path, {}, {}, pivot_overrides=ov)
     seen = {}
 
-    def fake(config, archive_dir, max_frames, pivot_overrides=None):
+    def fake(config, archive_dir, max_frames, pivot_overrides=None, previous=None):
         seen["ov"] = pivot_overrides
         return {}, {}
 

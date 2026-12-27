@@ -1,5 +1,7 @@
 """Tests for arrow dial calibration geometry (ticks, pivot, parallax, offsets, measurement)."""
 
+import json
+
 import numpy as np
 import pytest
 
@@ -288,3 +290,118 @@ def test_calibration_created_at_has_timezone(ac, tmp_path):
 
     ac.save_calibration(tmp_path / "c.json", {"analog_2": _true_dial(ac)}, {})
     assert _dt.fromisoformat(_json.loads((tmp_path / "c.json").read_text())["created_at"]).tzinfo is not None
+
+
+# ----- Slow dials: what a centre set by hand may do, and the comparison with the calibration before -----
+
+WRONG_A2 = {"analog_2": {"pivot": [CENTRE[0] - 13.0 + 15.8, CENTRE[1] - 15.0 + 6.8], "roi": ROIS["analog_2"]}}
+
+
+@pytest.fixture(scope="module")
+def slow(cv2):
+    return _synthetic_session(cv2)
+
+
+def _worst_error(ac, cv2, dial, shift):
+    """Largest error over the whole scale, also where the needle was not during the calibration."""
+    images = {v: render_dial(cv2, v, shift=shift) for v in np.arange(0, 10, 0.5)}
+    return max(_circ_err(ac.measure(ac.needle_mask(image), dial)[0], v) for v, image in images.items())
+
+
+def _bad_calibration(ac, crops, monkeypatch):
+    """What the app made of a wrong centre of A2 before: it moved A1 as well, and the offset hid it at the seen arc."""
+    measure = ac.needle_axes_pivot
+
+    def trusted(masks, count=iter(range(99))):
+        return (np.array(WRONG_A2["analog_2"]["pivot"]), 0.0) if next(count) == 1 else measure(masks)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ac, "needle_axes_pivot", trusted)
+        return ac.calibrate_dials(crops, ROIS, ARROW_IDS)[0]
+
+
+def test_wrong_centre_by_hand_does_not_move_the_slow_dial(ac, cv2, slow, monkeypatch):
+    crops, shifts = slow
+    before = _bad_calibration(ac, crops, monkeypatch)
+    assert _worst_error(ac, cv2, before["analog_1"], shifts["analog_1"]) > 0.5
+    dials, report = ac.calibrate_dials(crops, ROIS, ARROW_IDS, pivot_overrides=WRONG_A2)
+    assert _worst_error(ac, cv2, dials["analog_1"], shifts["analog_1"]) < 0.2
+    assert dials["analog_2"].pivot_source == "manual"  # the owner decides about its own dial
+    assert report["dials"]["analog_2"]["override_off_px"] == pytest.approx(17.2, abs=0.5)
+
+
+def test_small_correction_by_hand_is_not_doubted(ac, slow):
+    near = {"analog_2": {"pivot": [CENTRE[0] - 13.0 + 3, CENTRE[1] - 15.0], "roi": ROIS["analog_2"]}}
+    _, report = ac.calibrate_dials(slow[0], ROIS, ARROW_IDS, pivot_overrides=near)
+    assert not any("override_off_px" in d for d in report["dials"].values())
+
+
+def test_centre_by_hand_feeds_the_model_if_nothing_was_measured(ac, cv2):
+    """Two needles that hardly turn: the hand-set centre of one is all there is for the other."""
+    crops = {
+        rid: [render_dial(cv2, v + i * 0.002, shift=(-13.0, -15.0), seed=i) for i in range(12)]
+        for rid, v in (("analog_1", 5.3), ("analog_2", 3.0))
+    }
+    with pytest.raises(ac.CalibrationError):
+        ac.calibrate_dials(crops, ROIS, ARROW_IDS[:2])
+    right = {"analog_2": {"pivot": [CENTRE[0] - 13.0, CENTRE[1] - 15.0], "roi": ROIS["analog_2"]}}
+    dials, report = ac.calibrate_dials(crops, ROIS, ARROW_IDS[:2], pivot_overrides=right)
+    assert dials["analog_1"].pivot_source == "parallax" and "override_off_px" not in report["dials"]["analog_2"]
+
+
+@pytest.mark.parametrize(
+    "values,expected",
+    [
+        ([4.6, 4.9, 5.2, 5.4], [5]),
+        ([4.4] * 3 + [5.1] * 3 + [2.0] * 3, [2, 4, 5]),
+        ([9.8] * 5 + [0.2] * 5 + [9.2] * 5, [0, 9]),
+        ([1.0] * 2 + [7.0] * 50, [7]),
+        ([7.0] * 1000 + [3.0] * 9, [7]),
+        ([np.nan] * 5, []),
+    ],
+)
+def test_numbers_seen(ac, values, expected):
+    assert ac.numbers_seen(np.array(values, dtype=float)) == expected
+
+
+def test_comparison_measures_both_on_the_same_images(ac, slow, monkeypatch):
+    crops, _ = slow
+    good, plain = ac.calibrate_dials(crops, ROIS, ARROW_IDS)
+    assert "previous" not in plain and ac.fits_worse(plain) is None
+    # Worse: the hand-set centre of A2 needs a larger offset than is allowed
+    _, report = ac.calibrate_dials(crops, ROIS, ARROW_IDS, pivot_overrides=WRONG_A2, previous=good)
+    pair = report["previous"]["dials"]["analog_2"]
+    assert pair["before"] < 0.03 and pair["after"] > 0.2
+    assert "Use automatic centre” for analog_2" in ac.fits_worse(report)
+    # The other way round: a calibration that is wrong elsewhere, and looks fine for A1 in these images
+    bad = _bad_calibration(ac, crops, monkeypatch)
+    _, report = ac.calibrate_dials(crops, ROIS, ARROW_IDS, previous=bad)
+    assert report["previous"]["dials"]["analog_1"]["before"] < 0.05 and ac.fits_worse(report) is None
+    assert report["previous"]["mae"] > report["calibrated"]["mae_after"]
+
+
+def test_moved_boxes_and_other_crop_sizes_are_not_compared(ac, slow):
+    from dataclasses import replace
+
+    crops, _ = slow
+    good, _ = ac.calibrate_dials(crops, ROIS, ARROW_IDS)
+    moved = {rid: replace(d, roi={**d.roi, "x": 0.01}) for rid, d in good.items()}
+    resized = {rid: replace(d, crop_size=(100, 100)) for rid, d in good.items()}
+    for previous in (moved, resized, {"analog_1": good["analog_1"]}):
+        _, report = ac.calibrate_dials(crops, ROIS, ARROW_IDS, pivot_overrides=WRONG_A2, previous=previous)
+        assert report["previous"] == {"dials": {}, "mae": None} and ac.fits_worse(report) is None
+
+
+def test_file_from_before_reads_the_same(ac, cv2, tmp_path):
+    """The shape of a file as written by the version before, and the values that version read with it."""
+    dial = {
+        "roi": ROIS["analog_2"], "crop_size": [290, 282], "centre": [145.0, 141.0], "ellipse_axes": [234.0, 224.64],
+        "ellipse_angle": 0.0, "tick_angles": [i * 36.0 for i in range(10)], "tick_indices": list(range(10)),
+        "pivot": [160.0, 130.0], "pivot_source": "manual", "offset": 0.15, "n_ticks": 10, "n_frames": 300,
+    }  # fmt: skip
+    doc = {"version": 1, "created_at": "2026-10-07T12:00:00+00:00", "dials": {"analog_2": dial}, "report": {}}
+    (tmp_path / "old.json").write_text(json.dumps(doc))
+    loaded = ac.load_calibration(tmp_path / "old.json")["analog_2"]
+    masks = [ac.needle_mask(render_dial(cv2, v, shift=(12.0, -15.0))) for v in (0.4, 3.3, 7.9)]
+    # exactly what the version before the change read
+    assert [round(ac.measure(mask, loaded)[0], 4) for mask in masks] == [0.4742, 3.4067, 8.1238]
