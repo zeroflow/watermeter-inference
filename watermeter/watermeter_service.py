@@ -19,7 +19,6 @@ from .calibration_session import CalibrationSession
 from .config_utils import load_runtime_config
 from .confirmation import ConfirmationManager
 from .correction import CorrectionEngine
-from .data_collector import DataCollector
 from .elapsed import AcceptedAt, flow_seconds, reading_age, seconds_since
 from .findings import note, set_warnings
 from .health import HealthResult, HealthSnapshot, evaluate, limits_from_config
@@ -116,16 +115,8 @@ class WatermeterService:
         # episode triggers a fresh notification.
         self._stale_notified = False
 
-        # Training images: uncertain ones, and all of them up to a quota in the data collection mode
-        collector = None
-        dc_config = self.config.get("inference", {}).get("data_collection", {})
-        if dc_config.get("enabled", False):
-            save_path = self.config["low_confidence"]["save_path"]
-            state_file = persistence_config.get("state_file", "/data/state.json")
-            data_dir = str(Path(state_file).parent)
-            collector = DataCollector(dc_config, save_path=save_path, data_dir=data_dir)
-            logger.info("Data collection mode enabled (quota: %d per class)", dc_config["quota_per_class"])
-        self.training_images = TrainingImages(collector)
+        # Training images: uncertain ones, and all different ones while the collection is on
+        self.training_images = TrainingImages(self.config.get("inference", {}).get("data_collection"))
 
         # Rate history for plausibility checks
         self._rate_tracker = RateTracker(max_size=self.config["plausibility"].get("rate_history_size", 5))

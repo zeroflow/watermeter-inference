@@ -75,6 +75,7 @@ async def label_page(request: Request):
     """Render the labeling interface page."""
     images = watermeter_service.get_service().training_images
     context = {"nav_active": "label", "not_saved": images.error if images else None}
+    context["paused"] = images.paused if images else None
     return templates.TemplateResponse(request, "label.html", context=context)
 
 

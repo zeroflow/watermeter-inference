@@ -1,5 +1,8 @@
 """Unit tests for config_utils.py - YAML config handling."""
 
+import pytest
+
+from watermeter import config_check
 from watermeter.config_utils import (
     DATA_COLLECTION_DEFAULTS,
     dump_config_string,
@@ -195,9 +198,7 @@ class TestDataCollectionDefaults:
         result = get_data_collection_config(config)
         assert result == DATA_COLLECTION_DEFAULTS
         assert result["enabled"] is False
-        assert result["quota_per_class"] == 10
         assert result["dedup_enabled"] is True
-        assert result["dedup_threshold"] == 10
         assert "counters_file" not in result
 
     def test_defaults_applied_when_inference_absent(self):
@@ -211,43 +212,27 @@ class TestDataCollectionDefaults:
         config = {
             "inference": {
                 "confidence_threshold": 0.5,
-                "data_collection": {"enabled": True, "quota_per_class": 50},
+                "data_collection": {"enabled": True},
             }
         }
         result = get_data_collection_config(config)
         assert result["enabled"] is True
-        assert result["quota_per_class"] == 50
         # Non-overridden defaults still present
         assert result["dedup_enabled"] is True
-        assert result["dedup_threshold"] == 10
 
-    def test_quota_per_class_below_minimum_fails_validation(self):
-        """quota_per_class < 1 must fail schema validation."""
+    @pytest.mark.parametrize("value", [10, 0, "many", None])
+    def test_settings_without_effect_stay_valid(self, value):
         config = {
             "images": {"digits": [], "arrows": []},
             "mqtt": {"broker": "x", "port": 1883},
             "inference": {
                 "confidence_threshold": 0.5,
-                "data_collection": {"quota_per_class": 0},
+                "data_collection": {"quota_per_class": value, "dedup_threshold": value},
             },
+            "low_confidence": {"dedup_threshold": value},
         }
-        result = validate_config_schema(config)
-        assert result["valid"] is False
-        assert "minimum" in result["error"].lower() or "0" in result["error"]
-
-    def test_dedup_threshold_above_maximum_fails_validation(self):
-        """dedup_threshold > 64 must fail schema validation."""
-        config = {
-            "images": {"digits": [], "arrows": []},
-            "mqtt": {"broker": "x", "port": 1883},
-            "inference": {
-                "confidence_threshold": 0.5,
-                "data_collection": {"dedup_threshold": 65},
-            },
-        }
-        result = validate_config_schema(config)
-        assert result["valid"] is False
-        assert "maximum" in result["error"].lower() or "65" in result["error"]
+        assert validate_config_schema(config)["valid"] is True
+        assert config_check.check(config, get_config_schema())[1] == []
 
     def test_valid_data_collection_passes_validation(self):
         """A valid data_collection config passes schema validation."""

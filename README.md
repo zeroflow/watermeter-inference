@@ -81,7 +81,7 @@ The compose file uses the image tag `dev`, the latest state of `main`, because t
 
 Home, the last page of the setup and the model list on the Training page say when a start model is in use. This is a note: it does not turn on the problem sensor and changes nothing in Home Assistant.
 
-- **The way out.** Enter the value of the meter, label images of it, train a model and activate it. A start model is often sure of a wrong digit, and only uncertain images are saved by themselves. So select images on Home to send them to labelling, or switch on `inference.data_collection`. The note then disappears.
+- **The way out.** Enter the value of the meter, label images of it, train a model and activate it. A start model is often sure of a wrong digit, and only uncertain images are saved by themselves. So select images on Home to send them to labelling, or [collect images](#collecting-images) of all readings. The note then disappears.
 - **How a start model is recognised.** By the content of its `.bin` file. So copies from older versions and renamed ones are found, and a model you trained is never taken for one.
 - **The dial model** is only used, and named, while `inference.arrows_mode` is `model`. New installs start with `calibrated`, which needs no model.
 - **After the value was entered,** readings count as usual, but they cannot move the value by 0.5 m³ or more, however often they agree: that looks like a misread digit. The value stays, and the problem sensor turns on after the usual limits. If the water was really used, for example while the app was off, enter the value once.
@@ -238,7 +238,7 @@ The app stores the accepted value in the data directory (`/data`), so that it ca
 - **After a restart with a full disk** the older value counts, and the problem stays on. The next accepted reading corrects it; if you had set or reset the value, do it again.
 - **Upgrading.** Earlier versions only wrote this to the log, and setting the value was answered as successful. If the problem appears after the update, the fault was there before.
 
-Statistics are less important: if `metrics.json`, `failure_history.json` or `collection_counts.json` is damaged, it is renamed to `<name>.damaged`, the log says so, and its numbers start again at zero. You can delete the renamed file. If the log file set in `logging.file` cannot be opened, the app uses the container log only and says so there.
+Statistics are less important: if `metrics.json` or `failure_history.json` is damaged, it is renamed to `<name>.damaged`, the log says so, and its numbers start again at zero. You can delete the renamed file. If the log file set in `logging.file` cannot be opened, the app uses the container log only and says so there.
 
 ### The First Value
 
@@ -467,6 +467,18 @@ If new images cannot be saved, for example because the disk is full, the page sa
 
 For a quarter of a second after a new image appears, entries are ignored, so a double tap does not label an image you have not seen.
 
+### Collecting images
+
+Images of uncertain readings are saved by themselves, at most one per hour and position. To collect images of all readings, set `inference.data_collection.enabled: true` in the configuration and restart the container. The images appear on the Label page with the value that was read as a suggestion.
+
+- **What is kept.** An image is left out only if there is already one of the same digit or dial, with the same reading, that looks the same. So a standing meter adds nothing. In a test with one reading per minute, 15 hours gave 132 dial images and 6 digit images, about 4 MB per day. A camera with more noise gives more.
+- **No limit per class.** `quota_per_class` and `dedup_threshold` have no effect any more and can stay in the configuration. `dedup_enabled: false` keeps every image: over 100 MB and thousands of images a day at one reading per minute.
+- **Disk space.** The collection pauses while less than 2 GB is free where the training images are, and the Label page says so. Readings go on, and uncertain images are still saved.
+- **Starting again.** A view that you labelled or deleted is not collected a second time. If you empty the folder to start over, restart the container.
+- **Dials.** The file name keeps the exact reading, such as 3.47, and the page suggests the class 3.4. Regression models are trained with the exact value if you accept the suggestion, classification models with the class.
+
+**Upgrading.** Nothing is moved or deleted, and starting the container no longer deletes images that look similar. Dial images that an earlier version collected have labels that are 0.05 too low on average. If you go back to an earlier version, switch the collection off and set `low_confidence.dedup_enabled: false` first: its clean-up at the start deletes most of the collected images otherwise. Classification models for dials with steps of 0.1 or 0.2 were trained with some images in the class below; train them again to correct that.
+
 ## Key API Endpoints
 
 All endpoints below except `/health` need a logged-in session (see [Authentication](#authentication)).
@@ -616,7 +628,8 @@ watermeter/
 ├── synthetic_generator.py    # Synthetic training data generation
 ├── oneshot.py                # One-shot CLI inference mode
 ├── photo_master.py           # Camera image acquisition
-├── image_hash.py             # Perceptual hashing for dedup
+├── data_collector.py         # Collects images of all readings for the training
+├── image_filter.py           # Which training images are duplicates
 ├── routes/                   # FastAPI route modules
 │   ├── config.py             # Config CRUD
 │   ├── label.py              # Labeling endpoints

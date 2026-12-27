@@ -159,7 +159,7 @@ Persistent data is stored in separate volume mounts:
 **`./data/` directory:**
 - `state.json` - Last reading and application state
 - `state.json.damaged` - A state file that could not be read, kept until the next value is stored
-- `metrics.json`, `failure_history.json`, `collection_counts.json` - Statistics. A damaged file
+- `metrics.json`, `failure_history.json` - Statistics. A damaged file
   is renamed to `<name>.damaged` and starts again; the renamed one can be deleted
 - `auth.json` - Admin password hash and session secret (mode 600). Keep `/data` on a
   volume: without it the setup page returns after every container recreate.
