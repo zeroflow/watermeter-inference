@@ -5,8 +5,10 @@ initialised twice in one process, and a swapped module leaks into every test tha
 """
 
 import asyncio
+import shutil
 import socket
 import sys
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import cv2  # noqa: F401 - imported once, before anything else can import it partially
@@ -43,6 +45,8 @@ def isolate_outside_world(monkeypatch):
     monkeypatch.setattr(url_guard, '_lookup', _lookup_without_dns)
     # Nothing may end the test process
     monkeypatch.setattr(recognition, '_exit', MagicMock(side_effect=AssertionError('the process would have ended')))
+    # Collecting pauses on a nearly full disk: the result must not depend on the machine
+    monkeypatch.setattr(shutil, 'disk_usage', lambda _path: SimpleNamespace(total=10**12, used=0, free=10**12))
     for name in ('MQTT_USERNAME', 'MQTT_PASSWORD'):  # the shell of the developer can have them
         monkeypatch.delenv(name, raising=False)
 
