@@ -8,9 +8,11 @@ from pathlib import Path
 import pytest
 
 from watermeter.config_utils import load_config_string, validate_config_schema
+from watermeter.dial_fit import Contradiction
 from watermeter.health import ALIGNMENT_TEXTS, HealthSnapshot, evaluate, format_age, limits_from_config
 
 NOW = datetime(2026, 11, 5, 12, 0, 0)
+A1_OFF = Contradiction("A1", "A2", 0.4, "0.1")
 CYCLIC = {"trigger": {"mode": "cyclic", "cyclic_interval": 60}}
 MQTT = {"trigger": {"mode": "mqtt"}}
 HEALTHY = HealthSnapshot(
@@ -81,6 +83,10 @@ def ago(**kwargs):
         # Never accepted, or reset: the age counts from the start or the reset
         ({"reading_age_s": None}, CYCLIC, "reading_too_old", "3 d"),
         ({"reading_age_s": None, "reset_age_s": ago(minutes=10)}, CYCLIC, "ok", ""),
+        ({"reading_age_s": None, "ready_s": ago(minutes=2)}, CYCLIC, "ok", ""),
+        ({"reading_age_s": None, "ready_s": ago(minutes=31)}, CYCLIC, "reading_too_old", "31 min"),
+        ({"reading_age_s": ago(days=2), "ready_s": ago(minutes=4)}, CYCLIC, "ok", ""),
+        ({"reading_age_s": ago(days=2), "ready_s": ago(minutes=5)}, CYCLIC, "reading_too_old", "2 d"),
         ({"reading_age_s": None, "reset_age_s": ago(minutes=40)}, CYCLIC, "reading_too_old", "40 min"),
         # Grace period after a start; other failures are reported at once
         ({"reading_age_s": ago(days=2), "uptime_s": ago(minutes=4)}, CYCLIC, "ok", ""),
@@ -91,7 +97,22 @@ def ago(**kwargs):
             "pipeline_failed",
             "",
         ),
+        (
+            {"dials_contradict": Contradiction("A2", "A3", 0.41, "0.01")},
+            CYCLIC,
+            "dials_contradict",
+            "A2 has contradicted A3 by 0.41 in the last 10 readings, so the value can be wrong by 0.01 m³.",
+        ),
         # Order of priority
+        ({"dials_contradict": A1_OFF, "reading_age_s": ago(minutes=31)}, CYCLIC, "reading_too_old", ""),
+        ({"dials_contradict": A1_OFF, "consecutive_rejections": 10}, CYCLIC, "rejected_repeatedly", ""),
+        (
+            {"dials_contradict": A1_OFF, "pipeline_status": "FAILED", "failure_stage": "camera"},
+            CYCLIC,
+            "pipeline_failed",
+            "camera",
+        ),
+        ({"dials_contradict": A1_OFF, "storage_error": "disk full"}, CYCLIC, "dials_contradict", ""),
         (
             {
                 "setup_missing": "x",

@@ -11,7 +11,9 @@ Calibration (once, from archived raw frames, all in crop pixel coordinates):
 2. Scale ticks = dark radial blobs on the outer ring -> ellipse (perspective) + tick angles.
 3. Pivot = least-squares intersection of the per-frame needle axes. Dials whose needle barely moved
    (ill-conditioned) get their pivot from a radial parallax model fitted on the other dials:
-   ``shift = s * (V - position)``, V being the camera's nadir point in the image.
+   ``shift = s * (V - position)``, V being the camera's nadir point in the image. A pivot set by hand feeds
+   the model only if its own dial was not measured: an error in it would move the other dials too, and the
+   offset would hide that on the images of the calibration.
 4. Offsets = per-dial residual angle offsets from cross-arrow consistency (geared dials:
    ``10 * frac(slow) == fast``), the fastest dial anchoring the chain.
 
@@ -44,6 +46,10 @@ MAX_PIVOT_CONDITION = 20.0  # needle-axis system worse than this -> pivot from t
 MIN_TICKS = 5
 MAX_BACKGROUND_FRAMES = 60
 DEFAULT_TIP_PERCENTILE = 95.0
+MAX_OVERRIDE_SHIFT = 0.1  # dial units: measured pivots differ by up to 0.07 between parts of a dial
+SEEN_FRAMES, SEEN_SHARE = 3, 0.01  # the needle was seen near a number in at least so many images
+# A new calibration is refused if a dial contradicts the next one by so much more, and by so much at all
+WORSE_BY, WORSE_FROM = 0.05, 0.1
 
 
 class CalibrationError(Exception):
@@ -381,6 +387,34 @@ def cross_arrow_mae(values: np.ndarray) -> float | None:
     return float(np.mean(np.abs(res))) if len(res) else None
 
 
+def pair_contradictions(values: np.ndarray, ids: list, min_frames: int = 10) -> dict[str, float]:
+    """Mean absolute cross-arrow residual of each dial but the fastest (columns slow -> fast)."""
+    res = {rid: _pair_residuals(values, p) for p, rid in enumerate(ids[:-1])}
+    return {rid: float(np.mean(np.abs(r))) for rid, r in res.items() if len(r) >= min_frames}
+
+
+def numbers_seen(values: np.ndarray) -> list[int]:
+    """The numbers of the scale near which the needle stood in more than a few images."""
+    values = values[np.isfinite(values)]
+    counts = np.bincount(np.floor(values + 0.5).astype(int) % 10, minlength=10)
+    return [int(n) for n in np.flatnonzero(counts >= max(SEEN_FRAMES, SEEN_SHARE * len(values)))]
+
+
+def fits_worse(report: dict) -> str | None:
+    """Why the present calibration has to stay, from the comparison in the report of a new one, or None."""
+    for rid, pair in ((report.get("previous") or {}).get("dials") or {}).items():
+        before, after = pair["before"], pair["after"]
+        if after >= WORSE_FROM and after - before > WORSE_BY:
+            by_hand = report["dials"].get(rid, {}).get("pivot_source") == "manual"
+            cause = f"The centre of {rid} was set by hand and can be the cause. " if by_hand else ""
+            return (
+                f"it fits worse than the present one, which stays. {rid} contradicts the next dial by {after:.2f} on "
+                f"average, with the present calibration by {before:.2f}. {cause}To use a new calibration in any case, "
+                f"{'select “Use automatic centre” for' if by_hand else 'set the centre of the needle of'} {rid}."
+            )
+    return None
+
+
 def fit_offsets(values: np.ndarray, max_abs: float = 0.2, min_frames: int = 30) -> tuple[list, list]:
     """Per-dial offsets that make geared dials consistent; the fastest dial (last column) stays fixed.
 
@@ -437,11 +471,14 @@ def calibrate_dials(
     min_offset_frames: int = 30,
     pivot_overrides: dict | None = None,
     progress: Callable[[str, int, int], None] | None = None,
+    previous: dict | None = None,
 ) -> tuple[dict, dict]:
     """Calibrate every dial from frame-aligned crop lists (``crops_by_id[id][i]`` = frame i).
 
     ``pivot_overrides`` ({roi_id: {"pivot": [x, y], "roi": {...}}}) replace the estimated pivot of a dial
-    (``pivot_source: "manual"``) as long as the dial's ROI is unchanged; they also feed the parallax model.
+    (``pivot_source: "manual"``) as long as the dial's ROI is unchanged. They feed the parallax model only if the
+    pivot of their dial could not be measured.
+    ``previous`` ({roi_id: DialCalibration}) is measured on the same frames for the comparison in the report.
     ``progress(stage, done, total)`` is called once per measured dial (stage ``"measure"``).
 
     Returns:
@@ -473,6 +510,7 @@ def calibrate_dials(
         sx, sy = w / roi["width"], h / roi["height"]  # crop px per normalised unit = aligned image size
         return np.array([(roi["x"] + roi["width"] / 2) * sx, (roi["y"] + roi["height"] / 2) * sy]), (sx, sy)
 
+    measured = {r for r in geo if pivots[r][1] <= MAX_PIVOT_CONDITION}
     manual, ignored = {}, set()
     for rid, ov in (pivot_overrides or {}).items():
         if rid not in geo:
@@ -482,16 +520,13 @@ def calibrate_dials(
         else:
             ignored.add(rid)
             logger.warning(f"Arrow calibration: manual pivot for {rid} ignored (ROI changed since it was set)")
-    for rid, p in manual.items():
-        pivots[rid] = (np.asarray(p), 0.0)  # a manual pivot is as good as a measured one
-
-    good = [r for r in geo if r in rois and pivots[r][1] <= MAX_PIVOT_CONDITION]
-    if not good and not any(pivots[r][1] <= MAX_PIVOT_CONDITION for r in geo):
+    known = {r: np.asarray(pivots[r][0] if r in measured else manual[r]) for r in geo if r in measured or r in manual}
+    if not known:
         # without any measured pivot every dial would fall back to the scale centre, which reads worse than opencv
         raise CalibrationError(
             "the needles did not turn enough to measure their pivots -- collect longer while water is used"
         )
-    samples = [(full_position(r)[0], np.asarray(pivots[r][0]) - np.asarray(geo[r]["centre"])) for r in good]
+    samples = [(full_position(r)[0], known[r] - np.asarray(geo[r]["centre"])) for r in known if r in rois]
     parallax = None
     if samples:
         sizes = np.array([full_position(r)[1] for r in geo if r in rois])
@@ -499,10 +534,10 @@ def calibrate_dials(
 
     dials = {}
     for rid, g in geo.items():
-        pivot_px, cond = pivots[rid]
+        pivot_px = pivots[rid][0]
         if rid in manual:
             pivot, source = manual[rid], "manual"
-        elif cond <= MAX_PIVOT_CONDITION:
+        elif rid in measured:
             pivot, source = tuple(float(v) for v in pivot_px), "needle_axes"
         elif parallax is not None and rid in rois:
             pivot = tuple(float(v) for v in np.asarray(g["centre"]) + parallax(full_position(rid)[0]))
@@ -550,8 +585,33 @@ def calibrate_dials(
                 "offset": round(d.offset, 4),
                 "offset_raw": None if not math.isfinite(raw[j]) else round(raw[j], 4),
                 "override_ignored": rid in ignored,
+                "seen": numbers_seen(corrected[:, j]),
             }
+            if rid in manual and rid in measured:
+                off = float(np.hypot(*(np.asarray(manual[rid]) - pivots[rid][0])))
+                if off / (sum(d.ellipse_axes) / 4) * 10 / (2 * math.pi) > MAX_OVERRIDE_SHIFT:
+                    report["dials"][rid]["override_off_px"] = round(off, 1)
+    if previous:
+        report["previous"] = _compare(previous, dials, masks, corrected, cols, tip_percentile)
     return dials, report
+
+
+def _compare(previous: dict, dials: dict, masks: dict, new: np.ndarray, ids: list, tip_percentile: float) -> dict:
+    """Contradictions of the previous calibration and of the new one (``new``: its values) on the same frames."""
+    old = np.full(new.shape, np.nan)
+    for j, rid in enumerate(ids):
+        dial = previous.get(rid)
+        if dial is None or rid not in dials or not _same_roi(dial.roi, dials[rid].roi):
+            continue
+        if any(abs(a - b) > 2 for a, b in zip(dial.crop_size, dials[rid].crop_size)):
+            continue
+        for i, mask in enumerate(masks[rid]):
+            value, _ = measure(mask, dial, tip_percentile)
+            old[i, j] = np.nan if value is None else value
+    before, after = pair_contradictions(old, ids), pair_contradictions(new, ids)
+    pairs = {rid: {"before": round(before[rid], 4), "after": round(after[rid], 4)} for rid in before if rid in after}
+    complete = len(pairs) == len(ids) - 1  # the average of other dials says nothing about the new one
+    return {"dials": pairs, "mae": cross_arrow_mae(old) if complete else None}
 
 
 # --- persistence + archive runner ---------------------------------------------------------------
@@ -581,6 +641,15 @@ def load_calibration(path) -> dict:
     return {rid: DialCalibration.from_dict(d) for rid, d in doc["dials"].items()}
 
 
+def load_previous(path) -> dict | None:
+    """The present calibration for the comparison with a new one, or None if there is none that can be read."""
+    try:
+        return load_calibration(path)
+    except Exception as e:  # any damage: a new calibration repairs it
+        logger.info(f"Arrow calibration: nothing to compare with ({e})")
+        return None
+
+
 def load_pivot_overrides(path) -> dict:
     """Manual pivot overrides stored with a calibration ({} without file or key)."""
     try:
@@ -596,6 +665,7 @@ def calibrate_from_archive(
     reference_path=None,
     pivot_overrides: dict | None = None,
     progress: Callable[[str, int, int], None] | None = None,
+    previous: dict | None = None,
 ):
     """Calibrate from archived whole images, cropped exactly like production does.
 
@@ -649,4 +719,5 @@ def calibrate_from_archive(
         tip_percentile=cal_cfg.get("tip_percentile", DEFAULT_TIP_PERCENTILE),
         pivot_overrides=pivot_overrides,
         progress=progress,
+        previous=previous,
     )

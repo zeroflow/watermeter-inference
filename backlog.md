@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-147
+Next ID: BL-154
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -219,7 +219,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Persona**: Priya (IoT Startup Dev)
   - **Effort**: M
 
-- **BL-72** `idea` — **Accessibility improvements (WCAG)**: multiple failures — skip-to-content link, focus-visible styles, accessible ROI canvas, non-color-only confidence indicators. Partly covered 2026-12-25: visible focus on every control, contrast checked by a test, words beside every colour, names for icons and images, coordinates of the regions as fields beside the canvas. Open: a link that skips the navigation, and a check with a real screen reader. From the review, for that check: 12 status lines on the ROI page are hidden while empty, so their first text may not be announced (A11Y-9); "No architecture found" and "Searching" on the Training page are in no status line (A11Y-10); the error after a wrong password is not tied to the field, and the setup page names the minimum of 8 characters only after a shorter password was refused (A11Y-14).
+- **BL-72** `idea` — **Accessibility improvements (WCAG)**: multiple failures — skip-to-content link, focus-visible styles, accessible ROI canvas, non-color-only confidence indicators. Partly covered 2026-12-25: visible focus on every control, contrast checked by a test, words beside every colour, names for icons and images, coordinates of the regions as fields beside the canvas. Open: a link that skips the navigation, and a check with a real screen reader. From the review, for that check: 12 status lines on the ROI page are hidden while empty, so their first text may not be announced (A11Y-9); the error after a wrong password is not tied to the field, and the setup page names the minimum of 8 characters only after a shorter password was refused (A11Y-14).
   - WCAG 2.4.1, 1.4.1, 4.1.3 compliance
   - **Persona**: Maya (UX)
   - **Effort**: M
@@ -353,8 +353,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `auth.py`
 - **BL-121** `idea` — **A hanging test on the ROI page ends the app only at the next reading**: only the reading loop checks whether the recognition hangs. With `trigger.mode: mqtt` and rare triggers, neither the problem nor the restart comes before the next trigger (found by reading the code).
   - **Ref**: `_restart_if_recognition_hangs` in `watermeter_service.py`, `recognition.py`
-- **BL-122** `idea` — **`.hashes.json` is written in place**: a full disk or a kill during writing cuts the file off. It then counts as empty, so near-duplicates of the images from before are saved again (found by reading the code). Write it like the files under `/data`.
-  - **Ref**: `image_hash.py`, `write_json` in `json_files.py`
+- **BL-122** `done` — **`.hashes.json` is written in place**: a full disk or a kill during writing cuts the file off. It then counts as empty, so near-duplicates of the images from before are saved again (found by reading the code). Write it like the files under `/data`. Done 2026-12-27 by `collect-many-images`: the file is no longer used.
 - **BL-123** `idea` — **A network drive under `/training` that is gone blocks the readings**: training images are saved after the value was published, but the reading waits for it. If the drive does not answer at all, no further reading starts, and health reports it only after the age limit (found by reading the code).
   - **Ref**: `_read_once` in `watermeter_service.py`, `training_images.py`
 - **BL-124** `idea` — **The confirmation for a jump of the rate never triggers**: `confirmation.max_rate_jump_factor` has no effect, because the new value is already applied when the flow since the previous value is calculated, so it is always 0. The check itself works with the state from before (tried both). Pass it the value and the time from before.
@@ -371,9 +370,9 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `.wm-switch` and `.wm-bars` in `static/zaehlwerk.css`
 - **BL-130** `idea` — **Stumbling blocks in the ROI setup** (review U4, U5, U18): the first "Draw" button is already active, so pressing it switches drawing off. On a phone the number of digits is out of sight, and "Every region is drawn" appears after three digits on a meter with five; saving that gives wrong place values. A reload during the setup opens step 1 instead of the first open step, and boxes that were not saved are gone.
   - **Ref**: `static/roi-config.js`
-- **BL-131** `idea` — **Unclear texts in the status of Home** (review U8, U9, U10, U16, U17, U19): a camera that is down adds a second entry in internal words. The headline after 10 rejections has internal text and can name the wrong cause. Camera down and value lost together do not mention the loss. "A3 reads 3.0 ... which puts A3 near 3.05" does not tell what is wrong. The same two sentences repeat for every uncertain position. On a phone, two percentages side by side run together.
+- **BL-131** `idea` — **Unclear texts in the status of Home** (review U8, U10, U16, U19): a camera that is down adds a second entry in internal words. Camera down and value lost together do not mention the loss. "A3 reads 3.0 ... which puts A3 near 3.05" does not tell what is wrong. The headline after 10 rejections and the repeated sentences (U9, U17) are solved in `enter-value-on-home`, except in the message for Home Assistant, which still has internal text. On a phone, two percentages side by side run together.
   - **Ref**: `reading_view.py`, `health.py`, `templates/status_fragment.html`
-- **BL-132** `idea` — **The advice of Home leads to settings that are hard to find** (review U11, U15): "Enter the value on the Config page" has no link, and the field is at the bottom below the editor. `health.max_reading_age_minutes` is only named, and the user has to find it in the YAML text. Link to the field, move it up, and offer the limit as a setting.
+- **BL-132** `idea` — **The advice of Home leads to a setting that is hard to find** (review U15): `health.max_reading_age_minutes` is only named, and the user has to find it in the YAML text. Offer the limit as a setting. The way to the value (U11) is solved in `enter-value-on-home`.
   - **Ref**: `reading_view.py`, `health.py`, `templates/config_editor.html`
 - **BL-133** `idea` — **System messages in the camera and MQTT tests** (review U12): for example "[Errno 111] Connection refused" or "Name or service not known", also for an address that starts with `mqtt://`. Say it in plain words, and remove or name the prefix.
   - **Ref**: `describe_fetch_error` in `url_guard.py`, `routes/mqtt.py`
@@ -383,7 +382,7 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `static/training.js`, `templates/training.html`
 - **BL-136** `idea` — **Some settings are ignored without a clear message** (review UP-m1, UP-m4, UP-m5): a refresh interval above 60 s from an older config falls back to 5 s, and the Config page does not name the limit. A wrong `trigger.mode` or `inference.arrows_mode` is accepted without a note. With the same key twice the service runs, but the editor shows only line and column and not the text, so it cannot be corrected there.
   - **Ref**: `config_check.py`, `refresh_interval` in `config_utils.py`, `get_config` in `routes/config.py`
-- **BL-137** `idea` — **A new install without a broker never reads by itself** (review UP-m7): `trigger.mode` is `mqtt` in the shipped config, and nothing in the setup says so. The health result says "The reading is current" although there was no reading yet, for up to 12 hours.
+- **BL-137** `idea` — **A new install without a broker never reads by itself** (review UP-m7): `trigger.mode` is `mqtt` in the shipped config. Since `enter-value-on-home` the setup offers to skip MQTT, which switches to a fixed interval; whoever leaves the setup before that step still gets no reading. The health result says "The reading is current" although there was no reading yet, for up to 12 hours.
   - **Ref**: `config.yaml`, `health.py`, the MQTT step in `static/roi-config.js`
 - **BL-138** `idea` — **Gaps in the installation documents** (review UP-m6, UP-m8, UP-m9, UP-m11, UP-m12, UP-m13):
   - `.env.example`: names the page `/config` instead of `/config-editor`, does not say that the MQTT variables work only after their lines in the compose file are uncommented, calls `RENDER_GROUP` documentation only although the GPU file uses it, and lacks `PUID` and `PGID`.
@@ -408,3 +407,20 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `calibrate_dials` in `arrow_calibration.py`, `lacks_needle` in `calibrated_arrows.py`
 - **BL-146** `idea` — **Repeated camera images count for the calibration target**: with a reading every minute and a picture every 5 minutes, a target of 20 images is reached with 4 different ones. The default of 24 hours is not affected much.
   - **Ref**: `on_frame` in `calibration_session.py`
+- **BL-147** `idea` — **Home does not count incomplete readings that are rejected**: if every reading is refused because a digit is not clear, the status says "The last reading was rejected" also after several of them. Only complete readings that are rejected are counted there. Name the number in both cases.
+  - **Ref**: `_rejected` in `reading_view.py`
+- **BL-148** `done` — **The collection of training images drops different dial positions as duplicates**: the check compares with every waiting image, also of other dials and positions. In a test with images of one meter it kept 22 of 1168 images and 22 of 91 positions. Compare only images of the same dial at the same position. The clean-up at the start has the same fault. Images that were deleted or labelled otherwise still count towards the limit per class. Done 2026-12-27 by `collect-many-images`: a new filter for all places, no limit per class, no clean-up at the start.
+  - **Ref**: `data_collector.py`, `image_filter.py`
+- **BL-149** `done` — **Dial labels are cut off, not rounded**: a reading of 3.47 is collected as 3.4, so labels are 0.05 too low on average, and a regression model learns that. Round for regression; check what discrete models with floored classes need before changing it. Done 2026-12-27 by `collect-many-images`: the class stays cut off for discrete models, the file name keeps the exact reading for regression.
+  - **Ref**: `labelled_dial_value` in `image_filter.py`
+- **BL-150** `done` — **Dial images labelled by the calibration**: with calibrated dials, the raw archive (`alignment.archive_raw_images`) becomes labelled training images without work by hand. Done 2026-12-27 by `label-by-calibration`: a button on the Training page; dials that contradict the next faster one by more than 0.1 are left out; the images carry `_by=calibration-<time>` in their name and can be deleted together.
+  - **Ref**: `archive_labels.py`, `routes/archive_labels.py`
+
+- **BL-151** `idea` — **MobileNetV4 does not learn to read dials**: with our training settings `mobilenetv4_conv_small` read dials far worse than other architectures, and `mobilenetv4_conv_medium` learned nothing from the first epoch on. Digits were not tried. Find the cause (learning rate, normalisation, precision), then decide about suggesting them again.
+
+- **BL-152** `idea` — **Labels of slow dials from the faster dial**: the fraction of a slow dial follows from the next faster one, ten times more exactly than from the calibration. Labels could use that instead of leaving a dial out (`label-by-calibration`, design D3). It assumes needles without play and hides a calibration that is wrong, so the page would still have to say so.
+  - **Ref**: `judge` in `archive_labels.py`
+
+- **BL-153** `idea` — **Use the last value when a dial stands between two digits**: if a dial contradicts the next faster one by 0.35 or more, two digits are possible, and `calculate_total` could take the one closer to the last value. Simulated with a calibration that is off by up to 0.54: accepted wrong values fall from 22.7 % to 0 % at 0.5 litres per reading, from 8.8 % to 0 % at 10 litres, and from 15.7 % to 7.1 % with 0.09 m³ used during a gap of 3 hours.
+  - **Why not now**: it only acts while a calibration is badly off, which `calibrate-slow-dials` prevents and reports. After a gap it guesses, a wrong last value could hold itself, and it needs rules for gaps like those for the whole number.
+  - **Ref**: `openspec/changes/calibrate-slow-dials/design.md` (D6)

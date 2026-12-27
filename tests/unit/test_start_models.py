@@ -20,7 +20,7 @@ from watermeter.start_models import active_start_models, is_start_model
 
 ROOT = Path(__file__).resolve().parents[2]
 SHIPPED = {t: next((ROOT / "pretrained" / t).glob("*.xml")) for t in ("digits", "arrows")}
-ENTER = "nter the value of the meter on the Config page"
+ENTER = "nter the value of the meter"
 MISREAD = {"digits": ("0", "8", "8"), "dials": dials(33.333)}  # the meter stands at 33.333
 
 
@@ -88,6 +88,7 @@ def test_dial_model_counts_only_if_it_reads(tmp_path):
     inference = {"digits_model": str(own_model(tmp_path / "d")), "arrows_model": str(install(tmp_path / "a", "arrows"))}
     assert active_start_models({"inference": inference}) == ("arrows",)
     assert active_start_models({"inference": {**inference, "arrows_mode": "model"}}) == ("arrows",)
+    assert active_start_models({"inference": {**inference, "arrows_mode": "unknown"}}) == ("arrows",)  # it reads
     for mode in ("opencv", "calibrated"):
         assert active_start_models({"inference": {**inference, "arrows_mode": mode}}) == ()
     assert active_start_models({}) == active_start_models({"inference": None}) == ()
@@ -255,7 +256,8 @@ def test_home_shows_the_note_beside_the_status(test_client, mock_service):
     mock_service.reading_view.return_value = view(make_state(), value=None, start_models=("digits",))
     page = test_client.get("/api/status/html").text
     assert page.count('class="wm-status') == 1 and "start-models" in page
-    for target in ("/config-editor", "/label", "/training"):
+    assert 'id="enter-value"' in page and "After you have entered the value" in page
+    for target in ("/label", "/training"):
         assert f'href="{target}"' in page
     mock_service.reading_view.return_value = view(make_state())
     assert "start-models" not in test_client.get("/api/status/html").text
@@ -272,8 +274,10 @@ def test_end_of_the_setup(test_client, mock_service, tmp_path):
     assert "three readings in a row agree" in text and "start model" not in text
     mock_service.config["inference"] = {"digits_model": str(install(tmp_path / "models"))}
     section, text = complete()
-    assert ENTER in text and "start model" in text and "agree" not in text
-    assert 'href="/config-editor"' in section and 'href="/label"' in section and 'href="/training"' in section
+    assert "enter the value that your meter shows" in text and "start model" in text and "agree" not in text
+    links = re.findall(r'href="([^"]+)"', section)
+    assert links[0] == "/", "the value comes first, and Home asks for it"
+    assert 'href="/label"' in section and 'href="/training"' in section
 
 
 def test_model_list_marks_start_models(test_client, mock_service, tmp_path, monkeypatch):

@@ -81,7 +81,8 @@ def test_benchmark_of_a_regression_model_reports_no_confidence(tmp_path, monkeyp
     """It would take four more runs per image; the output of the model alone says nothing about it."""
     from watermeter import training_manager
 
-    image = tmp_path / "5.0.jpg"
+    image = tmp_path / "5.0" / "a.jpg"
+    image.parent.mkdir()
     Image.new("RGB", (16, 16)).save(image)
     monkeypatch.setattr(training_manager, "Path", lambda path: tmp_path if "ground_truth" in str(path) else path)
 

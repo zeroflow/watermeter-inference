@@ -25,7 +25,7 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 - **AI-Powered Reading**: Digit classification and analog arrow regression using OpenVINO inference; supports CPU and Intel GPU
 - **Calibrated Arrow Reading** (`inference.arrows_mode: calibrated`, the setting of new installs, switchable on the ROI page): geometric needle reading around the calibrated pivot (parallax-corrected), interpolated between the detected scale ticks. The **Calib** tab collects frames (duration or frame target), calibrates automatically, shows a per-dial overlay preview and lets you correct the centre of a needle
 - **Live Dashboard**: The accepted reading as meter rollers with the camera image and raw value below each digit and dial. One status line says whether the value counts, what is unusual and what to do. Light and dark theme, usable on a phone
-- **Model Training**: Built-in web UI backed by PyTorch and timm; 16 architectures across 3 tiers; training queue with auto-benchmark after each job
+- **Model Training**: Built-in web UI backed by PyTorch and timm; seven suggested architectures in three groups and a search over about 900 more, each with its size and an explanation; training queue with auto-benchmark after each job
 - **Smart Validation**: Digits and dials are checked against each other, and every reading against the last value and the possible flow
 - **MQTT Integration**: Publishes readings and status to Home Assistant via paho-mqtt v2; supports MQTT Discovery (20 entities auto-configured)
 - **Benchmarking**: Evaluate models against labeled ground truth datasets; persistent benchmark results per model
@@ -71,7 +71,9 @@ On first run the container will:
 > [!IMPORTANT]
 > **Do not trust the readings of the start models.** They were trained on synthetic images and are only meant for collecting the first images. On one real meter they got about 4 of 10 digits right, and some wrong ones with high confidence, so a wrong value can be sent to Home Assistant. Before you use the value: label images of the digits on the Label page, train your own digit model on the Training page and activate it. The dials need no model, but [a calibration](#calibrating-the-dials).
 
-After the setup, enter the value of your meter on the Config page. As long as the digits are read by a start model, there is no [first value](#the-first-value) without it. With your own model it can take a while without it. Then start the [calibration of the dials](#calibrating-the-dials) on the Calib page: it collects images for about a day and runs by itself.
+The last step of the setup, MQTT, can be skipped if you do not use Home Assistant or want to [set it up later](#mqtt-connection).
+
+After the setup, open Home and select *Enter the value*. The field contains what the camera read: compare every digit with your meter and correct what is wrong. As long as the digits are read by a start model, there is no [first value](#the-first-value) without it. With your own model it can take a while without it. Then start the [calibration of the dials](#calibrating-the-dials) on the Calib page: it collects images for about a day and runs by itself.
 
 The compose file uses the image tag `dev`, the latest state of `main`, because there is no release yet. `docker compose pull && docker compose up -d` updates it.
 
@@ -79,7 +81,7 @@ The compose file uses the image tag `dev`, the latest state of `main`, because t
 
 Home, the last page of the setup and the model list on the Training page say when a start model is in use. This is a note: it does not turn on the problem sensor and changes nothing in Home Assistant.
 
-- **The way out.** Enter the value of the meter, label images of it, train a model and activate it. A start model is often sure of a wrong digit, and only uncertain images are saved by themselves. So select images on Home to send them to labelling, or switch on `inference.data_collection`. The note then disappears.
+- **The way out.** Enter the value of the meter, label images of it, train a model and activate it. A start model is often sure of a wrong digit, and only uncertain images are saved by themselves. So select images on Home to send them to labelling, or [collect images](#collecting-images) of all readings. The note then disappears.
 - **How a start model is recognised.** By the content of its `.bin` file. So copies from older versions and renamed ones are found, and a model you trained is never taken for one.
 - **The dial model** is only used, and named, while `inference.arrows_mode` is `model`. New installs start with `calibrated`, which needs no model.
 - **After the value was entered,** readings count as usual, but they cannot move the value by 0.5 m³ or more, however often they agree: that looks like a misread digit. The value stays, and the problem sensor turns on after the usual limits. If the water was really used, for example while the app was off, enter the value once.
@@ -94,11 +96,17 @@ New installs read the dials by the colour of their needles (`inference.arrows_mo
 - **Until then** Home says that the dials are not calibrated. The dials are read around the centre of their boxes, so the cross of each box should lie on the centre of the needle. The value can be 0.1 m³ or more off, also in Home Assistant, and Home may say that dials contradict each other. The problem sensor stays off, because readings count.
 - **How good it is.** Measured on one real meter, with about 900 images each for calibration and test. The shipped dial model gave a wrong value (more than 0.015 m³ off) in 73 % of the images. Without a calibration it was none with the boxes of this meter, but dials contradicted each other in 43 %. With 48 other, slightly shifted boxes, up to 88 % were wrong in the worst one, and 6 % on average. After the calibration it was at most 1 % with each of these boxes.
 - **If it fails,** for example because hardly any water was used, the Calib page says why and the dials are read as before. Collect again for longer. If a single dial fails, check that its box shows the whole scale.
+- **The slowest dial** turns by a part of a turn only in a day, so its centre is calculated from the other dials. The Calib page says near which numbers its needle was seen. Elsewhere it can be read about 0.1 off, up to 0.22 in the worst case of a test on one meter. The value becomes wrong at 0.5.
+- **Set centre** is a way out if the automatic centre is wrong, for example because print has the colour of the needle. Look at the cross in the image first. If a needle turned enough to be measured and your centre does not match, the page says so: *Use automatic centre* returns to the measured one.
+- **New or old?** A new calibration is compared with the present one in the same images. If a dial then contradicts the next one clearly more, the present one stays, and the page says why. After *Set centre* or *Use automatic centre* the new one is used in any case. The comparison knows nothing about parts of the scale that the images do not show. `scripts/calibrate_arrows.py --compare FILE` compares without changing anything.
+- **When it does not fit any more.** Home says so when a dial has contradicted the next one by 0.2 or more in 10 readings in a row. The value is not affected yet. Calibrate again: if a centre was set by hand, select *Use automatic centre* first, which uses the images you already have. From 0.35 on it is a [problem](#reading-health-and-home-assistant-alerts) with the reason `dials_contradict`.
 - **After moving a box** on the ROI page, that dial is read without calibration again, and Home says so. Collected images stay usable: select *Calibrate now*.
 - **Needles that are not red.** The ROI page and Home say when hardly any needle colour is found; the values are then meaningless. Set the colour under `inference.opencv_arrows` (`hue_ranges`, from 0 to 179). Black, white or grey needles have no hue: choose *Trained model* in the Dials step of the ROI page, and [train a dial model](#start-models) on your own images.
 - **Separate images** (`images.process_separate: true`) cannot be calibrated. Choose *Trained model* there.
 
 **Upgrading.** Nothing changes: an existing `config.yaml` is not rewritten, and without the line `arrows_mode` the dials are read by the dial model as before. If you had already chosen `calibrated`, readings stay the same; Home now says when a dial is not calibrated. To switch, choose *Calibrated needle* in the Dials step of the ROI page, then calibrate. *Trained model* switches back.
+
+A stored calibration gives the same readings after an update. If it does not fit where the needles are now, Home says so after 10 readings, and the problem sensor can turn on. The most likely cause is a centre that was set by hand: earlier versions also used it to calculate the slowest dial.
 
 ## Configuration
 
@@ -129,6 +137,8 @@ The full schema is available at `/api/config/schema.json`.
 
 ### MQTT Connection
 
+**Without MQTT.** *Skip MQTT* in the MQTT step of the setup sets `trigger.mode: cyclic` and `homeassistant.enabled: false`: the app reads at the fixed interval (`trigger.cyclic_interval`, default 300 seconds), shows the value on Home and sends nothing to Home Assistant. To set it up later, select *Change* in the step *MQTT and Home Assistant* on the ROI page, enter the broker and switch on sending to Home Assistant. An install that already has a broker does not see the button.
+
 *Test connection* in the MQTT step of the ROI page logs in at the broker once. It reports success only if the broker accepts the login, and otherwise says what is wrong: login refused, login missing, no MQTT broker at this address and port, or no answer within 5 seconds. The connection of the app is not affected. Encrypted connections (TLS) are not supported.
 
 If the app itself is not connected, Home and the MQTT step show the reason of the last attempt. It never contains the user name or the password. The app keeps trying.
@@ -157,8 +167,11 @@ With `confirmation.enabled: true`, a question is sent from `confirmation.min_low
 
 What a model is follows from the model itself: a dial model with one output reads positions, every other model reads classes. Its `metadata.json` only adds the names of the classes and the image size, which are copied to `config.yaml` when you activate it.
 
+- **Active** is the model that reads at this moment. The Training page, the API and Home Assistant take it from what is loaded, not from the path in `config.yaml`. While the dials are read by the needle, no dial model is active.
+- **Selected, not in use.** The Training page says this about the model in `config.yaml` if it does not read. While the dials are read by the needle, *Select* on a dial model only saves it for later; choose *Trained model* in the Dials step of the ROI page to use it. The selected model cannot be deleted on the page, because *Trained model* needs it: select another one first.
 - **Damaged or missing `metadata.json`.** The active model goes on reading, because its classes are in `config.yaml`. A model with a damaged file stays in the list of the Training page, but can only be activated after the file was restored.
-- **A model that does not fit is refused.** That is the case if it has another number of outputs than `inference.digits_classes` or `inference.arrows_classes` has entries, or if its `metadata.json` lists other classes or another order. The last value stays, and the problem sensor turns on at once with the reason `model_refused`. Activate another model, or correct the file or the list and restart the container.
+- **A model that does not fit is refused.** That is the case if it has another number of outputs than `inference.digits_classes` or `inference.arrows_classes` has entries, or if its `metadata.json` lists other classes or another order. The last value stays, and the problem sensor turns on at once with the reason `model_refused`. Activate another model. Or correct the file and activate the model again; after correcting the list in `config.yaml`, save it on the Config page.
+- **Upgrading.** The Home Assistant sensor *Active Arrows Model* named a dial model even while the dials were read by the needle. With the first accepted reading after the update it shows "Calibrated needle" or "Needle colour" instead. Its id stays; only an automation that compares this text needs a change. In `GET /api/models`, `active_models.arrows` is then `null`, and the earlier value is in `configured_models`.
 - **Upgrading.** Earlier versions used such a model all the same and could read wrong values with full confidence. If the problem `model_refused` appears after the update, that was the case before.
 
 ## Reading Health and Home Assistant Alerts
@@ -175,13 +188,14 @@ The app decides once a minute, and after every reading, whether the displayed va
 | `reason` | When | Setting |
 |----------|------|---------|
 | `setup_incomplete` | Camera address, digit regions or models are missing | |
-| `model_refused` | The active digit or dial model exists but [cannot be used](#model-files), so no reading can run | |
+| `model_refused` | The digit or dial model in the config exists but [cannot be used](#model-files), so no reading can run | |
 | `camera_address_refused` | The camera address is [not allowed](#addresses-the-server-contacts), so no reading can run until it is changed | `images.src` |
 | `pipeline_failed`, `pipeline_stale` | The camera, the alignment or the recognition failed; `stale` after many alignment failures in a row. A [missing or damaged reference image](#reference-image-and-alignment) counts as an alignment failure, and a recognition that does not answer for 2 minutes [restarts the app](DOCKER.md#restarts) | `alignment.max_consecutive_failures` |
 | `value_lost` | The stored meter value could not be read at the start, see [Lost value](#the-first-value). Reported at once | |
 | `image_repeated` | The camera has sent exactly the same image for longer than the limit of `reading_too_old`, so it probably takes no pictures any more. Ends with the first new image, see [Repeated images](#repeated-images) | `health.max_reading_age_minutes` |
 | `rejected_repeatedly` | 10 readings in a row were rejected. A repeated image counts once | `health.max_consecutive_rejections` |
 | `reading_too_old` | No reading was accepted for 3 reading intervals (at least 30 minutes), or for 12 hours if `trigger.mode` is `mqtt`. While a [doubtful step](#doubtful-steps) waits, the time counts from its first reading | `health.max_reading_age_minutes` |
+| `dials_contradict` | With calibrated dials: a dial has contradicted the next faster one by 0.35 or more in 10 readings in a row, so the value can be wrong. Readings are still accepted. [Calibrate again](#calibrating-the-dials) | |
 | `value_not_stored` | The value, or a reset, could not be stored, for example because the disk is full. Reported at once, see [Value not stored](#value-not-stored) | |
 
 A single failed reading already turns the problem sensor on, so let automations wait. Two examples (adjust the entity ids to your device name):
@@ -227,17 +241,17 @@ Two pictures of a live camera are never exactly the same, even if the meter stan
 The app stores the accepted value in the data directory (`/data`), so that it can go on after a restart. If that fails, readings go on and Home Assistant gets the right value, but the problem `value_not_stored` is on: a restart would bring back an older value, or none.
 
 - **What to do.** The message names the cause. `No space left on device`: free some space on the disk of the data directory. `Read-only file system` or `Permission denied`: make the directory writable for the user of the container, see `PUID` and `PGID` in [DOCKER.md](DOCKER.md). Then do nothing: the app tries again after every reading, accepted or not, and the problem ends by itself. Avoid a restart before that.
-- **Setting or resetting the value** in the meantime works, but the Config page shows an error, because a restart would undo it. `/api/set-value` and `/api/reset` answer with status 500 and `"applied": true`. You do not have to enter it again once there is space.
+- **Setting or resetting the value** in the meantime works, but the page shows an error, because a restart would undo it. `/api/set-value` and `/api/reset` answer with status 500 and `"applied": true`. You do not have to enter it again once there is space.
 - **After a restart with a full disk** the older value counts, and the problem stays on. The next accepted reading corrects it; if you had set or reset the value, do it again.
 - **Upgrading.** Earlier versions only wrote this to the log, and setting the value was answered as successful. If the problem appears after the update, the fault was there before.
 
-Statistics are less important: if `metrics.json`, `failure_history.json` or `collection_counts.json` is damaged, it is renamed to `<name>.damaged`, the log says so, and its numbers start again at zero. You can delete the renamed file. If the log file set in `logging.file` cannot be opened, the app uses the container log only and says so there.
+Statistics are less important: if `metrics.json` or `failure_history.json` is damaged, it is renamed to `<name>.damaged`, the log says so, and its numbers start again at zero. You can delete the renamed file. If the log file set in `logging.file` cannot be opened, the app uses the container log only and says so there.
 
 ### The First Value
 
 After an install or a reset there is no earlier value that would show a mistake.
 
-**With a start model** you have to enter the value on the Config page. Readings do not count before, because a [start model](#start-models) repeats its mistakes, and three wrong readings would agree.
+**With a start model** you have to enter the value: select *Enter the value* on Home. Readings do not count before, because a [start model](#start-models) repeats its mistakes, and three wrong readings would agree.
 
 **With your own model** a reading counts as the first value only if
 
@@ -245,13 +259,13 @@ After an install or a reset there is no earlier value that would show a mistake.
 - the last digit cannot be turning, which means the first dial is between 1 and 9, and
 - three such readings in a row agree.
 
-Until then nothing is sent to Home Assistant, and Home names what is missing. **Entering the value of the meter on the Config page ends the wait at once.** With one reading every 5 minutes the first value takes 10 to 15 minutes. If the last digit is just turning, which is the case in about one of five installs, it takes until enough water was used, so enter the value then. The same applies if readings are rare.
+Until then nothing is sent to Home Assistant, and Home names what is missing. **Entering the value of the meter on Home ends the wait at once.** With one reading every 5 minutes the first value takes 10 to 15 minutes. If the last digit is just turning, which is the case in about one of five installs, it takes until enough water was used, so enter the value then. The same applies if readings are rare.
 
-- **Problem sensor.** It turns on after the usual limits: 10 rejected readings, or no accepted reading for `health.max_reading_age_minutes`.
+- **Problem sensor.** It turns on after the usual limits: 10 rejected readings, or no accepted reading for `health.max_reading_age_minutes`. Without a value, this time counts from the moment when readings became possible, so the setup itself does not count.
 - **Other meters.** Without dials, only clear digits and three readings that agree are needed. With dials only, just the three readings.
 - **Settings.** `plausibility.enable_rate_limit` and `reanchor_after` do not switch this off. Questions of the [confirmation](#confidence-of-a-dial) come after it. The one-shot mode takes a single reading and does not check it.
 
-**Lost value.** If the stored value cannot be read, for example because the file was cut off in a power failure, the problem sensor is on at once with the reason `value_lost`. Home Assistant still shows the value from before. Enter the value of the meter on the Config page, or wait until readings count as described above. Both end the problem, and so does a reset; a restart does not. The damaged file is kept as `state.json.damaged` in the data directory until then. The next value continues the statistics and does not count as a new meter.
+**Lost value.** If the stored value cannot be read, for example because the file was cut off in a power failure, the problem sensor is on at once with the reason `value_lost`. Home Assistant still shows the value from before. Enter the value of the meter on Home, or wait until readings count as described above. Both end the problem, and so does a reset; a restart does not. The damaged file is kept as `state.json.damaged` in the data directory until then. The next value continues the statistics and does not count as a new meter.
 
 **Upgrading with a start model.** A stored value stays, and readings go on as before. Only if there is no stored value do you have to enter it now, until your own digit model is active: after a reset or a lost value, and after every start if `persistence.enabled` is `false`. Until then the problem sensor turns on after the usual limits. The same applies if 0.5 m³ or more was used since the last accepted reading, for example during a longer downtime: enter the value once, and the readings go on.
 
@@ -271,6 +285,10 @@ It counts when three readings in a row agree: none falls, and none rises by more
 - **Switching it off.** `plausibility.enable_rate_limit: false` switches off the wait together with both limits. `reanchor_after: 0` does not affect it.
 - **Automations** that compare the sensor `Status` with fixed values may need the new value `waiting`.
 
+### Correcting a Wrong Value
+
+If the stored value is wrong, right readings are rejected. Home then says "The camera reads X, but Y is stored" and offers *Correct the value*. The field contains the last complete reading, or the stored value if there is none. Compare every digit with the images, correct what is wrong, and save. Point and comma both work. *Details of the last reading* lists what was unusual about single digits and dials. If the camera is wrong and the stored value is right, do not change it: see "A digit that is misread every time" above.
+
 ### The Value in Home Assistant
 
 `Water Usage` is the last accepted reading. It falls only in these cases:
@@ -279,14 +297,14 @@ It counts when three readings in a row agree: none falls, and none rises by more
 |---|---|---|
 | The accepted reading was too high by at most `plausibility.max_rate_per_reading` (0.15 m³) | Stays until the meter has reached it. Home says so and names both values; `Water Usage Raw` shows the lower reading | Right as soon as the meter has caught up |
 | It was too high by more | Falls to the right value | Fall by the difference |
-| You entered a reading on the Config page, or corrected one in Home Assistant | Your value, at once | Change by the difference |
+| You entered a value on Home or the Config page, or corrected one in Home Assistant | Your value, at once | Change by the difference |
 | The meter rolled over, for example from 999 to 0 | The new value | A new cycle begins (`last_reset`); the use before stays |
 | You selected *Reset reading*, and the first new value is below 90 % of the last one | The new value | A new cycle begins; the use before stays |
 
-- **After a longer downtime.** The dials do not show how often they went round. If the last digit is just turning, two values can be possible, for example 12.95 and 13.95. The reading is then refused, and Home names both values. It ends by itself when the digit is clear, or at once when you enter the meter value on the Config page.
+- **After a longer downtime.** The dials do not show how often they went round. If the last digit is just turning, two values can be possible, for example 12.95 and 13.95. The reading is then refused, and Home names both values. It ends by itself when the digit is clear, or at once when you enter the meter value on Home.
 - **Negative bar.** A correction appears in the energy dashboard as negative use in that hour. That is intended: it takes back what was counted too much, and the sum is right.
 - **Utility meters.** A `utility_meter` helper ignores negative steps, so it keeps a corrected error until its next cycle. With its option *Net consumption* it follows corrections.
-- **When to use Reset.** Only after the meter was replaced, before the first reading of the new one. The next value then counts like a [first value](#the-first-value). Without a reset, the value of the old meter can be subtracted from the statistics. If only the reading is wrong, enter the right one under *Correct the reading* instead: after a reset, a clearly lower value would count as the use of a new meter.
+- **When to use Reset.** Only after the meter was replaced, before the first reading of the new one. The next value then counts like a [first value](#the-first-value). Without a reset, the value of the old meter can be subtracted from the statistics. If only the reading is wrong, enter the right one with *Correct the value* on Home or under *Correct the reading* on the Config page instead: after a reset, a clearly lower value would count as the use of a new meter.
 
 **Upgrading (breaking for some automations).** Earlier versions never sent a lower value, and a reading that was once too high stayed until the meter had caught up. Now `Water Usage` can fall, and its state class changes from `total_increasing` to `total`. The entity keeps its id and history, and no setting changes. If the old version held a value that was more than 0.15 m³ too high, the first accepted reading corrects it. Check automations that rely on a value that never falls, and your `utility_meter` helpers.
 
@@ -456,25 +474,54 @@ If new images cannot be saved, for example because the disk is full, the page sa
 
 For a quarter of a second after a new image appears, entries are ignored, so a double tap does not label an image you have not seen.
 
+### Collecting images
+
+Images of uncertain readings are saved by themselves, at most one per hour and position. To collect images of all readings, set `inference.data_collection.enabled: true` in the configuration and restart the container. The images appear on the Label page with the value that was read as a suggestion.
+
+- **What is kept.** An image is left out only if there is already one of the same digit or dial, with the same reading, that looks the same. So a standing meter adds nothing. In a test with one reading per minute, 15 hours gave 132 dial images and 6 digit images, about 4 MB per day. A camera with more noise gives more.
+- **No limit per class.** `quota_per_class` and `dedup_threshold` have no effect any more and can stay in the configuration. `dedup_enabled: false` keeps every image: over 100 MB and thousands of images a day at one reading per minute.
+- **Disk space.** The collection pauses while less than 2 GB is free where the training images are, and the Label page says so. Readings go on, and uncertain images are still saved.
+- **Starting again.** A view that you labelled or deleted is not collected a second time. If you empty the folder to start over, restart the container.
+- **Dials.** The file name keeps the exact reading, such as 3.47, and the page suggests the class 3.4. Regression models are trained with the exact value if you accept the suggestion, classification models with the class.
+
+**Upgrading.** Nothing is moved or deleted, and starting the container no longer deletes images that look similar. Dial images that an earlier version collected have labels that are 0.05 too low on average. If you go back to an earlier version, switch the collection off and set `low_confidence.dedup_enabled: false` first: its clean-up at the start deletes most of the collected images otherwise. Classification models for dials with steps of 0.1 or 0.2 were trained with some images in the class below; train them again to correct that.
+
+### Labelling dials by the calibration
+
+With [calibrated dials](#calibrating-the-dials) the app can label dial images for the training itself. It needs archived camera images: set `alignment.archive_raw_images: true` in the configuration and let the app read for some days. The archive takes about 160 MB a day at one reading per minute and keeps `alignment.archive_max_age_days` days (7). Then open *Add data* on the Training page and select *Label archived images*. A run uses at most 2000 images, spread over the whole archive, and takes half an hour or more. Readings go on.
+
+- **Nobody checks these labels.** A dial is left out if it has no calibration that fits, if its needle is hard to see, or if it contradicts the next faster dial by more than 0.1. The fastest dial cannot be checked that way; only an error of more than about 1 is noticed. If the page says that the calibration of a dial does not fit, calibrate again before you train.
+- **What is kept.** Every different view once, as in the collection. In a test, 875 images of 15 hours gave 117 dial images. A second run adds only what is new. Slow dials need an archive of many days.
+- **Correcting one.** Send it to labelling on the Explore page and label it. It then counts as labelled by you. An image that you only delete can come back with the next run.
+- **After a new calibration** the images stay until the next run, which replaces them. Views whose archived images are gone by then are lost.
+- **Taking it back.** *Delete these images* deletes all images that the calibration labelled, and no others. They have `_by=calibration-` and the time of the calibration in their name.
+- **One at a time.** During a run no training, benchmark or calibration can be started, and the other way round.
+
 ## Key API Endpoints
 
 All endpoints below except `/health` need a logged-in session (see [Authentication](#authentication)).
 
 ```
 GET  /api/status                          Current reading and system state (full JSON)
-GET  /api/accepted-reading                Value the next reading is checked against, one decimal per dial
+GET  /api/accepted-reading                Value the next reading is checked against, one decimal per dial, and the suggestion for a correction
 POST /api/trigger                         Trigger an immediate reading cycle
 POST /api/arrows/calibrate                Calibrate the arrow dials from the raw-image archive
 GET  /api/arrows/calibration              Current arrow calibration and its report
 GET  /api/calibration/status              Calibration tab: collection, job and per-dial summary
 POST /api/calibration/collect/start       Start collecting calibration frames {type: hours|frames, value}
 POST /api/calibration/run                 Calibrate from the collected frames
+GET  /api/training-data/calibrated/status Labels of the calibration: progress, last result, number of images
+POST /api/training-data/calibrated/start  Label archived dial images by the calibration
+POST /api/training-data/calibrated/stop   Stop that and keep what was saved
+DELETE /api/training-data/calibrated      Delete all images labelled by the calibration
 POST /api/config/arrows-mode              Switch the arrow reading mode {mode}
 POST /api/config/refresh-interval         Set how often Home refreshes {seconds}, 2 to 60
 POST /api/set-value                       Manually override the meter value (applied after a running reading; 500 with applied: true if it could not be stored)
 POST /api/reset                           Forget the previous value after a meter replacement (applied after a running reading)
 POST /api/training/start                  Enqueue a training job
-POST /api/models/{type}/{id}/activate     Set a model as active
+GET  /api/models/architectures            Suggested architectures; with ?q= all matches. Objects with name, group, facts and text (before: only names)
+GET  /api/models                          Models; active_models (what reads, null if no model does), configured_models (paths in the config), readers (method and problem)
+POST /api/models/{type}/{id}/activate     Save a model in the config; in_use says whether it reads now, message why not
 GET  /api/training/status                 Current training and benchmark status
 GET  /health                              Health check
 ```
@@ -603,7 +650,9 @@ watermeter/
 ├── synthetic_generator.py    # Synthetic training data generation
 ├── oneshot.py                # One-shot CLI inference mode
 ├── photo_master.py           # Camera image acquisition
-├── image_hash.py             # Perceptual hashing for dedup
+├── archive_labels.py         # Labels archived dial images by the calibration
+├── data_collector.py         # Collects images of all readings for the training
+├── image_filter.py           # Which training images are duplicates
 ├── routes/                   # FastAPI route modules
 │   ├── config.py             # Config CRUD
 │   ├── label.py              # Labeling endpoints

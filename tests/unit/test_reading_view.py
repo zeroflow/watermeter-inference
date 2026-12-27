@@ -57,7 +57,8 @@ def make_state(warnings=(), extra=(), **values):
 
 def rejected(value=12.2, reasons=(REVERSE,), warnings=None, **values):
     state = make_state(reasons if warnings is None else warnings, status="rejected", pipeline_status="REJECTED")
-    state.update(last_rejected_value=value, last_rejected_reasons=list(reasons), **values)
+    state.update(last_rejected_value=value, total_value=value, last_rejected_reasons=list(reasons))
+    state.update(values)
     return state
 
 
@@ -71,6 +72,7 @@ def view(state, value=12.3, health=GOOD, connected=True, config=CONFIG, **kwargs
 def words(status):
     return " ".join(
         [status.title, status.text, status.action, *(f"{i.title} {i.text} {i.action}" for i in status.more)]
+        + list(status.details)
     )
 
 
@@ -145,14 +147,14 @@ TABLE = {
     "rejected": (
         {"state": rejected()},
         CHECK,
-        "Reading rejected",
+        "The camera reads 12.2000 m³, but 12.3000 m³ is stored",
         None,
-        "12.2000 m³. It is below the last value, 12.3000. 12.3000 m³ still counts",
+        "The reading is below the stored value, and a meter does not run backwards. 12.3000 m³ still counts",
     ),
     "rejected, next one running": (
         {"state": rejected(processing=True, status="processing")},
         CHECK,
-        "Reading rejected",
+        "The camera reads 12.2000 m³, but 12.3000 m³ is stored",
         None,
         "12.3000 m³ still counts",
     ),
@@ -333,14 +335,13 @@ def test_order_within_check():
     status = view(state, connected=False, published_value=12.5).status
     titles = [status.title, *(item.title for item in status.more)]
     assert titles == [
-        "Reading rejected",
+        "The camera reads 12.2000 m³, but 12.3000 m³ is stored",
         "MQTT is not connected",
         "Home Assistant shows another value",
         "Water keeps running",
-        "A1 needs a look",
-        "D2 is uncertain",
         "Something needs a look",
     ]
+    assert [text.split(" was ")[0].split(" reads ")[0] for text in status.details] == ["A1", "D2"]
     assert status.position is None, "only the leading finding marks a position"
 
 
@@ -353,7 +354,9 @@ def test_disconnected_leads_before_a_position_and_both_are_readable():
 def test_fault_lists_the_other_findings():
     status = view(rejected(warnings=[REVERSE, MISMATCH]), health=BAD).status
     assert status.state == FAULT and status.action == "Check it."
-    assert [i.title for i in status.more] == ["Reading rejected", "A1 needs a look"]
+    assert [i.title for i in status.more] == ["The camera reads 12.2000 m³, but 12.3000 m³ is stored"]
+    assert "A1 reads 1.44" in status.details[0]
+    assert status.button.label == "Correct the value" and not status.button.main, "the camera comes first"
 
 
 def test_fault_does_not_repeat_its_own_message():
@@ -388,7 +391,7 @@ def test_unresolved_reading_names_what_prevented_it():
     unclear = note("NAN digit inconsistent with previous value", "digit_contradicts", position="digit_3", value="NAN")
     status = view(rejected(None, [MISMATCH, unclear])).status
     assert status.position == "digit_3" and "D3 shows no clear digit" in status.text
-    assert [i.title for i in status.more] == ["A1 needs a look"]
+    assert status.more == () and "A1 reads 1.44" in status.details[0]
 
 
 @pytest.mark.parametrize(
@@ -478,6 +481,9 @@ def test_every_warning_the_service_really_gives_is_shown(tmp_path, monkeypatch):
             if kind == "other":
                 message = plain(finding["text"])
                 assert message in text or message.rstrip(".") in result.status.title, (scenario, step, message)
+                continue
+            if kind == "rejected_in_a_row":
+                assert text.count(f"The last {finding['count']} readings were rejected") == 1, (scenario, step)
                 continue
             context = reading_view._Context({c.id: c.label for c in result.columns}, 4, result.unit, result.value_text)
             sentence = SENTENCES[kind](finding, context)  # raises if a fact is missing
@@ -582,7 +588,7 @@ def test_rejected_reading_keeps_the_rollers_and_shows_the_new_evidence(tmp_path,
     assert total == 15.5, "the API field keeps its meaning"
     assert "".join(c.digit for c in result.columns) == "0123000" and result.value_text == "12.3000"
     assert [c.raw for c in result.columns[:4]] == ["0", "1", "5", "5.0"]
-    assert "15.5000" in result.status.text and "12.3000 m³ still counts" in result.status.text
+    assert "15.5000" in result.status.title and "12.3000 m³ still counts" in result.status.text
 
 
 def test_pending_value_is_flagged_and_goes_back_when_declined(tmp_path, monkeypatch):
@@ -630,7 +636,7 @@ def test_position_ids_do_not_appear_in_a_fault():
     now = datetime(2026, 1, 5, 12, tzinfo=timezone.utc)
     snapshot = HealthSnapshot("REJECTED", now, 0, 86400, consecutive_rejections=10, rejection_reason="digit_2: x")
     health = evaluate(snapshot, HealthLimits(3600, 10, True), now)
-    assert "D2: x" in view(rejected(), health=health).status.title
+    assert "D2: x" in view(make_state(), health=health).status.title
 
 
 # ----- Register -----
@@ -717,6 +723,87 @@ def test_heading_has_the_name_and_the_time():
     result = view(make_state())
     assert (result.name, result.accepted_at, result.age_seconds) == ("Garden meter", GOOD.last_good_reading, 60)
     assert view(make_state(), config={**CONFIG, "homeassistant": {}}).name == "Water meter"
+
+
+# ----- The value is entered on Home -----
+
+
+def test_no_value_with_a_start_model_asks_for_it_once():
+    """The first look after the setup: one sentence, one button, and the positions only in the details."""
+    by_hand = note("by hand", "first_value_by_hand", value=171.234)
+    old = dataclasses.replace(BAD, reason="reading_too_old", message="No reading was accepted for 36 min.")
+    for health, state in ((UNKNOWN_AGE, CHECK), (dataclasses.replace(old, last_good_reading=None), FAULT)):
+        shown = rejected(171.234, [by_hand], [by_hand, MISMATCH, LOW])
+        result = view(shown, value=None, health=health, start_models=("digits",))
+        status = result.status
+        assert (status.state, status.title, status.more) == (state, "No meter value yet", ())
+        assert (status.button.label, status.button.main) == ("Enter the value", True)
+        assert words(status).count("nter the value") == 1 and "Config page" not in words(status)
+        assert "A1 reads 1.44" in words(status) and "Compare the image" not in words(status)
+        assert "images are dark" in " ".join(status.details)
+        assert (result.suggested, result.suggested_from) == ("171.2340", "reading")
+    assert "36 min" in status.details[0]
+
+
+def test_a_rejection_is_reported_once():
+    row = note("STUCK", "rejected_in_a_row", count=206)
+    health = dataclasses.replace(
+        BAD, reason="rejected_repeatedly", message="The last 206 readings were rejected: Reverse detected: 12.3 → 12.2."
+    )
+    status = view(rejected(warnings=[REVERSE, MISMATCH, row]), health=health).status
+    assert status.state == FAULT and status.more == () and status.button == reading_view.Button("Correct the value")
+    assert words(status).count("rejected") == 1 and "Reverse detected" not in words(status)
+    again = view(rejected(warnings=[REVERSE, note("STUCK", "rejected_in_a_row", count=207)]), health=health).status
+    assert again.key == status.key, "a further one of the same kind is not announced"
+
+
+def test_a_misread_digit_is_not_answered_with_another_value():
+    doubt = note("Not certain", "start_model_doubt", value=171.234, previous=68.234, change=103.0, most=0.5)
+    status = view(rejected(171.234, [doubt]), value=68.234).status
+    assert not status.button.main and "If 68.2340 is right, keep it" in status.action and "misreads it" in status.action
+
+
+@pytest.mark.parametrize(
+    "state, value, expected",
+    [
+        (rejected(), 12.3, ("12.2000", "reading")),
+        (rejected(processing=True, status="processing"), 12.3, ("12.2000", "reading")),
+        (rejected(status="error", pipeline_status="FAILED"), 12.3, ("12.2000", "reading")),
+        (rejected(status="waiting", total_value=12.4), 12.3, ("12.3000", "value")),
+        (rejected(None), 12.3, ("12.3000", "value")),
+        (make_state(total_value=12.3), 12.3, ("12.3000", "value")),
+        (make_state(status="idle"), None, ("", "")),
+        (rejected(0.0), 12.3, ("0.0000", "reading")),
+    ],
+)
+def test_what_the_field_starts_with(state, value, expected):
+    result = view(state, value=value)
+    assert (result.suggested, result.suggested_from) == expected
+
+
+@pytest.mark.parametrize("name", TABLE)
+def test_the_value_can_be_entered_whenever_it_is_missing_or_was_rejected(name):
+    arguments = TABLE[name][0]
+    button = view(**arguments).status.button
+    if arguments.get("value", 12.3) is None or arguments["state"]["status"] == "rejected":
+        assert button and not button.href
+    assert button is None or button.label
+
+
+def test_an_unfinished_setup_comes_before_the_value():
+    def button(reason, message):
+        health = dataclasses.replace(BAD, reason=reason, message=message, last_good_reading=None)
+        return view(make_state(status="idle"), value=None, health=health).status.button
+
+    assert button("setup_incomplete", "Setup is not finished: no camera address is set.").href == "/roi-config?setup=1"
+    assert button("setup_incomplete", "Setup is not finished: no recognition models are loaded.").href == "/training"
+    lost = button("value_lost", "The stored meter value could not be read and is lost.")
+    assert lost.main and not lost.href
+
+
+def test_the_same_advice_is_given_once():
+    status = view(make_state([MISMATCH, LOW], status="warning")).status
+    assert "Compare the image" in status.action and status.more[0].action == "" and status.more[0].text
 
 
 def test_view_module_is_pure():

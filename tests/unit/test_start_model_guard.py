@@ -219,4 +219,4 @@ def test_meter_without_dials(tmp_path, monkeypatch, start_model):
 def test_note_asks_for_the_value_only_if_there_is_none(test_client, mock_service, value, asks):
     mock_service.reading_view.return_value = view(make_state(), value=value, start_models=("digits",))
     note = test_client.get("/api/status/html").text.split('class="start-models"')[1].split("</aside>")[0]
-    assert ("enter the value of the meter" in note) is asks and "/label" in note and "/training" in note
+    assert ("entered the value of the meter" in note) is asks and "/label" in note and "/training" in note

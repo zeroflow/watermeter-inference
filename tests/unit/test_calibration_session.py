@@ -29,17 +29,21 @@ class FakeClock:
 class FakeCalibrate:
     """Stands in for calibrate_from_archive; records calls, returns or raises."""
 
-    def __init__(self, error=None):
+    def __init__(self, error=None, report=None):
         self.calls = []
         self.error = error
+        self.report = report or {"frames": 1}
 
-    def __call__(self, config, archive_dir, max_frames=300, reference_path=None, pivot_overrides=None, progress=None):
-        self.calls.append({"archive_dir": archive_dir, "pivot_overrides": pivot_overrides})
+    def __call__(
+        self, config, archive_dir, max_frames=300, reference_path=None, pivot_overrides=None, progress=None,
+        previous=None,
+    ):
+        self.calls.append({"archive_dir": archive_dir, "pivot_overrides": pivot_overrides, "previous": previous})
         if progress:
             progress("align", 1, 1)
         if self.error:
             raise self.error
-        return {}, {"frames": 1}
+        return {}, self.report
 
 
 def _config(tmp_path, **images):
@@ -343,3 +347,72 @@ def test_status_tells_the_elapsed_time(env):
     assert s.status()["elapsed_seconds"] == 3605
     s.stop()
     assert s.status()["elapsed_seconds"] is None
+
+
+# ----- A clearly worse calibration is refused -----
+
+
+def _worse(source="manual", before=0.03, after=0.22):
+    return {
+        "dials": {"analog_1": {"pivot_source": source}},
+        "previous": {"mae": None, "dials": {"analog_1": {"before": before, "after": after}}},
+    }
+
+
+def _stored(env):
+    """A calibration in the shape that is on disk."""
+    from tests.unit.test_calibrated_arrows import _dial
+    from watermeter import arrow_calibration as ac
+
+    ac.save_calibration(env["dir"] / "cal.json", {"analog_1": _dial(ac, ROI)}, {})
+    return (env["dir"] / "cal.json").read_text()
+
+
+@pytest.mark.parametrize("source,way_out", [("manual", "Use automatic centre"), ("parallax", "set the centre of")])
+def test_clearly_worse_calibration_is_refused_and_a_way_out_is_named(env, source, way_out):
+    before = _stored(env)
+    s = env["make"](calibrate_fn=(cal := FakeCalibrate(report=_worse(source))))
+    _feed_directory(s)
+    s.run()
+    job = s.status()["job"]
+    assert job["state"] == "failed" and "0.22" in job["message"] and "0.03" in job["message"]
+    assert way_out in job["message"] and "analog_1" in job["message"]
+    assert set(cal.calls[0]["previous"]) == {"analog_1"}
+    assert (env["dir"] / "cal.json").read_text() == before and env["done"] == []
+
+
+def _feed_directory(session):
+    session.frames_dir.mkdir(parents=True, exist_ok=True)
+    for i in range(MIN_FRAMES):
+        (session.frames_dir / f"{i}.jpg").write_bytes(b"x")
+
+
+def test_owner_decision_wins_over_the_comparison(env):
+    _stored(env)
+    s = env["make"](calibrate_fn=FakeCalibrate(report=_worse()))
+    _feed_directory(s)
+    s.set_pivot_override("analog_1", 10, 10)
+    assert s.status()["job"]["state"] == "done"
+    s.run()
+    assert s.status()["job"]["state"] == "failed"
+    s.clear_pivot_override("analog_1")
+    assert s.status()["job"]["state"] == "done" and len(env["done"]) == 2
+
+
+@pytest.mark.parametrize("before,after", [(0.0, 0.09), (0.12, 0.16), (0.3, 0.02), (0.02, 0.05)])
+def test_small_differences_do_not_refuse(env, before, after):
+    _stored(env)
+    s = env["make"](calibrate_fn=FakeCalibrate(report=_worse(before=before, after=after)))
+    _feed_directory(s)
+    s.run()
+    assert s.status()["job"]["state"] == "done"
+
+
+@pytest.mark.parametrize("content", [None, "broken", '{"version": 99, "dials": {}}', '{"version": 1, "dials": {"a": 1}}'])
+def test_unusable_present_calibration_is_replaced(env, content):
+    if content:
+        (env["dir"] / "cal.json").write_text(content)
+    s = env["make"]()
+    _feed_directory(s)
+    s.run()
+    assert s.status()["job"]["state"] == "done" and env["cal"].calls[0]["previous"] is None

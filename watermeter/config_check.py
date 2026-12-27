@@ -51,11 +51,15 @@ SEPARATE_IMAGES = {
     "images.digits": ["main_dig1", "main_dig2", "main_dig3"],
     "images.arrows": ["main_ana1", "main_ana2", "main_ana3", "main_ana4"],
 }
-# Needed if the section exists
-DATA_COLLECTION = {"inference.data_collection.quota_per_class": 10}
 
-# The code handles every value of these itself
-NOT_JUDGED = {"dashboard.auto_refresh_interval", "security.frame_ancestors"}
+# The code handles every value of these itself, or does not use them any more
+NOT_JUDGED = {
+    "dashboard.auto_refresh_interval",
+    "security.frame_ancestors",
+    "inference.data_collection.quota_per_class",
+    "inference.data_collection.dedup_threshold",
+    "low_confidence.dedup_threshold",
+}
 
 # Text for which an empty value is the default. Elsewhere empty text has a meaning of its own, such as "no topic".
 EMPTY_IS_DEFAULT = {
@@ -149,8 +153,6 @@ def check(config: dict[str, Any], schema: dict[str, Any]) -> tuple[dict[str, Any
     separate = bool(_at(usable, "images").get("process_separate"))
     if separate:
         defaults |= SEPARATE_IMAGES
-    if "data_collection" in _at(usable, "inference"):
-        defaults |= DATA_COLLECTION
     for setting, value in defaults.items():
         *parents, name = setting.split(".")
         node = usable

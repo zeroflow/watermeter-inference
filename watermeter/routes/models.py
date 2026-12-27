@@ -6,14 +6,14 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-import timm
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse
 
-from .. import config_utils, watermeter_service
+from .. import architectures, config_utils, watermeter_service
+from ..archive_labels import get_archive_labels, sent_back
 from ..config_changes import change_config
-from ..image_hash import compute_prune_preview, confirm_prune, purge_duplicates
-from ..inference import get_inference_service
+from ..image_filter import compute_prune_preview, confirm_prune, delete_waiting_duplicates
+from ..inference import NEEDLE_METHODS, get_inference_service
 from ..job_guard import MISLABEL_SCAN, JobRefused, get_job_guard
 from ..mislabel_detector import confirm_mislabeled, scan_mislabeled
 from ..model_manager import get_model_manager
@@ -43,6 +43,30 @@ def _listed(model_mgr, model_type: str) -> list[dict]:
     ]
 
 
+def _in_use(model_type: str) -> tuple[str | None, dict]:
+    """The model that reads, and for the page the method and why a configured model cannot be used."""
+    inference = get_inference_service()
+    reader = inference.reader(model_type)
+    problem = None if reader else inference.refusals.get(model_type)
+    return reader and reader.model, {"method": reader and reader.method, "problem": problem}
+
+
+def _activation_result(model_type: str, model_id: str) -> dict:
+    """Whether the model that was just saved in the config reads now, and if not, why."""
+    active, reader = _in_use(model_type)
+    if active == model_id:
+        message = f"Model {model_id} activated successfully"
+    elif reader["method"] in NEEDLE_METHODS:
+        message = (
+            f"{model_id} is selected. The dials are still read by the {NEEDLE_METHODS[reader['method']].lower()}. "
+            "To use it, choose “Trained model” in the Dials step of the ROI setup."
+        )
+    else:
+        reason = reader["problem"] or "It was not loaded, see the container log"
+        message = f"{model_id} was saved, but it cannot be used. {reason[0].upper()}{reason[1:]}."
+    return {"success": True, "message": message, "in_use": active == model_id}
+
+
 class _NotActivated(Exception):
     """The model manager did not change the config, so nothing is reloaded."""
 
@@ -51,16 +75,19 @@ class _NotActivated(Exception):
     "/api/models/architectures",
     tags=["Models"],
     summary="Search model architectures",
-    description="Search available timm model architectures by name substring",
+    description="Architectures for a training with size, time and explanation: all whose name contains the words of q, "
+    "or the suggested ones without q",
 )
-async def list_architectures(q: str = ""):
-    """Search available timm model architectures."""
-    if len(q) < 2:
+async def list_architectures(q: str | None = None):
+    """The suggested architectures, or all matches of a search."""
+    if q is None:
+        return JSONResponse(architectures.suggestions())
+    if len(q.strip()) < 2:
         return JSONResponse([])
-    words = q.lower().split()
-    pattern = "*" + "*".join(words) + "*"
-    models = timm.list_models(pattern)
-    return JSONResponse(models[:50])
+    matches = architectures.search(q)
+    if matches is None:
+        return JSONResponse({"success": False, "message": architectures.UNAVAILABLE}, status_code=503)
+    return JSONResponse(matches)
 
 
 @router.get(
@@ -82,17 +109,18 @@ async def list_models(model_type: str = None):
             digits_models = _listed(model_mgr, "digits")
             arrows_models = _listed(model_mgr, "arrows")
 
-            # Determine active models from config
-            service = watermeter_service.get_service()
-            config = config_utils.redact(service.config)
-            active_digits = model_mgr.get_active_model("digits", config)
-            active_arrows = model_mgr.get_active_model("arrows", config)
+            # Active is what reads. The config can name another model, see configured_models
+            config = config_utils.redact(watermeter_service.get_service().config)
+            kinds = ("digits", "arrows")
+            in_use = {kind: _in_use(kind) for kind in kinds}
 
             return JSONResponse(
                 {
                     "success": True,
                     "models": {"digits": digits_models, "arrows": arrows_models},
-                    "active_models": {"digits": active_digits, "arrows": active_arrows},
+                    "active_models": {kind: in_use[kind][0] for kind in kinds},
+                    "configured_models": {kind: model_mgr.get_configured_model(kind, config) for kind in kinds},
+                    "readers": {kind: in_use[kind][1] for kind in kinds},
                 }
             )
 
@@ -127,7 +155,7 @@ async def get_model_details(model_type: str, model_id: str):
     "/api/models/{model_type}/{model_id}/activate",
     tags=["Models"],
     summary="Activate model",
-    description="Activate a model as the active inference model (updates config and reloads)",
+    description="Save a model in the config and reload. arrows_mode stays; in_use says whether the model reads now",
 )
 async def activate_model(model_type: str, model_id: str):
     """Activate a model (set it as the active model in config and reload)."""
@@ -148,9 +176,9 @@ async def activate_model(model_type: str, model_id: str):
         except _NotActivated:
             return JSONResponse({"success": False, "message": "Failed to activate model"}, status_code=500)
 
-        logger.info(f"Model activated and reloaded: {model_type}/{model_id}")
-
-        return JSONResponse({"success": True, "message": f"Model {model_id} activated successfully"})
+        result = _activation_result(model_type, model_id)
+        logger.info(f"Model saved and reloaded: {model_type}/{model_id} (in use: {result['in_use']})")
+        return JSONResponse(result)
 
     except Exception as e:
         logger.error(f"Error activating model: {e}")
@@ -235,10 +263,11 @@ async def get_model_logs(model_type: str, model_id: str):
 async def start_benchmark_all():
     """Start benchmarking all local models sequentially."""
     try:
+        get_archive_labels().refuse_others()
         training_mgr = get_training_manager()
         count = training_mgr.start_benchmark_all()
         return JSONResponse({"success": True, "message": f"Benchmarking {count} models", "count": count})
-    except RuntimeError as e:
+    except (RuntimeError, JobRefused) as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=409)
     except Exception as e:
         logger.error(f"Error starting benchmark-all: {e}")
@@ -254,12 +283,13 @@ async def start_benchmark_all():
 async def start_benchmark(model_type: str, model_id: str):
     """Start a benchmark job for a specific model."""
     try:
+        get_archive_labels().refuse_others()
         training_mgr = get_training_manager()
         job_id = training_mgr.start_benchmark(model_type, model_id)
 
         return JSONResponse({"success": True, "job_id": job_id, "message": "Benchmark started successfully"})
 
-    except RuntimeError as e:
+    except (RuntimeError, JobRefused) as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=409)
     except Exception as e:
         logger.error(f"Error starting benchmark: {e}")
@@ -316,27 +346,19 @@ async def get_training_data_stats():
     "/api/training-data/dedup",
     tags=["Training Data"],
     summary="Deduplicate training data",
-    description="Purge near-duplicate images from input folders using perceptual hashing",
+    description="Delete waiting images that show the same digit or dial with the same reading as another one",
 )
 async def dedup_training_data():
-    """Purge near-duplicate images from input folders."""
+    """Delete duplicates of waiting images."""
     try:
         service = watermeter_service.get_service()
         config = service.config.get("low_confidence", {})
         training_path = Path(config.get("save_path", "/training"))
-        threshold = config.get("dedup_threshold", 10)
-        scope = config.get("dedup_scope", "input+ground_truth")
-
-        results = {}
-        for model_type in ("digits", "arrows"):
-            input_dir = training_path / model_type / "input"
-            gt_dirs = None
-            if scope == "input+ground_truth":
-                gt_base = training_path / model_type / "ground_truth"
-                if gt_base.is_dir():
-                    gt_dirs = [d for d in gt_base.iterdir() if d.is_dir()]
-
-            results[model_type] = purge_duplicates(input_dir, threshold, gt_dirs)
+        labelled = config.get("dedup_scope", "input+ground_truth") != "input"
+        results = {
+            model_type: await asyncio.to_thread(delete_waiting_duplicates, training_path, model_type, labelled)
+            for model_type in ("digits", "arrows")
+        }
 
         return JSONResponse({"success": True, "results": results})
 
@@ -375,10 +397,9 @@ async def prune_preview(request: dict):
         service = watermeter_service.get_service()
         config = service.config.get("low_confidence", {})
         training_path = Path(config.get("save_path", "/training"))
-        threshold = config.get("dedup_threshold", 10)
 
         gt_base = training_path / model_type / "ground_truth"
-        preview = compute_prune_preview(gt_base, threshold)
+        preview = await asyncio.to_thread(compute_prune_preview, gt_base)
 
         # Store preview for confirm step
         _prune_previews[model_type] = preview
@@ -396,7 +417,6 @@ async def prune_preview(request: dict):
             {
                 "success": True,
                 "type": model_type,
-                "threshold": preview["threshold"],
                 "median_class_size": preview["median_class_size"],
                 "total_before": preview["total_before"],
                 "total_after": preview["total_after"],
@@ -439,7 +459,7 @@ async def prune_confirm(request: dict):
         training_path = Path(config.get("save_path", "/training"))
 
         gt_base = training_path / model_type / "ground_truth"
-        result = confirm_prune(gt_base, preview)
+        result = await asyncio.to_thread(confirm_prune, gt_base, preview)
 
         # Clear stored preview after confirm
         _prune_previews.pop(model_type, None)
@@ -748,10 +768,10 @@ def bulk_move_to_input_logic(training_path: Path, model_type: str, class_name: s
             errors.append(f"File not found: {filename}")
             continue
 
-        dest = input_dir / src.name
+        dest = input_dir / sent_back(src.name)
         if dest.exists():
             counter = 1
-            stem, suffix = src.stem, src.suffix
+            stem, suffix = dest.stem, dest.suffix
             while dest.exists():
                 dest = input_dir / f"{stem}_{counter}{suffix}"
                 counter += 1

@@ -19,7 +19,6 @@ from .calibration_session import CalibrationSession
 from .config_utils import load_runtime_config
 from .confirmation import ConfirmationManager
 from .correction import CorrectionEngine
-from .data_collector import DataCollector
 from .elapsed import AcceptedAt, flow_seconds, reading_age, seconds_since
 from .findings import note, set_warnings
 from .health import HealthResult, HealthSnapshot, evaluate, limits_from_config
@@ -116,16 +115,8 @@ class WatermeterService:
         # episode triggers a fresh notification.
         self._stale_notified = False
 
-        # Training images: uncertain ones, and all of them up to a quota in the data collection mode
-        collector = None
-        dc_config = self.config.get("inference", {}).get("data_collection", {})
-        if dc_config.get("enabled", False):
-            save_path = self.config["low_confidence"]["save_path"]
-            state_file = persistence_config.get("state_file", "/data/state.json")
-            data_dir = str(Path(state_file).parent)
-            collector = DataCollector(dc_config, save_path=save_path, data_dir=data_dir)
-            logger.info("Data collection mode enabled (quota: %d per class)", dc_config["quota_per_class"])
-        self.training_images = TrainingImages(collector)
+        # Training images: uncertain ones, and all different ones while the collection is on
+        self.training_images = TrainingImages(self.config.get("inference", {}).get("data_collection"))
 
         # Rate history for plausibility checks
         self._rate_tracker = RateTracker(max_size=self.config["plausibility"].get("rate_history_size", 5))
@@ -592,6 +583,10 @@ class WatermeterService:
         self._derive_pipeline_status()
         state = self.current_state
         reasons = state.get("last_rejected_reasons") or []
+        setup_missing = self._setup_missing()
+        if self._state.setup_open and not setup_missing:
+            self._state.ready_since = time.monotonic()
+        self._state.setup_open = bool(setup_missing)
         health = evaluate(
             HealthSnapshot(
                 pipeline_status=state["pipeline_status"],
@@ -599,7 +594,8 @@ class WatermeterService:
                 reading_age_s=reading_age(self._state),
                 uptime_s=seconds_since(self._state.started_at),
                 reset_age_s=seconds_since(self._state.reset_at),
-                setup_missing=self._setup_missing(),
+                ready_s=seconds_since(self._state.ready_since),
+                setup_missing=setup_missing,
                 camera_refused=self._camera_refused(),
                 model_refused=self._model_refused(),
                 failure_stage=state.get("failure_stage"),
@@ -612,6 +608,7 @@ class WatermeterService:
                 value_lost=bool(self.state_store and self.state_store.value_lost),
                 first_value_by_hand="digits" in active_start_models(self.config),
                 storage_error=self.storage_error,
+                dials_contradict=self._state.dial_fit.contradiction(self._calibrated_detector()),
             ),
             limits_from_config(self.config),
             datetime.now(),
@@ -625,11 +622,22 @@ class WatermeterService:
         connected = bool(self.mqtt_client and self.mqtt_client.is_connected())
         return {"connected": connected, "problem": None if connected else self._mqtt.connection_problem}
 
+    def _calibrated_detector(self) -> Optional[object]:
+        """What reads the dials, or None in the other modes. Only for notes: it never fails a reading."""
+        try:
+            if (self.config.get("inference") or {}).get("arrows_mode") != "calibrated":
+                return None
+            return get_inference_service().get_classifier("arrows")
+        except Exception as e:
+            logger.warning(f"The dial detector cannot be watched: {e}")
+            return None
+
     def _dial_doubts(self) -> DialDoubts:
-        if (self.config.get("inference") or {}).get("arrows_mode") != "calibrated":
+        detector = self._calibrated_detector()
+        if detector is None:
             return DialDoubts()
-        detector = get_inference_service().get_classifier("arrows")
-        return dial_doubts(self.config, detector, self.calibration_session.progress)
+        doubts = dial_doubts(self.config, detector, self.calibration_session.progress)
+        return doubts._replace(misfit=self._state.dial_fit.misfit(detector))
 
     def reading_view(self) -> ReadingView:
         """What Home shows right now, with a fresh health result."""
@@ -933,6 +941,8 @@ class WatermeterService:
                 self._set_failure(None)
                 is_valid = plausibility.is_valid
                 first_result = self._state.images.judge()  # a repeated image is no further rejection
+                if first_result:
+                    self._state.dial_fit.observe(self._calibrated_detector(), self.config, raw_values)
                 plausibility_warnings = plausibility.warnings
                 all_warnings = resolution_notes + correction_warnings + consistency_warnings + plausibility_warnings
 
@@ -1190,13 +1200,9 @@ class WatermeterService:
         return self._metrics.snapshot()
 
     def _get_active_model_name(self, model_type: str) -> Optional[str]:
-        """Return the active model directory name for a model type, or None."""
-        from .model_manager import get_model_manager
-
-        try:
-            return get_model_manager().get_active_model(model_type, self.config)
-        except Exception:
-            return None
+        """Name of the model that reads, or of the method that reads the dials without one, or None."""
+        reader = get_inference_service().reader(model_type)
+        return reader.name if reader else None
 
     def _compute_raw_total(self, raw_values: Dict) -> Optional[float]:
         """Unrounded total from the continuous arrow predictions (computed by calculate_total)."""
@@ -1505,7 +1511,10 @@ class WatermeterService:
         self._image_pipeline.config = new_config
 
         # Re-sync cached scalars
+        was_cyclic = self._cyclic_enabled()
         self.trigger_mode, self.cyclic_interval = trigger_settings(new_config)
+        if self._cyclic_enabled() and not was_cyclic:
+            self._state.ready_since = time.monotonic()  # nobody could expect a reading before
         self._rate_tracker.max_size = new_config.get("plausibility", {}).get("rate_history_size", 5)
         self.ha_publish_enabled = ha_enabled
         self.current_state["ha_publish_enabled"] = ha_enabled

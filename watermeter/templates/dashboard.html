@@ -18,7 +18,7 @@
                 <h1>{{ name }}</h1>
                 <p id="reading-time" class="wm-muted"></p>
             </div>
-            <button type="button" id="read-now" class="wm-btn primary" hx-post="/api/trigger" hx-swap="none"{% if not models_loaded %} disabled title="No recognition models are loaded. Train or import them on the Training page."{% endif %}>
+            <button type="button" id="read-now" class="wm-btn {{ '' if other_action else 'primary' }}" hx-post="/api/trigger" hx-swap="none"{% if not models_loaded %} disabled title="No recognition models are loaded. Train or import them on the Training page."{% endif %}>
                 {{ icons.icon('refresh-cw') }} Read now
             </button>
             <p id="action-message" role="status"></p>
@@ -63,6 +63,26 @@
         </div>
     </dialog>
 
+    {# Outside the part that is refreshed: what is typed here stays. The images are those of the suggested reading #}
+    <dialog id="value-dialog" class="wm-dialog" aria-labelledby="value-title" aria-describedby="value-text value-note">
+        <h2 id="value-title" tabindex="-1"></h2>
+        <p id="value-text"></p>
+        <form id="value-form" novalidate>
+            <div id="value-images"></div>
+            <p id="value-note" class="wm-status check" hidden></p>
+            <div class="wm-field">
+                <label for="value-input">Value of the meter in m³</label>
+                <input type="text" inputmode="decimal" autocomplete="off" id="value-input" class="wm-input">
+            </div>
+            <div class="actions">
+                <button type="submit" id="value-save" class="wm-btn primary">Save</button>
+                <button type="button" id="value-cancel" class="wm-btn">Cancel</button>
+            </div>
+        </form>
+        <p id="value-message" role="status"></p>
+    </dialog>
+
+    <script src="/static/meter-value.js?v={{ build_id() }}"></script>
     <script src="/static/dashboard.js?v={{ build_id() }}"></script>
 </body>
 </html>

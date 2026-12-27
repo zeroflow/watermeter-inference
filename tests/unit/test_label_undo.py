@@ -13,10 +13,9 @@ import numpy as np
 import pytest
 
 from tests.unit.test_job_guard import async_client
-from watermeter import image_hash, label_files
-from watermeter.data_collector import DataCollector
-from watermeter.low_confidence_capture import LowConfidenceCapture
+from watermeter import image_filter, label_files
 from watermeter.training_core import RegressionArrowDataset
+from watermeter.training_images import TrainingImages
 from watermeter.training_manager import TrainingManager
 from watermeter.watermeter_service import WatermeterService
 
@@ -509,18 +508,17 @@ def test_statistics_ignore_undo(test_client, with_undo):
 def test_duplicate_checks_ignore_undo(with_undo):
     """The image in undo/ must neither be deleted nor keep an equal new image from being saved."""
     for model_type in ("digits", "arrows"):
-        gt_dirs = [d for d in (with_undo / model_type / "ground_truth").iterdir()]
-        assert image_hash.purge_duplicates(with_undo / model_type / "input", 0, gt_dirs)["removed"] == 0
+        assert image_filter.delete_waiting_duplicates(with_undo, model_type)["removed"] == 0
         assert (with_undo / model_type / "undo/undone.jpg").exists()
 
-    config = {"save_enabled": True, "save_rate_limit": 0, "save_path": str(with_undo), "dedup_threshold": 0}
-    LowConfidenceCapture().save(config, "digit_1", jpeg(3), "digits")
+    config = {
+        "images": {"process_separate": False},
+        "inference": {"confidence_threshold": 0.5},
+        "low_confidence": {"save_enabled": False, "save_path": str(with_undo)},
+    }
+    prediction = {"id": "digit_1", "class": "5", "confidence": 1.0, "model": "digits", "image_bytes": jpeg(3)}
+    TrainingImages({"enabled": True}).save(config, {"digit_1": prediction})
     assert len(list((with_undo / "digits/input").glob("digit_1_*.jpg"))) == 1
-
-    collect = {"enabled": True, "quota_per_class": 5, "dedup_enabled": True, "dedup_threshold": 0}
-    collector = DataCollector(collect, str(with_undo), str(with_undo.parent / "data"))
-    assert collector.get_counts() == {}
-    assert collector.collect("arrows", "analog_1", "3.7", jpeg(3))
 
 
 def test_training_ignores_undo(with_undo, tmp_path):

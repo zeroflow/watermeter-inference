@@ -11,6 +11,7 @@ Tests cover:
 See docs/tasks/2026_02_14_BL08_ArrowRegression.md, WP5 for full spec.
 """
 
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -129,6 +130,62 @@ class TestStratifiedSplitRegression:
         ds = self.RegressionArrowDataset(gt_dir)
         train_idx, val_idx = self.stratified_split_regression(ds)
         assert sorted(train_idx + val_idx) == list(range(len(ds)))
+
+    def test_exact_readings_are_the_targets_and_every_class_is_validated(self, tmp_path):
+        """Each image has another target. Grouped by target, all of them would go to the training."""
+        for i in range(10):
+            for folder, name in (("3.4", f"3.4{i}"), ("5.2", f"3.4{i}")):  # the second one was corrected
+                path = tmp_path / folder / f"analog_1_202601051200000000{i:02}_label={name}.jpg"
+                path.parent.mkdir(exist_ok=True)
+                _create_dummy_image(path)
+        ds = self.RegressionArrowDataset(tmp_path)
+        assert [round(t, 3) for _, t in ds.samples] == [round(0.34 + i / 1000, 3) for i in range(10)] + [0.52] * 10
+        _, val_idx = self.stratified_split_regression(ds)
+        assert sorted(Path(ds.samples[i][0]).parent.name for i in val_idx) == ["3.4"] * 2 + ["5.2"] * 2
+
+    @pytest.mark.parametrize("step, expected", [(1.0, "2.0"), (0.5, "2.5"), (0.2, "2.8"), (0.1, "2.9")])
+    def test_classification_uses_the_class(self, tmp_path, step, expected):
+        from watermeter.training_manager import TrainingManager
+
+        path = tmp_path / "gt" / "2.9" / "analog_1_20260105120000000000_label=2.97.jpg"
+        path.parent.mkdir(parents=True)
+        _create_dummy_image(path)
+        manager = TrainingManager.__new__(TrainingManager)
+        manager._create_arrow_dataset(tmp_path / "gt", tmp_path / "dataset", step, MagicMock())
+        assert [p.parent.name for p in (tmp_path / "dataset").rglob("*.jpg")] == [expected]
+
+    @pytest.mark.parametrize("step", [1.0, 0.5, 0.2, 0.1])
+    def test_training_and_benchmark_use_the_same_classes(self, tmp_path, step):
+        from watermeter.training_manager import TrainingManager
+
+        for i in range(100):
+            path = tmp_path / "gt" / f"{i / 10:.1f}" / "a.jpg"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"image")
+        manager = TrainingManager.__new__(TrainingManager)
+        manager._create_arrow_dataset(tmp_path / "gt", tmp_path / "dataset", step, MagicMock())
+        for path in (tmp_path / "dataset").rglob("*.jpg"):
+            folder = float(path.name.split("_")[0])
+            assert float(path.parent.name) == float(manager._round_to_arrow_class(folder, round(10 / step))), folder
+
+    def test_benchmark_compares_with_the_exact_reading(self, tmp_path, monkeypatch):
+        import openvino
+
+        from watermeter import training_core
+        from watermeter.training_manager import TrainingManager
+
+        image = tmp_path / "3.4" / "analog_1_20260105120000000000_label=3.47.jpg"
+        monkeypatch.setattr(Path, "exists", lambda self: True)
+        monkeypatch.setattr(openvino, "Core", MagicMock())
+        monkeypatch.setattr(training_core, "preprocess_image", lambda *args: None)
+        monkeypatch.setattr(training_core, "regression_predict", lambda result: 3.5)
+        manager = TrainingManager.__new__(TrainingManager)
+        manager._benchmark_cancel_flag = MagicMock(is_set=lambda: False)
+        manager.model_manager = MagicMock()
+        manager.model_manager.get_model_metadata.return_value = {"training_mode": "continuous"}
+        manager._collect_benchmark_images = lambda *args: {"3.4": [image]}
+        result = manager._execute_benchmark(MagicMock(model_type="arrows"), Path("model.xml"))
+        assert result["mae"] == 0.03 and list(result["per_class_accuracy"]) == ["3.4"]
 
 
 # ---------------------------------------------------------------------------

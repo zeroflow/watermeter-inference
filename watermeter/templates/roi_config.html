@@ -42,15 +42,16 @@
             <div>
                 <b id="setup-complete-title" tabindex="-1">Setup is complete</b>
                 {% if 'digits' in start_models %}
-                <p>Now enter the value of the meter on the <a href="/config-editor">Config page</a>. Readings alone cannot give it yet: a start model reads the digits. It often misreads and is only meant for collecting images.</p>
+                <p>One step is left: enter the value that your meter shows. Readings alone cannot give it yet, because a start model reads the digits. It often misreads and is only meant for collecting images.</p>
                 {% else %}
-                <p>Enter the value of the meter on the Config page, then press Read now on Home. Without it, the first value counts when three readings in a row agree and the last digit is not turning.</p>
+                <p>One step is left: enter the value that your meter shows. Without it, the first value counts when three readings in a row agree and the last digit is not turning.</p>
                 {% endif %}
-                <p id="setup-calibrate"{% if arrows_mode is not defined or arrows_mode() != 'calibrated' %} hidden{% endif %}>Next, <a href="/calibration">start the calibration of the dials</a>. It collects images for about a day of normal water use and then runs by itself. Until it is done, the value can be wrong by 0.1 m³ or more.</p>
+                <p class="roi-finish"><a href="/" class="wm-btn primary">Enter the value on Home</a></p>
+                <p id="setup-calibrate"{% if arrows_mode is not defined or arrows_mode() != 'calibrated' %} hidden{% endif %}>After that, <a href="/calibration">start the calibration of the dials</a>. It collects images for about a day of normal water use and then runs by itself. Until it is done, the value can be wrong by 0.1 m³ or more.</p>
                 {% if 'digits' in start_models %}
                 <p>Meanwhile, <a href="/label">label images</a> of your meter, and <a href="/training">train and activate your own model</a>.</p>
                 {% endif %}
-                <p class="roi-finish"><a href="/" class="wm-btn primary">Go to Home</a></p>
+                <p id="setup-without-mqtt" hidden>MQTT is left out: the app reads at a fixed interval, and nothing is sent to Home Assistant. You can set it up at any time in the step “MQTT and Home Assistant” on the ROI page.</p>
             </div>
         </section>
         {% endif %}
@@ -212,6 +213,13 @@
                     <p id="mqtt-result" class="step-result" hidden></p>
                     <p id="mqtt-connection" class="wm-status check" role="status" hidden></p>
                     <div id="mqtt-edit" class="step-edit" hidden>
+                        <div id="mqtt-skip" class="step-fields" hidden>
+                            <p>This step is optional. Without MQTT, the app reads at a fixed interval and shows the value on Home, but sends nothing to Home Assistant. You can set it up later, here on the ROI page.</p>
+                            <div class="step-actions">
+                                <button type="button" class="wm-btn" id="mqtt-skip-btn">Skip MQTT</button>
+                            </div>
+                            <p id="mqtt-skip-result" role="status"></p>
+                        </div>
                         <h3>Start of a reading</h3>
                         <div class="wm-choices" role="radiogroup" aria-label="Start of a reading">
                             <label class="wm-check"><input type="radio" name="trigger-mode" value="mqtt" checked> MQTT message</label>

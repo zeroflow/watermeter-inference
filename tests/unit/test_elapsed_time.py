@@ -232,7 +232,8 @@ def test_accepted_now_has_no_age_yet():
 
 def test_no_other_code_takes_the_time_of_the_value_from_the_clock():
     """Everything else asks elapsed.py: no subtraction has last_update_time or an age of the state in it."""
-    names = {"last_update_time", "accepted_at", "started_at", "reset_at", "waiting_since", "last_published_iso"}
+    names = {"last_update_time", "accepted_at", "started_at", "reset_at", "ready_since", "waiting_since"}
+    names |= {"last_published_iso"}
     found = []
     for path in PACKAGE.rglob("*.py"):
         if path.name == "elapsed.py":

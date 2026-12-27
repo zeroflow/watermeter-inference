@@ -67,7 +67,7 @@ def test_misread_value_beside_the_entered_one(tmp_path, monkeypatch, misread):
     async def scenario(b):
         await b.start(33.333)
         await read(b, misread)
-        assert f"If {misread:.4f} is right, set it" in advice(b) and names_the_recognition(advice(b))
+        assert f"If {misread:.4f} is right, correct the value" in advice(b) and names_the_recognition(advice(b))
 
     run(tmp_path, monkeypatch, scenario)
 

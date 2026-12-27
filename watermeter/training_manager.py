@@ -12,6 +12,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from .image_filter import dial_class, labelled_dial_value
 from .json_files import write_json
 from .model_manager import get_model_manager
 
@@ -148,6 +149,19 @@ class TrainingManager:
         # Taken from the acceptance of a job until the queue is empty after it; guarded by _queue_lock. The job status
         # has gaps: it is not RUNNING before the thread starts, nor while a finished job is being saved.
         self._training_slot_taken = False
+        self._benchmark_series: Optional[threading.Thread] = None
+
+    @property
+    def busy(self) -> bool:
+        """Whether a training or benchmark runs or waits, also between two of them."""
+        with self._queue_lock:
+            job, series = self.active_benchmark_job, self._benchmark_series
+            return bool(
+                self._training_slot_taken
+                or self._auto_benchmark_pending
+                or (series and series.is_alive())
+                or (job and job.status in (JobStatus.PENDING, JobStatus.RUNNING))
+            )
 
     @property
     def auto_benchmark_pending(self) -> List[tuple]:
@@ -474,8 +488,8 @@ class TrainingManager:
                 except Exception as e:
                     logger.error(f"Auto-benchmark failed for {model_type}/{model_id}: {e}")
 
-        thread = threading.Thread(target=run_sequential, daemon=True)
-        thread.start()
+        self._benchmark_series = threading.Thread(target=run_sequential, daemon=True)
+        self._benchmark_series.start()
 
     def _execute_training(self, job: TrainingJob, seed: int) -> Optional[Dict]:
         """
@@ -1136,8 +1150,8 @@ class TrainingManager:
             except ValueError:
                 continue
 
-            # Round to nearest step
-            new_value = math.floor(original_value / step) * step
+            # Cut off to the step. 2.9 / 0.1 is a little less than 29
+            new_value = math.floor(original_value / step + 1e-6) * step
             if new_value >= 10.0:
                 new_value = 0.0
 
@@ -1341,7 +1355,7 @@ class TrainingManager:
 
                 if training_mode == "continuous":
                     pred_value = regression_predict(result)
-                    expected_value = float(ground_truth)
+                    expected_value = labelled_dial_value(img_path)
 
                     all_predictions.append((pred_value, expected_value))
                     all_times.append(inference_time)
@@ -1384,7 +1398,7 @@ class TrainingManager:
             # Per-class MAE (using ground truth folder as key)
             class_errors = defaultdict(list)
             for pred_val, true_val in all_predictions:
-                key = f"{true_val:.1f}"
+                key = dial_class(str(true_val))
                 class_errors[key].append(circular_error(pred_val, true_val))
 
             per_class = {}

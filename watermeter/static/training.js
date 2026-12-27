@@ -163,6 +163,81 @@ function uploadTrainingData(event) {
 }
 
 // ============================================================================
+// Add data: labels of the calibration
+// ============================================================================
+
+let labellingTimer = null;
+let labelledByCalibration = 0;
+
+/** Shows a run until it ends. Also called once at the start: one may run, or have ended, since before the page was loaded. */
+async function followLabelling(started) {
+    clearTimeout(labellingTimer);
+    const answer = await api('/api/training-data/calibrated/status');
+    if (!answer.ok) {
+        if (started) { // the run goes on without the page
+            labellingTimer = setTimeout(followLabelling, POLL_EVERY_MS, true);
+        } else {
+            showStatus(byId('labelling-status'), 'fault', 'The state of the archive is not known', answer.problem);
+        }
+        return;
+    }
+    const { running, stopping, done, total, result, stock } = answer.data;
+    if (running && byId('labelling-progress').hidden) byId('add-data').open = true;
+    const hadFocus = document.activeElement === byId('labelling-stop-btn');
+    byId('labelling-progress').hidden = !running;
+    byId('labelling-stop-btn').hidden = !running;
+    byId('labelling-stop-btn').disabled = stopping;
+    byId('labelling-start-btn').hidden = running;
+    byId('labelling-delete-btn').hidden = running;
+    byId('labelling-stock').hidden = running;
+    if (running) {
+        byId('labelling-calibrate').hidden = true;
+        byId('labelling-bar').max = total || 1;
+        byId('labelling-bar').value = done;
+        byId('labelling-text').textContent = stopping ? 'Stopping' : done + ' of ' + total;
+        labellingTimer = setTimeout(followLabelling, POLL_EVERY_MS, true);
+        return;
+    }
+    const { text, canStart, canDelete } = labellingStock(answer.data);
+    labelledByCalibration = stock.images;
+    byId('labelling-stock').textContent = text;
+    byId('labelling-calibrate').hidden = !stock.calibrate;
+    byId('labelling-start-btn').disabled = !canStart;
+    byId('labelling-delete-btn').disabled = !canDelete;
+    if (hadFocus) byId('labelling-start-btn').focus(); // the button to stop is gone
+    if (result) {
+        const { look, title, lines } = labellingResult(result);
+        showStatus(byId('labelling-status'), look, title, ...lines);
+    }
+    if (started) loadTrainingStats();
+}
+
+async function startLabelling() {
+    const answer = await postJson('/api/training-data/calibrated/start', {});
+    if (!answer.ok) {
+        showStatus(byId('labelling-status'), 'fault', 'No images are labelled', answer.problem);
+        return;
+    }
+    clearStatus(byId('labelling-status'));
+    await followLabelling(true);
+    byId('labelling-stop-btn').focus(); // the pressed button is gone
+}
+
+async function stopLabelling() {
+    await postJson('/api/training-data/calibrated/stop', {}); // refused only if the run has just ended
+    followLabelling(true);
+}
+
+async function deleteLabelling() {
+    if (!confirm('Delete ' + (labelledByCalibration === 1 ? 'the dial image that was' : 'all ' + labelledByCalibration + ' dial images that were')
+        + ' labelled by the calibration?\n\nImages that you labelled stay. This cannot be undone.')) return;
+    const answer = await api('/api/training-data/calibrated', { method: 'DELETE' });
+    await followLabelling(true); // first, because it shows the last run
+    if (answer.ok) showStatus(byId('labelling-status'), '', plural(answer.data.deleted, 'dial image') + ' deleted');
+    else showStatus(byId('labelling-status'), 'fault', 'The images were not deleted', answer.problem);
+}
+
+// ============================================================================
 // Add data: generated images
 // ============================================================================
 
@@ -229,35 +304,34 @@ async function deleteGenerated() {
 // Architectures
 // ============================================================================
 
-const CURATED_MODELS = [
-    { group: 'Lightweight', models: [
-        { value: 'resnet18', label: 'ResNet-18', params: '12M' },
-        { value: 'efficientnet_lite0', label: 'EfficientNet-Lite0', params: '4.7M' },
-        { value: 'mobilenetv3_small_100', label: 'MobileNetV3 Small', params: '2.5M' },
-    ]},
-    { group: 'Medium', models: [
-        { value: 'efficientnetv2_rw_t', label: 'EfficientNetV2-RW Tiny', params: '14M' },
-        { value: 'efficientnetv2_rw_s', label: 'EfficientNetV2-RW Small', params: '24M' },
-        { value: 'convnext_nano', label: 'ConvNeXt Nano', params: '16M' },
-    ]},
-    { group: 'Heavy', models: [
-        { value: 'resnext50_32x4d', label: 'ResNeXt-50 32×4d', params: '25M' },
-        { value: 'convnextv2_tiny', label: 'ConvNeXt-V2 Tiny', params: '29M' },
-        { value: 'efficientnetv2_rw_m', label: 'EfficientNetV2-RW Medium', params: '53M' },
-    ]},
-];
+let suggested = null; // the suggested architectures with their texts; null until they are loaded
+let suggestionsProblem = '';
+let suggestionsLoaded = null; // promise, also kept if they could not be loaded
 
-// Build a lookup from value -> label for curated models
-const CURATED_LABELS = {};
-CURATED_MODELS.forEach(g => g.models.forEach(m => CURATED_LABELS[m.value] = m.label));
+// Names that prettifyModelName cannot derive. Former suggestions stay here, because models were trained with them.
+const ARCHITECTURE_LABELS = {
+    mobilenetv4_conv_small: 'MobileNetV4 Conv Small',
+    mobilenetv4_conv_medium: 'MobileNetV4 Conv Medium',
+    hgnetv2_b0: 'HGNetV2 B0',
+    efficientnet_lite0: 'EfficientNet-Lite0',
+    repvit_m1: 'RepViT M1',
+    repvgg_a0: 'RepVGG A0',
+    resnet18: 'ResNet-18',
+    efficientnetv2_rw_t: 'EfficientNetV2-RW Tiny',
+    convnext_nano: 'ConvNeXt Nano',
+    mobilenetv3_small_100: 'MobileNetV3 Small',
+    efficientnetv2_rw_s: 'EfficientNetV2-RW Small',
+    efficientnetv2_rw_m: 'EfficientNetV2-RW Medium',
+    resnext50_32x4d: 'ResNeXt-50 32×4d',
+    convnextv2_tiny: 'ConvNeXt-V2 Tiny',
+};
 
 // Convert a timm model name to a human-friendly display name
 // e.g. "convnextv2_base.fcmae_ft_in22k_in1k" -> "ConvNeXtV2 Base"
 function prettifyModelName(timmName) {
     if (!timmName) return ''; // the shipped bootstrap models have no timm name
 
-    // Check curated labels first
-    if (CURATED_LABELS[timmName]) return CURATED_LABELS[timmName];
+    if (ARCHITECTURE_LABELS[timmName]) return ARCHITECTURE_LABELS[timmName];
 
     // Strip training recipe suffix (everything after first dot)
     let name = timmName.split('.')[0];
@@ -268,6 +342,7 @@ function prettifyModelName(timmName) {
         ['efficientnet_lite', 'EfficientNet-Lite'],
         ['efficientnetv2_', 'EfficientNetV2-'],
         ['efficientnet_', 'EfficientNet-'],
+        ['mobilenetv4_', 'MobileNetV4 '],
         ['mobilenetv3_', 'MobileNetV3 '],
         ['mobilenetv2_', 'MobileNetV2 '],
         ['mobileone_', 'MobileOne '],
@@ -277,6 +352,9 @@ function prettifyModelName(timmName) {
         ['resnext101_', 'ResNeXt-101 '],
         ['resnetv2_', 'ResNetV2-'],
         ['resnet', 'ResNet-'],
+        ['repvgg_', 'RepVGG '],
+        ['repvit_', 'RepViT '],
+        ['hgnetv2_', 'HGNetV2 '],
         ['regnetx_', 'RegNetX-'],
         ['regnety_', 'RegNetY-'],
         ['densenet', 'DenseNet-'],
@@ -304,13 +382,38 @@ function prettifyModelName(timmName) {
     return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+/** The suggestions whose name contains all words. Compares like the search of the server (architectures.py). */
+function matchingSuggestions(query) {
+    const plain = (text) => text.toLowerCase().replace(/×/g, 'x').replace(/[-_]/g, '');
+    const words = query.split(/\s+/).map(plain).filter(Boolean);
+    return (suggested || []).filter((entry) => words.every((word) => plain(entry.name).includes(word)));
+}
+
+/** The line above the list, which is also announced. Empty for the plain list of suggestions. */
+function searchSummary(query, count, found, problem) {
+    if (!query) return suggested ? '' : suggestionsProblem || 'Loading the architectures';
+    if (problem) return problem;
+    if (found === undefined) return 'Type at least two characters';
+    if (found === null) return 'Searching';
+    return count ? plural(count, 'architecture') + ' found' : 'No architecture found';
+}
+
+/** Loads the suggestions. Without them the default can still be trained, but no group can be added. */
+async function loadSuggestions() {
+    const answer = await api('/api/models/architectures');
+    if (answer.ok && Array.isArray(answer.data)) suggested = answer.data;
+    else suggestionsProblem = 'The suggested architectures were not loaded. ' + answer.problem;
+    document.querySelectorAll('#matrix-groups button').forEach((button) => { button.disabled = !suggested; });
+}
+
 /**
- * A text field with a list of architectures: the curated groups, and matches from timm while typing.
+ * A text field with a list of architectures: the suggested ones by group, and all others that match while typing.
  * Up, Down, Enter and Escape work as in a select box; the focus stays in the field.
  */
-function initCombobox(input, list, { onPick, restingText }) {
+function initCombobox(input, list, status, { onPick, restingText }) {
     let searchTimer = null;
     let active = -1;
+    let shown = ''; // the query of the list
 
     const options = () => [...list.querySelectorAll('[role="option"]')];
 
@@ -320,6 +423,7 @@ function initCombobox(input, list, { onPick, restingText }) {
         active = -1;
         input.setAttribute('aria-expanded', 'false');
         input.removeAttribute('aria-activedescendant');
+        status.textContent = '';
     }
 
     function setActive(index) {
@@ -331,42 +435,44 @@ function initCombobox(input, list, { onPick, restingText }) {
         input.setAttribute('aria-activedescendant', all[active].id);
     }
 
-    function option(value, label, hint) {
-        return el('div', { data: { value, label }, attr: { role: 'option', 'aria-selected': 'false' } },
-            el('span', { textContent: label }), el('span', { className: 'wm-muted', textContent: hint }));
+    // All texts are part of the option, so that a screen reader reads them too. Full stops make it pause.
+    function option({ name, facts, text }) {
+        const label = prettifyModelName(name);
+        return el('div', { data: { value: name, label }, attr: { role: 'option', 'aria-selected': 'false' } },
+            el('span', {}, el('b', { textContent: label }), ' ', el('span', { className: 'wm-muted', textContent: name }),
+                el('span', { className: 'visually-hidden', textContent: '. ' })),
+            el('span', { textContent: facts }),
+            text ? el('span', { className: 'wm-muted', textContent: text }) : null);
     }
 
-    function open(query, found) {
-        const text = query.toLowerCase();
-        const nodes = [];
-        CURATED_MODELS.forEach((group) => {
-            const matches = group.models.filter((m) => m.label.toLowerCase().includes(text) || m.value.includes(text));
-            if (!matches.length) return;
-            nodes.push(el('div', { className: 'heading', textContent: group.group, attr: { role: 'presentation' } }));
-            matches.forEach((m) => nodes.push(option(m.value, m.label, m.params + ' parameters, ' + m.value)));
+    const heading = (text) => el('div', { className: 'heading', textContent: text, attr: { role: 'presentation' } });
+
+    /** found: the answer of a search, null while it runs, undefined without one. problem: why there is no answer. */
+    function open(query, found, problem) {
+        shown = query;
+        const picks = matchingSuggestions(query);
+        const others = (found || []).filter((entry) => !picks.some((pick) => pick.name === entry.name));
+        const summary = searchSummary(query, picks.length + others.length, found, problem);
+        const nodes = summary ? [heading(summary)] : [];
+        [...new Set(picks.map((entry) => entry.group))].forEach((group) => {
+            nodes.push(heading(group), ...picks.filter((entry) => entry.group === group).map(option));
         });
-        const others = (found || []).filter((value) => !CURATED_LABELS[value]);
-        if (others.length) {
-            const heading = found.length >= 50 ? 'timm, the first 50 matches' : 'timm';
-            nodes.push(el('div', { className: 'heading', textContent: heading, attr: { role: 'presentation' } }));
-            others.forEach((value) => nodes.push(option(value, prettifyModelName(value), value)));
-        }
-        if (!nodes.length) {
-            const text = found ? 'No architecture found' : 'Searching';
-            nodes.push(el('div', { className: 'heading', textContent: text, attr: { role: 'presentation' } }));
-        }
+        if (others.length) nodes.push(...(picks.length ? [heading('Others')] : []), ...others.map(option));
         list.replaceChildren(...nodes);
         options().forEach((node, i) => { node.id = list.id + '-' + i; });
         active = -1;
+        list.scrollTop = 0;
         input.removeAttribute('aria-activedescendant');
         list.hidden = false;
         input.setAttribute('aria-expanded', 'true');
+        if (status.textContent !== summary) status.textContent = summary;
     }
 
     async function search(query) {
         const answer = await api('/api/models/architectures?q=' + encodeURIComponent(query));
         if (list.hidden || input.value.trim() !== query) return; // an older question
-        open(query, Array.isArray(answer.data) ? answer.data : []);
+        const found = answer.ok && Array.isArray(answer.data) ? answer.data : [];
+        open(query, found, answer.ok ? '' : answer.problem);
     }
 
     function pick(node) {
@@ -380,12 +486,13 @@ function initCombobox(input, list, { onPick, restingText }) {
         open('');
     }
 
+    suggestionsLoaded.then(() => { if (!list.hidden && !shown) open(''); });
     input.addEventListener('focus', showCurated);
     input.addEventListener('click', () => { if (list.hidden) showCurated(); });
     input.addEventListener('input', () => {
         clearTimeout(searchTimer);
         const query = input.value.trim();
-        open(query, query.length < 2 ? [] : null);
+        open(query, query.length < 2 ? undefined : null);
         if (query.length >= 2) searchTimer = setTimeout(search, 300, query);
     });
     input.addEventListener('keydown', (evt) => {
@@ -821,7 +928,11 @@ async function clearQueue() {
 // ============================================================================
 
 let allModels = null; // { digits: [], arrows: [] }
-let activeModels = {};
+let activeModels = {}; // what reads now; the config can name another model
+let configuredModels = {};
+let readers = {};
+const NEEDLES = { opencv: 'needle colour', calibrated: 'calibrated needle' }; // names as on the ROI page
+const needleOf = (type) => (type === 'arrows' && NEEDLES[readers.arrows?.method]) || '';
 let showAll = false;
 let sortColumn = 'accuracy';
 let sortAsc = false;
@@ -851,6 +962,8 @@ async function loadModels() {
     if (answer.ok) {
         allModels = answer.data.models;
         activeModels = answer.data.active_models || {};
+        configuredModels = answer.data.configured_models || {};
+        readers = answer.data.readers || {};
         renderModels();
     } else {
         allModels = null;
@@ -902,6 +1015,7 @@ function modelCells(model) {
     return [
         [el('b', { textContent: model.id }), muted(model.seed === undefined || model.seed === null ? '' : 'Seed ' + model.seed),
             muted(model.start_model ? 'Start model, only for collecting images' : ''),
+            muted(isSelected(model) && !isActive(model) ? 'Selected, not in use' : ''),
             state && el('span', { textContent: state })],
         [{ digits: 'Digits', arrows: 'Dials' }[model.model_type]],
         [model.architecture_display || prettifyModelName(model.architecture) || 'unknown', muted(model.architecture)],
@@ -914,8 +1028,13 @@ function modelCells(model) {
     ];
 }
 
+const isActive = (model) => activeModels[model.model_type] === model.id;
+const isSelected = (model) => configuredModels[model.model_type] === model.id;
+
 function modelButtons(model) {
-    const active = activeModels[model.model_type] === model.id;
+    const active = isActive(model);
+    const selected = isSelected(model);
+    const needle = needleOf(model.model_type);
     const button = (label, action, disabled) => {
         const element = el('button', {
             type: 'button', className: 'wm-btn small', textContent: label, disabled: Boolean(disabled),
@@ -925,15 +1044,16 @@ function modelButtons(model) {
         element.addEventListener('click', () => action(model));
         return element;
     };
-    if (['failed', 'damaged'].includes(model.status)) return [button('Log', viewModelLog), button('Delete', deleteModel, active)];
+    if (['failed', 'damaged'].includes(model.status)) return [button('Log', viewModelLog), button('Delete', deleteModel, active || selected)];
     const benchmark = button('Benchmark', startBenchmark, byId('benchmark-all-btn').disabled);
     benchmark.classList.add('benchmark-btn');
     return [
-        button(active ? 'Active' : 'Activate', activateModel, active),
+        // A selected model that was refused can be activated again after it was repaired
+        button(active ? 'Active' : !needle ? 'Activate' : selected ? 'Selected' : 'Select', activateModel, active || (needle && selected)),
         benchmark,
         button('Log', viewModelLog),
         button(model.status === 'archived' ? 'Archived' : 'Archive', archiveModel, model.status === 'archived'),
-        button('Delete', deleteModel, active),
+        button('Delete', deleteModel, active || selected),
     ];
 }
 
@@ -943,10 +1063,24 @@ function modelRow(model) {
     )), el('td', {}, el('div', { className: 'actions' }, ...modelButtons(model))));
 }
 
+/** Why the model in the config does not read, or ''. */
+function selectedProblem(type, name) {
+    const [active, selected] = [activeModels[type], configuredModels[type]];
+    if (!selected || selected === active || needleOf(type)) return '';
+    if (active) return selected + ' is selected and is used after a restart.';
+    const problem = readers[type]?.problem;
+    return 'No model reads the ' + name + '. ' + (problem ? problem[0].toUpperCase() + problem.slice(1) + '.'
+        : selected + ' is selected, but its file is missing or was not loaded.');
+}
+
 function renderModels() {
     if (!allModels) return;
-    const named = [['digits', activeModels.digits], ['dials', activeModels.arrows]].filter(([, id]) => id);
-    byId('active-models').textContent = named.length ? 'Active: ' + named.map(([type, id]) => type + ' ' + id).join(', ') : 'No model is active.';
+    const types = [['digits', 'digits'], ['arrows', 'dials']];
+    const named = types.map(([type, name]) => [name, activeModels[type] || needleOf(type)]).filter(([, reader]) => reader);
+    const problems = types.map(([type, name]) => selectedProblem(type, name)).filter(Boolean);
+    const active = named.length ? 'Active: ' + named.map((pair) => pair.join(' ')).join(', ') : 'No model is active.';
+    byId('active-models').textContent = [active + (named.length && problems.length ? '.' : ''), ...problems].join(' ');
+    byId('needle-hint').hidden = !needleOf('arrows');
     const container = byId('models-container');
     const models = sortedModels(document.querySelector('input[name="model-filter"]:checked').value);
     const shown = showAll ? models : models.slice(0, MODELS_SHOWN);
@@ -977,8 +1111,12 @@ async function changeModel(model, url, method, done, failed) {
     if (answer.ok) await loadModels();
 }
 
-function activateModel(model) {
-    return changeModel(model, modelUrl(model) + '/activate', 'POST', 'is active now', 'was not activated');
+async function activateModel(model) {
+    const answer = await api(modelUrl(model) + '/activate', { method: 'POST' });
+    if (!answer.ok) return showMessage(model.id + ' was not activated. ' + answer.problem, true);
+    await loadModels();
+    if (answer.data.in_use) showMessage(model.id + ' is active now.');
+    else showMessage(answer.data.message, !needleOf(model.model_type));
 }
 
 function archiveModel(model) {
@@ -1039,20 +1177,24 @@ function viewModelLog(model) {
 function init() {
     byId('dedup-btn').addEventListener('click', deleteDuplicates);
     byId('upload-form').addEventListener('submit', uploadTrainingData);
+    byId('labelling-start-btn').addEventListener('click', startLabelling);
+    byId('labelling-stop-btn').addEventListener('click', stopLabelling);
+    byId('labelling-delete-btn').addEventListener('click', deleteLabelling);
     byId('synthetic-form').addEventListener('submit', startGeneration);
     byId('synth-delete-btn').addEventListener('click', deleteGenerated);
 
-    initCombobox(byId('arch-search'), byId('arch-list'), {
+    suggestionsLoaded = loadSuggestions();
+    initCombobox(byId('arch-search'), byId('arch-list'), byId('arch-status'), {
         onPick: (value) => { architecture = value; },
         restingText: () => prettifyModelName(architecture),
     });
-    initCombobox(byId('matrix-arch-search'), byId('matrix-arch-list'), { onPick: addArchitecture, restingText: () => '' });
+    initCombobox(byId('matrix-arch-search'), byId('matrix-arch-list'), byId('matrix-arch-status'), { onPick: addArchitecture, restingText: () => '' });
     byId('arch-search').value = prettifyModelName(architecture); // a reload may have kept another text
     byId('matrix-groups').addEventListener('click', (evt) => {
         const { group } = evt.target.dataset;
         if (!group) return;
-        CURATED_MODELS.filter((g) => group === 'all' || g.group === group)
-            .forEach((g) => g.models.forEach((m) => addArchitecture(m.value, m.label)));
+        (suggested || []).filter((entry) => group === 'all' || entry.group === group)
+            .forEach(({ name }) => addArchitecture(name, prettifyModelName(name)));
     });
     byId('training-form').addEventListener('submit', startTraining);
     byId('training-form').addEventListener('change', updateForm);
@@ -1078,6 +1220,7 @@ function init() {
     loadModels();
     pollTrainingStatus();
     followGeneration(false);
+    followLabelling(false);
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) clearTimeout(pollTimer);
         else pollTrainingStatus();

@@ -19,7 +19,6 @@ from . import auth
 from .auth_middleware import AuthMiddleware
 from .body_limit import BodyLimitMiddleware
 from .config_utils import ConfigUnreadable
-from .image_hash import purge_duplicates
 from .security_headers import SecurityHeadersMiddleware
 from .watermeter_service import get_service
 
@@ -92,20 +91,6 @@ def _start_service():
         os._exit(1)
 
 
-def _purge_duplicates(settings: dict) -> None:
-    """Delete images that wait for a label and look like another one."""
-    if not settings.get("dedup_enabled", True):
-        return
-    training_path = Path(settings.get("save_path", "/training"))
-    for model_type in ("digits", "arrows"):
-        gt_dirs = None
-        if settings.get("dedup_scope", "input+ground_truth") == "input+ground_truth":
-            gt_base = training_path / model_type / "ground_truth"
-            if gt_base.is_dir():
-                gt_dirs = [d for d in gt_base.iterdir() if d.is_dir()]
-        purge_duplicates(training_path / model_type / "input", settings.get("dedup_threshold", 10), gt_dirs)
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle manager for FastAPI app."""
@@ -137,11 +122,6 @@ async def lifespan(app: FastAPI):
     service.start_cyclic_loop()
 
     logger.info(f"Water Meter Dashboard started (trigger_mode={service.trigger_mode})")
-
-    try:
-        _purge_duplicates(service.config.get("low_confidence", {}))
-    except Exception as e:  # the readings do not need these images
-        logger.warning(f"Duplicate training images could not be removed: {e}")
 
     # Initial reading on startup (only if models are loaded)
     if inference_svc.models_loaded:
@@ -232,6 +212,7 @@ app.mount("/static", StaticFiles(directory=str(_pkg_dir / "static")), name="stat
 
 # Include route modules (imported here to avoid circular imports at module level;
 # safe_subpath and other shared objects are defined above these imports)
+from .routes.archive_labels import router as archive_labels_router  # noqa: E402
 from .routes.auth import router as auth_router  # noqa: E402
 from .routes.calibration import router as calibration_router  # noqa: E402
 from .routes.config import router as config_router  # noqa: E402
@@ -255,6 +236,7 @@ app.include_router(roi_router)
 app.include_router(label_router)
 app.include_router(training_router)
 app.include_router(models_router)
+app.include_router(archive_labels_router)
 app.include_router(synthetic_router)
 app.include_router(mqtt_router)
 app.include_router(metrics_router)

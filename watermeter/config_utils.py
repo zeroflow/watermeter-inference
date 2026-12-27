@@ -1143,22 +1143,12 @@ CONFIG_SCHEMA = {
                 },
                 "data_collection": {
                     "type": "object",
-                    "description": "Quota-based data collection mode",
+                    "description": "Collects images of all readings for training. Read at the start",
                     "properties": {
                         "enabled": {"type": "boolean", "default": False},
-                        "quota_per_class": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "default": 10,
-                            "description": "Max images to collect per class per ROI",
-                        },
+                        "quota_per_class": {"description": "No longer used"},
                         "dedup_enabled": {"type": "boolean", "default": True},
-                        "dedup_threshold": {
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 64,
-                            "default": 10,
-                        },
+                        "dedup_threshold": {"description": "No longer used"},
                     },
                     "additionalProperties": False,
                 },
@@ -1305,16 +1295,10 @@ CONFIG_SCHEMA = {
                 "save_rate_limit": {"type": "integer", "description": "Minimum seconds between saves per ID"},
                 "dedup_enabled": {
                     "type": "boolean",
-                    "description": "Deduplicate images before saving using perceptual hash",
+                    "description": "Leave out images that look like one of the same position and reading",
                     "default": True,
                 },
-                "dedup_threshold": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 64,
-                    "description": "Maximum hamming distance to consider images as duplicates (0=exact, 64=all different)",
-                    "default": 10,
-                },
+                "dedup_threshold": {"description": "No longer used"},
                 "dedup_scope": {
                     "type": "string",
                     "enum": ["input", "input+ground_truth"],
@@ -1419,9 +1403,7 @@ def get_config_schema_json() -> str:
 
 DATA_COLLECTION_DEFAULTS: Dict[str, Any] = {
     "enabled": False,
-    "quota_per_class": 10,
     "dedup_enabled": True,
-    "dedup_threshold": 10,
 }
 
 

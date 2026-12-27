@@ -284,6 +284,12 @@ const MqttConfig = (function () {
             const deviceName = ha.device_name || (ha.device && ha.device.name) || '';
             _setVal('ha-device-name', deviceName);
 
+            // Leaving MQTT out is offered until the step is finished in one way or the other
+            document.getElementById('mqtt-skip').hidden =
+                hasBroker || (triggerMode === 'cyclic' && (!window.setupMode || _savedHere));
+            const without = document.getElementById('setup-without-mqtt');
+            if (without) without.hidden = hasBroker;
+
             _loadedForm = _formValues();
             document.getElementById('mqtt-save-btn').disabled = false;
             _reportState(hasBroker, triggerMode, haEnabled, data.login_notes || []);
@@ -306,6 +312,7 @@ const MqttConfig = (function () {
     /** Tell the page whether this step is finished, and its result in words. */
     function _reportState(hasBroker, triggerMode, haEnabled, notes) {
         const cyclic = triggerMode === 'cyclic';
+        const without = !hasBroker && cyclic && !haEnabled;
         const parts = [
             hasBroker ? 'Broker ' + _getVal('mqtt-broker') + ':' + _getVal('mqtt-port') : 'No broker',
             { mqtt: 'reading on an MQTT message', cyclic: 'reading at a fixed interval',
@@ -315,7 +322,9 @@ const MqttConfig = (function () {
         setMqttState({
             // The meter also runs without a broker, but the first setup asks once
             done: hasBroker || (cyclic && (!window.setupMode || _savedHere)),
-            text: [parts.filter(Boolean).join(', ') + '.'].concat(notes).join(' ')
+            text: [without
+                ? 'Left out. The app reads at a fixed interval and sends nothing to Home Assistant. Select Change to set up MQTT.'
+                : parts.filter(Boolean).join(', ') + '.'].concat(notes).join(' ')
         });
     }
 
@@ -446,6 +455,36 @@ const MqttConfig = (function () {
     }
 
     // ============================================================
+    // skip
+    // ============================================================
+
+    /** Without a broker: read at the stored interval and send nothing. All other settings stay as they are. */
+    async function skip() {
+        const typed = _getVal('mqtt-broker').trim();
+        if (typed && !confirm('Leave out MQTT and discard what you have entered here?')) return;
+        const btn = document.getElementById('mqtt-skip-btn');
+        btn.disabled = true;
+        _showResult('mqtt-skip-result', '');
+        try {
+            const resp = await fetch('/api/mqtt/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ trigger: { mode: 'cyclic' }, homeassistant: { enabled: false } })
+            });
+            const data = await resp.json();
+            if (!data.success) throw new Error(data.message || 'The server refused it.');
+            _savedHere = true;
+            _showResult('mqtt-save-result', '');
+            await loadConfig();
+            stepSaved('mqtt');
+        } catch (e) {
+            _showResult('mqtt-skip-result', 'MQTT was not left out: ' + e.message, 'fault');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    // ============================================================
     // testConnection
     // ============================================================
 
@@ -516,6 +555,7 @@ const MqttConfig = (function () {
         document.getElementById('ha-enabled').addEventListener('change', _updateHaFields);
         document.getElementById('mqtt-save-btn').addEventListener('click', save);
         document.getElementById('mqtt-test-btn').addEventListener('click', testConnection);
+        document.getElementById('mqtt-skip-btn').addEventListener('click', skip);
         _setupPasswordToggle();
         _setupPasswordClear();
         const username = document.getElementById('mqtt-username');
@@ -527,7 +567,7 @@ const MqttConfig = (function () {
     // Public API
     // ============================================================
 
-    return { init, loadConfig, save, testConnection, hasDraft, discard };
+    return { init, loadConfig, save, skip, testConnection, hasDraft, discard };
 
 })();
 

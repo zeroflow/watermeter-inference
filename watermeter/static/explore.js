@@ -196,7 +196,7 @@ function findMislabels() {
     return whileBusy(byId('mislabel-scan-btn'), 'Reading the images', async () => {
         const status = byId('mislabel-status');
         byId('mislabel-results').hidden = true;
-        showStatus(status, '', 'The model reads all labelled images of ' + TYPE_NAMES[type], 'This can take minutes.');
+        showStatus(status, '', 'Reading all labelled images of ' + TYPE_NAMES[type], 'This can take minutes.');
         const answer = await postJson('/api/training-data/mislabel/scan', { type });
         if (!answer.ok) {
             showStatus(status, 'fault', 'The search for wrong labels failed', answer.problem);
@@ -204,13 +204,13 @@ function findMislabels() {
         }
         const { suspects, total_scanned: scanned } = answer.data;
         showStatus(status, '', 'Wrong labels of ' + TYPE_NAMES[type], suspects.length
-            ? 'The model disagrees with the label of ' + suspects.length + ' of ' + plural(scanned, 'image') + '.'
-            : 'The model agrees with the labels of all ' + plural(scanned, 'image') + '.');
+            ? 'The reading disagrees with the label of ' + suspects.length + ' of ' + plural(scanned, 'image') + '.'
+            : 'The reading agrees with the labels of all ' + plural(scanned, 'image') + '.');
         if (!suspects.length) return;
         mislabelType = type;
         byId('mislabel-grid').replaceChildren(...suspects.map((s) => imageTile(
             'data:image/jpeg;base64,' + s.image_base64, s.path, s.filename, true,
-            'Label ' + s.current_label, 'Model ' + s.predicted_label, (s.confidence * 100).toFixed(1) + ' % sure')));
+            'Label ' + s.current_label, 'Read ' + s.predicted_label, (s.confidence * 100).toFixed(1) + ' % sure')));
         byId('mislabel-results').hidden = false;
         updateButtons();
     });

@@ -8,7 +8,6 @@ import pytest
 
 from tests.unit.test_lost_value import cannot_be_denied
 from watermeter import json_files
-from watermeter.data_collector import DataCollector
 from watermeter.metrics import PipelineMetrics
 from watermeter.persistence import FailureStore
 
@@ -21,7 +20,6 @@ GOOD = {
         "events": [EVENT],
     },
     "failure_history.json": {"records": [{"reason": "low_confidence"}]},
-    "collection_counts.json": {"digits": {"digit_1": {"5": 2}}},
 }
 
 
@@ -34,18 +32,13 @@ def start(folder, name):
         metrics.record_reading(status="ok")
         json.dumps(metrics.snapshot(), allow_nan=False)  # what /api/metrics does
         return metrics.snapshot()["readings_total"]["ok"] - 1
-    if name == "failure_history.json":
-        store = FailureStore(path)
-        known = len(store.all_failures())
-        store.record_failure(reason="x")
-        return known
-    collector = DataCollector({"enabled": True}, save_path=str(folder / "training"), data_dir=str(folder))
-    known = collector.get_counts().get("digits", {}).get("digit_1", {}).get("5", 0)
-    collector.should_collect("digits", "digit_1", "5")
+    store = FailureStore(path)
+    known = len(store.all_failures())
+    store.record_failure(reason="x")
     return known
 
 
-COUNTS = {name: known for name, known in zip(GOOD, (3, 1, 2))}
+COUNTS = {name: known for name, known in zip(GOOD, (3, 1))}
 every_file = pytest.mark.parametrize("name", GOOD)
 TEXT = {
     "empty": b"",
@@ -64,8 +57,6 @@ SHAPES = [
     ("metrics.json", {"marker_detection_failures_total": {"M1": "x"}}),
     *(("metrics.json", {"confidence_samples": {"M1": bad}}) for bad in (None, "abc", 3, ["x"], [NAN], [HUGE], [None])),
     *(("failure_history.json", bad) for bad in ({}, {"records": None}, {"records": "x"}, {"records": ["x"]})),
-    *(("collection_counts.json", bad) for bad in ({"digits": 3}, {"digits": None}, {"digits": {"digit_1": []}})),
-    *(("collection_counts.json", {"digits": {"digit_1": {"5": bad}}}) for bad in ("2", None, True, NAN)),
 ]
 
 
@@ -75,7 +66,7 @@ def check_damage(tmp_path, caplog, name, content):
     aside.write_bytes(b"older copy")
     assert start(tmp_path, name) == 0
     assert aside.read_bytes() == content
-    assert name == "collection_counts.json" or json.loads(path.read_text()), "it starts again"
+    assert json.loads(path.read_text()), "it starts again"
     assert [name in r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == [True]
 
 
@@ -141,7 +132,7 @@ def test_file_without_read_permission_is_not_renamed(tmp_path, name):
     assert not list(tmp_path.glob("*.damaged"))
 
 
-@pytest.mark.parametrize("name", ["metrics.json", "failure_history.json"])
+@every_file
 def test_directory_that_cannot_be_created(tmp_path, name):
     (tmp_path / "data").write_text("a file")
     assert start(tmp_path / "data", name) == 0
@@ -158,13 +149,3 @@ def test_failed_save_leaves_the_old_file_and_nothing_else(tmp_path, monkeypatch)
     with pytest.raises(OSError):
         json_files.write_json(path, {"a": 2})
     assert json.loads(path.read_text()) == {"a": 1} and [p.name for p in path.parent.iterdir()] == ["counts.json"]
-
-
-def test_full_disk_does_not_cut_off_the_counters(tmp_path, monkeypatch):
-    collector = DataCollector({"enabled": True}, save_path=str(tmp_path / "training"), data_dir=str(tmp_path))
-    collector.collect("digits", "digit_1", "5", b"jpeg")
-    before = (tmp_path / "collection_counts.json").read_bytes()
-    monkeypatch.setattr(json_files.os, "replace", full)
-    with pytest.raises(OSError):  # as before; what a reading does with it belongs to the training images
-        collector.collect("digits", "digit_1", "6", b"jpeg")
-    assert (tmp_path / "collection_counts.json").read_bytes() == before

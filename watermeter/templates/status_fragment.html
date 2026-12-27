@@ -8,6 +8,11 @@ col{{ ' dec' if column.decimal }}{{ ' lead' if column.leading }}{{ ' unit' if co
 {{ parts[0] }}{% if parts[1] %}<wbr>.{{ parts[2] }}{% endif %}
 {%- endmacro -%}
 
+{#- The field on the Config page is at its end -#}
+{%- macro linked(text) -%}
+{{ text | e | replace('Config page', '<a href="/config-editor#correct-title">Config page</a>' | safe) }}
+{%- endmacro -%}
+
 {#- Belongs to the heading, which is outside this fragment -#}
 <p id="reading-time" class="wm-muted" hx-swap-oob="true">
     {% if view.value_text %}<span class="wm-num">{{ view.value_text }}</span> {{ view.unit }}.{% endif %}
@@ -55,16 +60,31 @@ col{{ ' dec' if column.decimal }}{{ ' lead' if column.leading }}{{ ' unit' if co
 {% set status = view.status %}
 <section class="wm-status {{ status.state }}" aria-label="Status" data-state="{{ status.state }}" data-key="{{ status.key }}"{% if status.reason %} data-reason="{{ status.reason }}"{% endif %}>
     <div>
-        <b class="title">{{ status.title }}</b>
+        <div class="lead-in">
+            <b class="title">{{ status.title }}</b>
+            {% if status.button %}
+            {% if status.button.href %}<a id="status-action" class="wm-btn {{ 'primary' if status.button.main }}" href="{{ status.button.href }}">{{ status.button.label }}</a>
+            {% else %}<button type="button" id="enter-value" class="wm-btn {{ 'primary' if status.button.main }}" aria-haspopup="dialog" data-suggested="{{ view.suggested }}" data-from="{{ view.suggested_from }}" data-stored="{{ view.value_text ~ ' ' ~ view.unit if view.value_text else '' }}" data-note="{{ view.start_models }}">{{ status.button.label }}</button>{% endif %}
+            {% endif %}
+        </div>
         {% if status.text %}<p class="text">{{ status.text }}</p>{% endif %}
-        {% if status.action %}<p>{{ status.action }}</p>{% endif %}
-        {% if status.reason == 'camera_address_refused' %}<p><a href="/roi-config?setup=1">Change the camera address</a></p>{% endif %}
+        {% if status.action %}<p>{{ linked(status.action) }}</p>{% endif %}
         {% if status.more %}
         <ul>
             {% for item in status.more %}
-            <li><b>{{ item.title }}</b> {{ item.text }} {{ item.action }}</li>
+            <li><b>{{ item.title }}</b> {{ item.text }} {{ linked(item.action) }}</li>
             {% endfor %}
         </ul>
+        {% endif %}
+        {% if status.details %}
+        <details id="reading-details">
+            <summary id="reading-details-title">Details of the last reading</summary>
+            <ul>
+                {% for text in status.details %}
+                <li>{{ text }}</li>
+                {% endfor %}
+            </ul>
+        </details>
         {% endif %}
     </div>
 </section>
@@ -73,7 +93,7 @@ col{{ ' dec' if column.decimal }}{{ ' lead' if column.leading }}{{ ' unit' if co
 {% if view.start_models %}
 <aside class="start-models" aria-label="Start models">
     <p><b>Start model active.</b> {{ view.start_models }}</p>
-    <p>Next: {% if not view.value_text %}<a href="/config-editor">enter the value of the meter</a>, {% endif %}<a href="/label">label images</a>, then <a href="/training">train and activate your own model</a>.</p>
+    <p>{% if view.value_text %}Next: {% else %}After you have entered the value of the meter: {% endif %}<a href="/label">label images</a>, then <a href="/training">train and activate your own model</a>.</p>
 </aside>
 {% endif %}
 {% if view.dials %}

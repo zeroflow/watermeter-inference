@@ -6,6 +6,10 @@ They test HTTP-level behavior: status codes, response structure, validation.
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from tests.unit.test_image_filter import digit
+
 
 class TestConfigEndpoints:
     """Tests for /api/config/* endpoints."""
@@ -336,6 +340,20 @@ class TestNextImageLabelHint:
         data = resp.json()
         assert data["label_hint"] == "4.5"
 
+    @pytest.mark.parametrize("reading, hint", [("3.47", "3.4"), ("2.97", "2.9"), ("9.99", "9.9"), ("NaN", "NaN")])
+    def test_exact_reading_is_suggested_as_its_class(self, test_client, tmp_path, reading, hint):
+        name = f"analog_1_20260105120000123456_label={reading}.jpg"
+        (tmp_path / "arrows" / "input").mkdir(parents=True)
+        (tmp_path / "arrows" / "input" / name).write_bytes(b"image")
+        with patch("watermeter.routes.label.watermeter_service") as service:
+            service.get_service.return_value.config = {"low_confidence": {"save_path": str(tmp_path)}}
+            assert test_client.get("/api/label/next-image").json()["label_hint"] == hint
+            if hint == "NaN":
+                return
+            body = {"filename": name, "model_type": "arrows", "label": hint}
+            assert test_client.post("/api/label/submit", json=body).json()["label"] == hint
+        assert (tmp_path / "arrows" / "ground_truth" / hint / name).exists()
+
 
 class TestTrainingDataImages:
     """Tests for training data image browsing endpoints."""
@@ -478,12 +496,12 @@ class TestDedupEndpoint:
                     "dedup_scope": "input",
                 }
             }
-            with patch("watermeter.routes.models.purge_duplicates") as mock_purge:
-                mock_purge.return_value = 3
-                resp = test_client.post("/api/training-data/dedup", json={})
+            for name in ("digit_1_20260105120000", "digit_1_20260105120100"):
+                (digits_input / f"{name}.jpg").write_bytes(digit())
+            resp = test_client.post("/api/training-data/dedup", json={})
 
         assert resp.status_code == 200
         data = resp.json()
         assert data["success"] is True
-        assert "digits" in data["results"]
-        assert "arrows" in data["results"]
+        assert data["results"]["digits"] == {"kept": 1, "removed": 1, "errors": 0}
+        assert data["results"]["arrows"] == {"kept": 0, "removed": 0, "errors": 0}
