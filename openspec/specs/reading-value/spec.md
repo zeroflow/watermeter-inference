@@ -166,7 +166,7 @@ Without a previous value, a reading SHALL be accepted only if all digits are cle
 - **THEN** its output and exit code are unchanged
 
 ### Requirement: A start model gives no first value
-If the active digit model is a start model that comes with the app, no reading SHALL give the first value: it SHALL be entered by hand, and Home SHALL say so. After that the readings count again.
+If the active digit model is a start model that comes with the app, no reading SHALL give the first value: it SHALL be entered by hand, and Home SHALL say so and offer it. After that the readings count again.
 
 #### Scenario: Start model that repeats its mistake
 - **WHEN** a start model reads a meter at 33.333 as 88.333 in every reading

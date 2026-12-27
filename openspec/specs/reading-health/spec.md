@@ -135,3 +135,40 @@ If an active model exists but cannot be used, the health result SHALL be a probl
 #### Scenario: New install without models
 - **WHEN** the file of the model does not exist
 - **THEN** the health result says that the setup is not finished, as before
+
+### Requirement: The setup is no wait for a reading
+Without an accepted reading, the time until an old reading is a problem SHALL count from the moment when readings became possible: the start, the end of the setup, or the switch to readings at a fixed interval, whichever came last.
+
+#### Scenario: Long setup
+- **WHEN** the setup takes 36 minutes and readings run every 5 minutes afterwards
+- **THEN** no old reading is reported before 30 minutes have passed since the end of the setup
+
+#### Scenario: Setting saved while waiting
+- **WHEN** another setting is saved while no reading was accepted yet
+- **THEN** the time goes on and does not start again
+
+### Requirement: Dials that keep contradicting each other are a problem
+In the calibrated mode, the health result SHALL be a problem with the reason `dials_contradict` when a calibrated dial has contradicted the next faster one by 0.35 or more in 10 readings in a row. The problem SHALL end after 10 readings in a row below this limit or with a new calibration. Readings SHALL still be accepted and published.
+
+#### Scenario: Calibration is off where the needle is now
+- **WHEN** the slowest dial contradicts the next one by 0.4 in 10 readings in a row
+- **THEN** the health result is a problem that names A1 and A2, on Home and in Home Assistant
+
+#### Scenario: Single misreading
+- **WHEN** one reading contradicts by 0.45 and the next ones fit
+- **THEN** the health result is not a problem
+
+#### Scenario: Camera fails meanwhile
+- **WHEN** the dials contradict each other and the camera then stops answering
+- **THEN** the health result names the camera
+
+#### Scenario: New calibration fits
+- **WHEN** a new calibration is loaded while the problem is on
+- **THEN** the problem ends
+
+### Requirement: The text about contradicting dials says what to do
+The text of the problem `dials_contradict` SHALL name both dials, their difference and by how much the value can be wrong. It SHALL say to compare the value with the meter and to calibrate the dials again.
+
+#### Scenario: Second dial
+- **WHEN** the second dial causes the problem
+- **THEN** the text names A2 and A3 and says that the value can be wrong by 0.01 m³

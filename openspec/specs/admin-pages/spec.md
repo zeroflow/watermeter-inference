@@ -67,7 +67,7 @@ The Config page SHALL show settings first, then the configuration file, and corr
 - **THEN** the save button is disabled and looks quieter than the active buttons
 
 ### Requirement: Corrections are confirmed with both values
-Setting the reading SHALL ask for confirmation with the old and the new value and state that the next reading is checked against the new one. Resetting it SHALL state which value is forgotten and that the next reading is accepted unchecked.
+The field for the reading SHALL be prefilled like the one on Home until the user changes it. Setting the reading SHALL ask for confirmation with the old and the new value and state that the next reading is checked against the new one. Resetting it SHALL state which value is forgotten and that the next reading is accepted unchecked.
 
 #### Scenario: Set the reading
 - **WHEN** the reading is 12.3000 and the user enters 12,5
@@ -77,8 +77,12 @@ Setting the reading SHALL ask for confirmation with the old and the new value an
 - **WHEN** no reading was accepted yet
 - **THEN** the confirmation says so instead of showing an old value
 
+#### Scenario: Typed before the suggestion arrives
+- **WHEN** the user has typed into the field before the page knows the value
+- **THEN** the typed text stays
+
 ### Requirement: Start models are marked where they are chosen
-The model list SHALL mark every start model that comes with the app as only meant for collecting images. The page that ends the setup SHALL say, while a start model is active, that the value has to be entered by hand and that own images and models come next. With own models, the text about three agreeing readings SHALL stay.
+The model list SHALL mark every start model that comes with the app as only meant for collecting images. The page that ends the setup SHALL name entering the value first, with a button that leads there. While a start model is active, it SHALL say that readings alone cannot give the value, and that own images and models come next. With own models, the text about three agreeing readings SHALL stay.
 
 #### Scenario: Model list
 - **WHEN** the Training page lists a start model and a trained model
@@ -105,3 +109,39 @@ If the dials are read by the needle colour and hardly any of it is in a box, the
 #### Scenario: Black needles
 - **WHEN** a box is drawn around a dial with a black needle
 - **THEN** the ROI page says that its value means nothing, although one is shown
+
+### Requirement: MQTT can be skipped in the setup
+The MQTT step of the setup SHALL say that it is optional, SHALL offer to skip it, and SHALL say what that means. Skipping SHALL end the step. The step SHALL then say that MQTT was left out and how to set it up later. The offer SHALL NOT be shown once a broker is stored.
+
+#### Scenario: Skip in the first setup
+- **WHEN** the user skips the step after drawing the dials
+- **THEN** the end of the setup appears and names entering the value as the next step
+
+#### Scenario: Broker typed, then skipped
+- **WHEN** the user has typed a broker and selects the skip button
+- **THEN** the page asks before it drops the text
+
+### Requirement: The Training page names what reads
+The Training page SHALL say what reads the digits and what reads the dials: the active model, or the method with its name from the ROI page. A model that is chosen in the config but does not read SHALL be marked as selected and not in use, with the reason if it cannot be used.
+
+#### Scenario: Calibrated dials
+- **WHEN** the dials are read by the calibrated needle and the config names a dial model
+- **THEN** the page names the calibrated needle for the dials, and the row of the dial model says that it is selected and not in use
+
+#### Scenario: Refused digit model
+- **WHEN** the digit model in the config is refused
+- **THEN** the page says that no model reads the digits and why, and the model can be activated again after it was repaired
+
+### Requirement: Selecting a dial model while the needles are read
+While the dials are read by the needle, the button on a dial model SHALL say *Select* instead of *Activate*. After it, the page SHALL say that the needles are still read and where to switch to the trained model.
+
+#### Scenario: Select, then switch
+- **WHEN** the user selects a dial model and then chooses "Trained model" on the ROI page
+- **THEN** this model reads the dials and is shown as active
+
+### Requirement: The selected model cannot be deleted on the page
+The Training page SHALL NOT offer to delete a model that is active or selected in the config.
+
+#### Scenario: Unused dial model
+- **WHEN** the dials are read by the needle
+- **THEN** the selected dial model cannot be deleted, and every other dial model can
