@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SHIPPED = (ROOT / "config.yaml").read_text()
 WITHOUT_MODE = "".join(line for line in SHIPPED.splitlines(True) if not line.startswith("  arrows_mode:"))
 ROI = {"x": 0.1, "y": 0.2, "width": 0.15, "height": 0.17}
+LOW = (("analog_1", -0.27),)
 DIALS = ("analog_1", "analog_2", "analog_3", "analog_4")
 
 
@@ -188,6 +189,16 @@ def test_progress_of_the_calibration(tmp_path, job, expected):
         (DialDoubts(DIALS, (), "failed"), "Dials not calibrated yet.", "failed"),
         (DialDoubts(("analog_2", "analog_4")), "Not calibrated: A2 and A4.", "Calibrate the dials"),
         (DialDoubts(DIALS, ("analog_1",)), "Needles not found.", "image of A1 has"),
+        (DialDoubts(misfit=LOW), "The calibration of A1 does not fit.", "A1 is read 0.27 lower than A2 demands."),
+        (DialDoubts(misfit=LOW), "The calibration of A1 does not fit.", "wrong by 0.1 m³. Calibrate the dials again"),
+        (DialDoubts(misfit=(("analog_2", 0.3),)), "The calibration of A2 does not fit.", "0.30 higher than A3"),
+        (DialDoubts(misfit=(("analog_2", 0.3),)), "The calibration of A2 does not fit.", "wrong by 0.01 m³"),
+        (DialDoubts(misfit=(*LOW, ("analog_2", 0.3))), "The calibration of A1 and A2 does not fit.", "by 0.1 m³"),
+        (DialDoubts((), (), "collecting", LOW), "The calibration of A1 does not fit.", "being collected"),
+        (DialDoubts((), (), "running", LOW), "The calibration of A1 does not fit.", "is running"),
+        (DialDoubts((), (), "failed", LOW), "The calibration of A1 does not fit.", "failed"),
+        (DialDoubts(("analog_3",), misfit=LOW), "Not calibrated: A3.", "Calibrate the dials"),
+        (DialDoubts((), ("analog_1",), misfit=LOW), "Needles not found.", "image of A1 has"),
     ],
 )
 def test_note_names_the_doubt_and_changes_no_status(doubts, title, named):

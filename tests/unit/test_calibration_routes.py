@@ -94,3 +94,13 @@ def test_calibrate_endpoint_rejects_path_outside_data_dir(test_client, mock_serv
     assert resp.status_code == 400
     run.assert_not_called()
     assert test_client.get("/api/arrows/calibration").status_code == 400
+
+
+def test_calibrate_endpoint_keeps_the_present_one_if_the_new_one_is_clearly_worse(test_client, mock_service, tmp_path):
+    cal = _setup(mock_service, tmp_path)
+    cal.write_text('{"version": 1, "dials": {}}')
+    report = {"dials": {"analog_2": {}}, "previous": {"dials": {"analog_2": {"before": 0.03, "after": 0.22}}}}
+    with patch("watermeter.routes.calibration.calibrate_from_archive", return_value=({}, report)):
+        resp = test_client.post("/api/arrows/calibrate")
+    assert resp.status_code == 422 and "fits worse" in resp.json()["message"]
+    assert cal.read_text() == '{"version": 1, "dials": {}}'

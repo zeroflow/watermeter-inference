@@ -708,6 +708,8 @@ def _key(state: str, *parts: str | None) -> str:
 
 def _links(health: HealthResult) -> Button | None:
     """Where a health problem is solved, if that is another page."""
+    if health.reason == "dials_contradict":
+        return Button("Open the Calibration page", href="/calibration")
     if health.reason == "camera_address_refused":
         return Button("Change the camera address", href="/roi-config?setup=1")
     if health.reason == "model_refused" or "no recognition models" in health.message:
@@ -742,6 +744,8 @@ def _fault(
         counts = "The value shown is not confirmed."
     elif health.reason == "value_not_stored":
         counts = "The value shown is the last accepted one and counts until a restart."
+    elif health.reason == "dials_contradict":
+        counts = "Readings are still accepted."
     else:
         counts = "The value shown is the last accepted one and can be out of date."
     hint, button = health.hint, _links(health)
@@ -845,6 +849,28 @@ def _names(positions: tuple[str, ...], labels: dict[str, str]) -> str:
     return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
 
 
+def _misfit(doubts: DialDoubts, labels: dict[str, str], dials: list[str], unit: str) -> Item | None:
+    """A calibration that does not fit any more, or never did where the needle is now."""
+    misfit = [(position, by) for position, by in doubts.misfit if position in dials[:-1]]
+    if not misfit:
+        return None
+    parts = []
+    for position, by in misfit:
+        neighbour = plain(dials[dials.index(position) + 1], labels)
+        direction = "lower" if by < 0 else "higher"
+        parts.append(f"{plain(position, labels)} is read {abs(by):.2f} {direction} than {neighbour} demands.")
+    step = f"{10.0 ** -(1 + min(dials.index(position) for position, _ in misfit)):g}"
+    text = f"{' '.join(parts)} A difference of 0.5 makes the value wrong by {step} {unit}."
+    title = f"The calibration of {_names(tuple(position for position, _ in misfit), labels)} does not fit."
+    if doubts.progress == "collecting":
+        return Item(title, f"{text} Images for a new calibration are being collected.", "See the progress")
+    if doubts.progress == "running":
+        return Item(title, f"{text} The calibration is running.", "See the progress")
+    if doubts.progress == "failed":
+        return Item(title, f"{text} The last calibration failed.", "See why and try again")
+    return Item(title, text, "Calibrate the dials again")
+
+
 def _dials(doubts: DialDoubts, labels: dict[str, str], dials: list[str], unit: str) -> Item | None:
     """What to do so that the dials are read exactly. ``action`` is the text of the link to the Calibration page."""
     if doubts.no_needle:
@@ -854,7 +880,7 @@ def _dials(doubts: DialDoubts, labels: dict[str, str], dials: list[str], unit: s
             "is red unless you changed it. The values of the dials can be completely wrong.",
         )
     if not doubts.uncalibrated:
-        return None
+        return _misfit(doubts, labels, dials, unit)
     if set(doubts.uncalibrated) == set(dials):
         title = "Dials not calibrated yet."
     else:
@@ -987,6 +1013,8 @@ def build_view(
     status = _once(_status(state, accepted_value, findings, checks, details, health, confirmation, context))
     suggested, suggested_from = _suggestion(state, context)
 
+    if health.reason == "dials_contradict":  # the status says it
+        dial_doubts = dial_doubts._replace(misfit=())
     threshold = (config.get("inference") or {}).get("confidence_threshold", 0)
     predictions = state.get("predictions") or []
     device = (config.get("homeassistant") or {}).get("device") or {}

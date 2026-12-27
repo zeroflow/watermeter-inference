@@ -83,15 +83,30 @@
         return problems;
     }
 
+    /** Centres set by hand that do not match the measurement. New images would not help. */
+    function doubtfulCentres(st) {
+        const cal = st.calibration;
+        const measured = (cal && cal.report && cal.report.dials) || {};
+        return st.analog_ids.filter((id) => cal && cal.dials[id] && !cal.dials[id].stale
+            && cal.dials[id].pivot_source === 'manual' && (measured[id] || {}).override_off_px)
+            .map((id) => `The centre of ${dialName(id)} set by hand is ` +
+                `${Math.round(measured[id].override_off_px)} pixels ` +
+                'beside the measured one. Select \u201cUse automatic centre\u201d there unless you are sure.');
+    }
+
     function renderStatus(st) {
         const cal = st.calibration;
-        const problems = problemsOf(st);
+        const problems = [...problemsOf(st), ...doubtfulCentres(st)];
         const texts = [];
         if (cal) {
             const active = st.analog_ids.filter((id) => cal.dials[id] && !cal.dials[id].stale).length;
             texts.push(`${active} of ${st.analog_ids.length} dials are corrected, calibrated ${time(cal.created_at)}.`);
             const rep = cal.report || {};
-            if (rep.opencv && rep.calibrated && rep.opencv.mae != null && rep.calibrated.mae_after != null) {
+            const before = rep.previous && rep.previous.mae;
+            if (rep.calibrated && rep.calibrated.mae_after != null && before != null) {
+                texts.push(`The dials contradict each other by ${rep.calibrated.mae_after.toFixed(3)} on average, ` +
+                    `${before.toFixed(3)} with the calibration before, in the same images.`);
+            } else if (rep.opencv && rep.calibrated && rep.opencv.mae != null && rep.calibrated.mae_after != null) {
                 texts.push(`The dials contradict each other by ${rep.calibrated.mae_after.toFixed(3)} on average, ` +
                     `${rep.opencv.mae.toFixed(3)} without the calibration.`);
             }
@@ -230,6 +245,20 @@
         return reading ? `${reading.value.toFixed(2)}, ${reading.angle.toFixed(1)}\u00b0` : none;
     }
 
+    /** Where the centre comes from. A calculated one is less certain where the needle was not seen. */
+    function sourceText(st, id) {
+        const d = st.calibration ? st.calibration.dials[id] : null;
+        if (!d) return '';
+        if (d.stale) return 'Moved in the ROI setup since the calibration';
+        const label = SOURCE_LABELS[d.pivot_source] || '';
+        const report = (st.calibration.report && st.calibration.report.dials) || {};
+        const seen = (report[id] || {}).seen || [];
+        if (d.pivot_source !== 'parallax' || !seen.length || seen.length === 10) return label;
+        const numbers = seen.length > 1 ? `${seen.slice(0, -1).join(', ')} and ${seen[seen.length - 1]}` : seen[0];
+        return `${label}. The needle was only seen near ${numbers}. Elsewhere it can be read up to about 0.2 off. ` +
+            'Home tells you if that becomes too much.';
+    }
+
     function renderDials(st) {
         const grid = $('dial-grid');
         if (st.analog_ids.some((id) => !cards[id]) || Object.keys(cards).length !== st.analog_ids.length) {
@@ -247,13 +276,14 @@
             setText(card.measured, readingText(reading && reading.measured, 'No needle found'));
             setText(card.corrected, readingText(reading && reading.corrected, d && !d.stale ? 'No needle found' : 'Not calibrated'));
             if (!reading) [card.measured, card.corrected].forEach((el) => setText(el, 'No reading yet'));
-            setText(card.source, !d ? '' : d.stale ? 'Moved in the ROI setup since the calibration'
-                : SOURCE_LABELS[d.pivot_source] || '');
+            setText(card.source, sourceText(st, id));
             card.idle.hidden = editing;
             card.edit.hidden = !editing;
             card.box.classList.toggle('editing', editing);
             card.set.disabled = busy || !reading || (pivotEdit !== null && !editing);
-            card.auto.hidden = !(d && d.pivot_source === 'manual');
+            // Also if the centre is only remembered for the next calibration: a refused one names this button
+            const byHand = (st.calibration && st.calibration.pivot_overrides) || {};
+            card.auto.hidden = !(d && (d.pivot_source === 'manual' || byHand[id]));
             card.auto.disabled = busy;
             // The image stays as it is while its centre is being set
             if (!editing) card.img.src = `/api/calibration/preview/${id}.jpg?t=${Date.now()}`;

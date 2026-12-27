@@ -7,6 +7,8 @@ lock and does no I/O: the health timer must get an answer while a reading hangs.
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 
+from .dial_fit import RUN, Contradiction
+
 MIN_READING_AGE_S = 30 * 60  # cyclic: at least this long, however short the interval is
 TRIGGERED_READING_AGE_S = 12 * 60 * 60  # only the sender knows when the next trigger is due
 DEFAULT_MAX_REJECTIONS = 10  # above plausibility.reanchor_after (6): a gap that heals itself raises no alarm
@@ -103,6 +105,7 @@ class HealthSnapshot:
     value_lost: bool = False  # the stored value could not be read and none was accepted since (persistence.py)
     first_value_by_hand: bool = False  # a start model reads the digits, so no reading gives a first value
     storage_error: str | None = None  # why the value, or a reset, could not be stored (persistence.py)
+    dials_contradict: Contradiction | None = None  # a dial that keeps contradicting the next one (dial_fit.py)
 
 
 @dataclass(frozen=True)
@@ -260,6 +263,16 @@ def evaluate(snapshot: HealthSnapshot, limits: HealthLimits, now: datetime) -> H
                 if limits.triggered_only
                 else "Check the container log and try Read Now."
             ),
+        )
+
+    contradiction = snapshot.dials_contradict
+    if contradiction:
+        return result(
+            "dials_contradict",
+            f"{contradiction.dial} has contradicted {contradiction.neighbour} by {contradiction.difference:.2f} in the "
+            f"last {RUN} readings, so the value can be wrong by {contradiction.step} m³.",
+            "Compare the value with the meter and correct it if it is wrong. Then calibrate the dials again on the "
+            "Calibration page.",
         )
 
     if snapshot.storage_error:  # at once, but last: what is shown is right until a restart

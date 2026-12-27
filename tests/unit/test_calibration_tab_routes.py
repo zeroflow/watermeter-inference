@@ -1,6 +1,7 @@
 """Tests for the calibration tab API: session control, preview, pivot override, arrows-mode switch."""
 
 import base64
+import json
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -28,7 +29,10 @@ class FakeCalibrate:
     def __init__(self):
         self.calls = []
 
-    def __call__(self, config, archive_dir, max_frames=300, reference_path=None, pivot_overrides=None, progress=None):
+    def __call__(
+        self, config, archive_dir, max_frames=300, reference_path=None, pivot_overrides=None, progress=None,
+        previous=None,
+    ):
         self.calls.append(pivot_overrides)
         return {}, {"frames": 1}
 
@@ -98,6 +102,21 @@ def test_status_returns_session_and_calibration(setup):
     dial = body["calibration"]["dials"]["analog_2"]
     assert dial["pivot_source"] == "parallax" and dial["stale"] is False and dial["value"] == "3.30"
     assert body["calibration"]["report"]["opencv"]["mae"] == 0.13
+
+
+def test_status_passes_on_what_the_page_says_about_the_dials(setup):
+    _write_calibration(setup)
+    path = setup["dir"] / "cal.json"
+    before = setup["client"].get("/api/calibration/status").json()["calibration"]  # a file of an earlier version
+    assert "previous" not in before["report"] and before["pivot_overrides"] == {}
+
+    doc = json.loads(path.read_text())
+    doc["report"]["dials"] = {"analog_2": {"seen": [3, 4], "override_off_px": 16.2}}
+    doc["report"]["previous"] = {"dials": {"analog_2": {"before": 0.03, "after": 0.22}}, "mae": 0.03}
+    doc["pivot_overrides"] = {"analog_2": {"pivot": [150.0, 130.0], "roi": ROI}}
+    path.write_text(json.dumps(doc))
+    after = setup["client"].get("/api/calibration/status").json()["calibration"]
+    assert after["report"] == doc["report"] and after["pivot_overrides"] == doc["pivot_overrides"]
 
 
 def test_status_without_calibration(setup):
@@ -256,7 +275,7 @@ def test_legacy_calibrate_endpoint_keeps_manual_pivots(setup):
     save_calibration(path, {}, {}, pivot_overrides=ov)
     seen = {}
 
-    def fake(config, archive_dir, max_frames, pivot_overrides=None):
+    def fake(config, archive_dir, max_frames, pivot_overrides=None, previous=None):
         seen["ov"] = pivot_overrides
         return {}, {}
 

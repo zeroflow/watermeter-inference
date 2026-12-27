@@ -608,6 +608,7 @@ class WatermeterService:
                 value_lost=bool(self.state_store and self.state_store.value_lost),
                 first_value_by_hand="digits" in active_start_models(self.config),
                 storage_error=self.storage_error,
+                dials_contradict=self._state.dial_fit.contradiction(self._calibrated_detector()),
             ),
             limits_from_config(self.config),
             datetime.now(),
@@ -621,11 +622,22 @@ class WatermeterService:
         connected = bool(self.mqtt_client and self.mqtt_client.is_connected())
         return {"connected": connected, "problem": None if connected else self._mqtt.connection_problem}
 
+    def _calibrated_detector(self) -> Optional[object]:
+        """What reads the dials, or None in the other modes. Only for notes: it never fails a reading."""
+        try:
+            if (self.config.get("inference") or {}).get("arrows_mode") != "calibrated":
+                return None
+            return get_inference_service().get_classifier("arrows")
+        except Exception as e:
+            logger.warning(f"The dial detector cannot be watched: {e}")
+            return None
+
     def _dial_doubts(self) -> DialDoubts:
-        if (self.config.get("inference") or {}).get("arrows_mode") != "calibrated":
+        detector = self._calibrated_detector()
+        if detector is None:
             return DialDoubts()
-        detector = get_inference_service().get_classifier("arrows")
-        return dial_doubts(self.config, detector, self.calibration_session.progress)
+        doubts = dial_doubts(self.config, detector, self.calibration_session.progress)
+        return doubts._replace(misfit=self._state.dial_fit.misfit(detector))
 
     def reading_view(self) -> ReadingView:
         """What Home shows right now, with a fresh health result."""
@@ -929,6 +941,8 @@ class WatermeterService:
                 self._set_failure(None)
                 is_valid = plausibility.is_valid
                 first_result = self._state.images.judge()  # a repeated image is no further rejection
+                if first_result:
+                    self._state.dial_fit.observe(self._calibrated_detector(), self.config, raw_values)
                 plausibility_warnings = plausibility.warnings
                 all_warnings = resolution_notes + correction_warnings + consistency_warnings + plausibility_warnings
 
