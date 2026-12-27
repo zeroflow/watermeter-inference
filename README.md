@@ -479,6 +479,17 @@ Images of uncertain readings are saved by themselves, at most one per hour and p
 
 **Upgrading.** Nothing is moved or deleted, and starting the container no longer deletes images that look similar. Dial images that an earlier version collected have labels that are 0.05 too low on average. If you go back to an earlier version, switch the collection off and set `low_confidence.dedup_enabled: false` first: its clean-up at the start deletes most of the collected images otherwise. Classification models for dials with steps of 0.1 or 0.2 were trained with some images in the class below; train them again to correct that.
 
+### Labelling dials by the calibration
+
+With [calibrated dials](#calibrating-the-dials) the app can label dial images for the training itself. It needs archived camera images: set `alignment.archive_raw_images: true` in the configuration and let the app read for some days. The archive takes about 160 MB a day at one reading per minute and keeps `alignment.archive_max_age_days` days (7). Then open *Add data* on the Training page and select *Label archived images*. A run uses at most 2000 images, spread over the whole archive, and takes half an hour or more. Readings go on.
+
+- **Nobody checks these labels.** A dial is left out if it has no calibration that fits, if its needle is hard to see, or if it contradicts the next faster dial by more than 0.1. The fastest dial cannot be checked that way; only an error of more than about 1 is noticed. If the page says that the calibration of a dial does not fit, calibrate again before you train.
+- **What is kept.** Every different view once, as in the collection. In a test, 875 images of 15 hours gave 117 dial images. A second run adds only what is new. Slow dials need an archive of many days.
+- **Correcting one.** Send it to labelling on the Explore page and label it. It then counts as labelled by you. An image that you only delete can come back with the next run.
+- **After a new calibration** the images stay until the next run, which replaces them. Views whose archived images are gone by then are lost.
+- **Taking it back.** *Delete these images* deletes all images that the calibration labelled, and no others. They have `_by=calibration-` and the time of the calibration in their name.
+- **One at a time.** During a run no training, benchmark or calibration can be started, and the other way round.
+
 ## Key API Endpoints
 
 All endpoints below except `/health` need a logged-in session (see [Authentication](#authentication)).
@@ -492,6 +503,10 @@ GET  /api/arrows/calibration              Current arrow calibration and its repo
 GET  /api/calibration/status              Calibration tab: collection, job and per-dial summary
 POST /api/calibration/collect/start       Start collecting calibration frames {type: hours|frames, value}
 POST /api/calibration/run                 Calibrate from the collected frames
+GET  /api/training-data/calibrated/status Labels of the calibration: progress, last result, number of images
+POST /api/training-data/calibrated/start  Label archived dial images by the calibration
+POST /api/training-data/calibrated/stop   Stop that and keep what was saved
+DELETE /api/training-data/calibrated      Delete all images labelled by the calibration
 POST /api/config/arrows-mode              Switch the arrow reading mode {mode}
 POST /api/config/refresh-interval         Set how often Home refreshes {seconds}, 2 to 60
 POST /api/set-value                       Manually override the meter value (applied after a running reading; 500 with applied: true if it could not be stored)
@@ -628,6 +643,7 @@ watermeter/
 ├── synthetic_generator.py    # Synthetic training data generation
 ├── oneshot.py                # One-shot CLI inference mode
 ├── photo_master.py           # Camera image acquisition
+├── archive_labels.py         # Labels archived dial images by the calibration
 ├── data_collector.py         # Collects images of all readings for the training
 ├── image_filter.py           # Which training images are duplicates
 ├── routes/                   # FastAPI route modules

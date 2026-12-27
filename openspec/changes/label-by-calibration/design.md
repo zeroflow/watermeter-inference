@@ -37,7 +37,9 @@ A module `archive_labels.py` holds the job, `routes/archive_labels.py` the API. 
 
 A reading is a few tenths of a second later, at one reading per minute. 2000 frames take about 25 minutes with 4 cores and 40 with one. A lower priority for the thread was not tried, since the threads of OpenCV would not get it.
 
-**Refused** with a plain reason (409), through `job_guard.py` where it fits: a run is in progress; a training or benchmark runs or waits, because a run can delete images (D2); a calibration runs; no dial has a fitting calibration; `images.process_separate` is on; the archive is empty; less than 2 GB is free. `arrows_mode` does not matter: who reads the dials with a model can still label by the calibration.
+**Refused** with a plain reason (409): a run or deletion is in progress; a training or benchmark runs or waits, because a run can delete images (D2); a calibration runs; no dial has a fitting calibration; `images.process_separate` is on; the archive is empty; less than 2 GB is free. `arrows_mode` does not matter: who reads the dials with a model can still label by the calibration. `job_guard.py` is not used, because its waiting time between two starts would only annoy after a refusal; its `JobRefused` is.
+
+**The other way round,** training, benchmarks and the buttons that calibrate are refused during a run. One case remains: a collection that reaches its target calibrates by itself. The run waits for that, and then ends with "The dials were calibrated again in the meantime. Start again", so it never mixes two calibrations.
 
 ### D2: File names carry the mark and the calibration
 
@@ -49,10 +51,13 @@ A reading is a few tenths of a second later, at one reading per minute. 2000 fra
 | What happens | Effect |
 |---|---|
 | Second run, same calibration | Labelled images count as seen (`SeenImages.add_labelled`), so the same frames add nothing (measured: 0). Other frames of the grown archive add what is new. No list of used frames is kept. |
-| New calibration | The images stay and are used until the next run. The page counts them as outdated. The next run deletes them first, then adds new ones. Without that, the same view could be there twice with two values. |
+| New calibration | The images stay and are used until the next run. The page counts them as outdated. The next run deletes them as soon as the first dial of a frame can be labelled, and then adds new ones. A run that is refused, stopped before or reads nothing deletes nothing. Without the deletion, the same view could be there twice with two values. |
 | *Send to labelling* on the Explore page | The mark is removed from the name. Whatever a person labels then is theirs. The view still counts as seen, so a run does not bring the old value back. |
 | Deleted on the Explore page | The next run can bring it back. The README says: correct it instead. |
+| Imported as a ZIP file | The mark is removed: an upload belongs to the user. |
 | *Delete these images* | All images with the mark go, outdated or not, and class folders that are empty then. |
+
+Only files with exactly this form of name in a class folder count as marked. Links are left alone, folders as well as files, and a class folder that leads out of the training folder gets no image.
 
 Only labelled images count as seen, not waiting ones. With the collection on, waiting images show the same views, and a run would add almost nothing. *Delete duplicates of waiting images* then removes those that are labelled now.
 
@@ -94,7 +99,7 @@ Rejected: taking the fraction of a slow dial from the faster one. The labels wou
 
 ### D4: Thinning
 
-`SeenImages` as it is. It keeps 117 of the 3464 dial images that pass D3; at most 6 share a class. Hundreds of frames of a slow dial become a few. Views differ by light too, so a long archive still adds some.
+`SeenImages` as it is. It keeps 117 of the 3464 dial images that pass D3 (repeated with the finished module: 117, a second run 0, the December frames 7 and none of dial 1); at most 6 share a class. Hundreds of frames of a slow dial become a few. Views differ by light too, so a long archive still adds some.
 
 ### D5: Do the labels help? A check that does not use the calibration
 
@@ -140,19 +145,19 @@ Under *Add data* on the Training page, after *Upload a ZIP file*:
 | Before a run | "875 images in the archive. No dial image is labelled by the calibration yet." |
 | More than 2000 | "20,000 images in the archive. A run uses 2000 of them, spread over the whole time." |
 | Running | bar, "340 of 875 images", button *Stop* |
-| Done | "117 dial images added", then one line per dial: "Dial 2: 19 added, 22 of 875 readings left out" |
+| Done or stopped | "117 dial images added", then one line per dial: "Dial 2: 19 added, 22 of 875 readings left out" |
 | Calibration does not fit | "Dial 1 contradicts dial 2 in 32 of 32 images. Its calibration does not fit. Calibrate the dials again, then run this again." |
-| Outdated | "117 of these images have values of an earlier calibration. The next run replaces them." |
+| Outdated | "117 of these have values of an earlier calibration. The next run replaces them with images from the archive." |
 | No archive | "There are no archived images. Set archive_raw_images: true under alignment in the configuration and let the app read for some days." |
 | Not calibrated | "The dials are not calibrated. Calibrate them first." with a link to the page |
-| Training runs | "A training is running. Try again when it is finished." |
+| Training runs | "A training or benchmark is running. Try again when it is finished" |
+| Ended early | "The run ended early", the reason, and how many images were added |
 | Before deleting | "Delete all 117 dial images that were labelled by the calibration? Images that you labelled stay. This cannot be undone." |
 
 ## Risks / Trade-offs
 
 - [Labels are systematically wrong and nobody looks] → D3, the message per dial, *Delete these images*. For the fastest dial only the last one helps.
 - [Images are lost when a new calibration replaces them and the archive has meanwhile deleted the frames] → the page says so before the run; the old values would contradict the new ones.
-- [A ZIP file with marked images from another installation is imported] → they count as outdated, and the next run deletes them. Accepted.
 - [One meter] → the limit of 0.1 and the filter were not tested on another one.
 
 ## Migration Plan

@@ -42,7 +42,7 @@ None. The limits for this job are part of the new capability.
 
 ## Impact
 
-- Code: new `archive_labels.py` and `routes/archive_labels.py`; small changes in `job_guard.py`, `mislabel_detector.py`, `routes/models.py` (mark removed on the way back to labelling), the Training page and its script.
+- Code: new `archive_labels.py` and `routes/archive_labels.py`; small changes in `mislabel_detector.py`, `routes/models.py` and `training_import.py` (mark removed), `training_manager.py` and the routes for training and calibration (refused during a run), the Training page and its script.
 - API: start, stop, status and delete under `/api/training-data/calibrated`.
 - Data: new files in `arrows/ground_truth/<class>/`. Older versions read them as normal labelled images.
 - Docs: README, backlog (BL-150).

@@ -67,7 +67,7 @@ Images labelled by the calibration SHALL be recognisable, also after a restart o
 
 #### Scenario: Delete all
 - **WHEN** the owner deletes the images of the calibration
-- **THEN** all of them are gone, and images labelled by hand, uploaded or generated are still there
+- **THEN** all of them are gone, and images labelled by hand, uploaded or generated are still there, also in the same class folder
 
 #### Scenario: Corrected by hand
 - **WHEN** the owner sends such an image back to labelling and labels it as 5.2
@@ -80,12 +80,16 @@ After a new calibration the page SHALL say how many images have values of an ear
 - **WHEN** 117 images come from an earlier calibration and a run starts
 - **THEN** these are deleted, and the views in the archive are labelled with the new values
 
-#### Scenario: Run that cannot start
-- **WHEN** the run is refused, for example because the archive is empty
+#### Scenario: Run without a result
+- **WHEN** the run is refused, stopped before the first dial could be labelled, or can label no dial at all
 - **THEN** no image is deleted
 
+#### Scenario: Calibrated during the run
+- **WHEN** a collection that was started before reaches its target and calibrates during the run
+- **THEN** the run ends, says why, and labels nothing with the old calibration after that
+
 ### Requirement: Readings and trainings are not disturbed
-A run SHALL give way to readings, SHALL be the only one, and SHALL be refused with a plain reason while a training or benchmark runs or waits, while a calibration runs, or while less than 2 GB is free. Deleting SHALL be refused during a run, a training or a benchmark. The owner SHALL be able to stop a run and keep what it saved.
+A run SHALL give way to readings and be the only one. It SHALL be refused with a reason while a training, benchmark or calibration runs, or less than 2 GB is free. During a run, starting one of these SHALL be refused. Deleting SHALL be refused during a run, training or benchmark. A run that is stopped or fails SHALL keep what it saved and leave no incomplete image.
 
 #### Scenario: Reading during a run
 - **WHEN** a reading is due during a run
@@ -94,6 +98,14 @@ A run SHALL give way to readings, SHALL be the only one, and SHALL be refused wi
 #### Scenario: Training is running
 - **WHEN** the owner starts a run or deletes the images during a training
 - **THEN** this is refused with the reason, and no file changes
+
+#### Scenario: Training during a run
+- **WHEN** the owner starts a training, a benchmark or a calibration during a run
+- **THEN** it is refused with the reason, and the run goes on
+
+#### Scenario: Disk full
+- **WHEN** an image cannot be saved during a run
+- **THEN** the run ends, the page names the reason, and no incomplete image is left
 
 #### Scenario: Stopped
 - **WHEN** the owner stops a run
