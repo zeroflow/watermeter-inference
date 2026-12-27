@@ -85,6 +85,23 @@
                 </form>
             </div>
 
+            <div class="group" id="labelling">
+                <h3>Label dials by the calibration</h3>
+                <p>The app reads the calibrated dials in the archived camera images and saves every different view as a labelled image. Nobody checks these labels. A dial that contradicts the next faster one is left out. The fastest dial cannot be checked that way.</p>
+                <p id="labelling-stock" class="wm-muted" hidden></p>
+                <p id="labelling-calibrate" hidden><a href="/calibration">Calibrate the dials</a></p>
+                <div class="actions">
+                    <button type="button" class="wm-btn" id="labelling-start-btn" disabled>Label archived images</button>
+                    <button type="button" class="wm-btn" id="labelling-stop-btn" hidden>Stop</button>
+                    <button type="button" class="wm-btn" id="labelling-delete-btn" disabled>Delete these images</button>
+                </div>
+                <div id="labelling-progress" class="progress" hidden>
+                    <label for="labelling-bar">Archived images</label><span id="labelling-text" class="wm-num"></span>
+                    <progress id="labelling-bar" max="1" value="0"></progress>
+                </div>
+                <div id="labelling-status" role="status"></div>
+            </div>
+
             <div class="group">
                 <h3>Generate images</h3>
                 <p>Drawn images without any licence limits. They are a start; mix them with photos of your meter for good results.</p>

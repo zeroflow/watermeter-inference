@@ -10,6 +10,7 @@ from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse
 
 from .. import architectures, config_utils, watermeter_service
+from ..archive_labels import get_archive_labels, sent_back
 from ..config_changes import change_config
 from ..image_filter import compute_prune_preview, confirm_prune, delete_waiting_duplicates
 from ..inference import NEEDLE_METHODS, get_inference_service
@@ -262,10 +263,11 @@ async def get_model_logs(model_type: str, model_id: str):
 async def start_benchmark_all():
     """Start benchmarking all local models sequentially."""
     try:
+        get_archive_labels().refuse_others()
         training_mgr = get_training_manager()
         count = training_mgr.start_benchmark_all()
         return JSONResponse({"success": True, "message": f"Benchmarking {count} models", "count": count})
-    except RuntimeError as e:
+    except (RuntimeError, JobRefused) as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=409)
     except Exception as e:
         logger.error(f"Error starting benchmark-all: {e}")
@@ -281,12 +283,13 @@ async def start_benchmark_all():
 async def start_benchmark(model_type: str, model_id: str):
     """Start a benchmark job for a specific model."""
     try:
+        get_archive_labels().refuse_others()
         training_mgr = get_training_manager()
         job_id = training_mgr.start_benchmark(model_type, model_id)
 
         return JSONResponse({"success": True, "job_id": job_id, "message": "Benchmark started successfully"})
 
-    except RuntimeError as e:
+    except (RuntimeError, JobRefused) as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=409)
     except Exception as e:
         logger.error(f"Error starting benchmark: {e}")
@@ -765,10 +768,10 @@ def bulk_move_to_input_logic(training_path: Path, model_type: str, class_name: s
             errors.append(f"File not found: {filename}")
             continue
 
-        dest = input_dir / src.name
+        dest = input_dir / sent_back(src.name)
         if dest.exists():
             counter = 1
-            stem, suffix = src.stem, src.suffix
+            stem, suffix = dest.stem, dest.suffix
             while dest.exists():
                 dest = input_dir / f"{stem}_{counter}{suffix}"
                 counter += 1

@@ -2,7 +2,7 @@
 
 Format: `BL-{id}` | status: `idea` → `planned` → `in-progress` → `done`
 
-Next ID: BL-152
+Next ID: BL-153
 
 See `backlog_archiv.md` for completed items (BL-01 through BL-25).
 
@@ -413,11 +413,10 @@ See `backlog_archiv.md` for completed items (BL-01 through BL-25).
   - **Ref**: `data_collector.py`, `image_filter.py`
 - **BL-149** `done` — **Dial labels are cut off, not rounded**: a reading of 3.47 is collected as 3.4, so labels are 0.05 too low on average, and a regression model learns that. Round for regression; check what discrete models with floored classes need before changing it. Done 2026-12-27 by `collect-many-images`: the class stays cut off for discrete models, the file name keeps the exact reading for regression.
   - **Ref**: `labelled_dial_value` in `image_filter.py`
-- **BL-150** `planned` — **Dial images labelled by the calibration**: with calibrated dials, the raw archive (`alignment.archive_raw_images`) becomes labelled training images without work by hand. Decided: these images go into the training without anybody looking at them, and the raw archive is the source. A change of its own, after `collect-many-images`.
-  - **Start**: a button on the Training page, active with calibrated dials, runs in the background like the calibration job. 875 images took about 3 minutes with 6 processes, including the digits, which are not needed.
-  - **Mark**: `_by=calibration` in the file name, so that these images can be counted and removed together.
-  - **Left out**: dials without a fitting calibration, too little needle colour, low confidence, and dials that contradict the next faster one by more than 0.1 (in a test 0.8 %, 2.5 % and 0.5 % of the readings of three dials). The fastest dial has no such check.
-  - **Thinning**: `image_filter.py`; it kept 132 of 3500 dial images.
-  - **Ref**: `scripts/replay_archive.py`, `alignment.archive_raw_images`
+- **BL-150** `done` — **Dial images labelled by the calibration**: with calibrated dials, the raw archive (`alignment.archive_raw_images`) becomes labelled training images without work by hand. Done 2026-12-27 by `label-by-calibration`: a button on the Training page; dials that contradict the next faster one by more than 0.1 are left out; the images carry `_by=calibration-<time>` in their name and can be deleted together.
+  - **Ref**: `archive_labels.py`, `routes/archive_labels.py`
 
 - **BL-151** `idea` — **MobileNetV4 does not learn to read dials**: with our training settings `mobilenetv4_conv_small` read dials far worse than other architectures, and `mobilenetv4_conv_medium` learned nothing from the first epoch on. Digits were not tried. Find the cause (learning rate, normalisation, precision), then decide about suggesting them again.
+
+- **BL-152** `idea` — **Labels of slow dials from the faster dial**: the fraction of a slow dial follows from the next faster one, ten times more exactly than from the calibration. Labels could use that instead of leaving a dial out (`label-by-calibration`, design D3). It assumes needles without play and hides a calibration that is wrong, so the page would still have to say so.
+  - **Ref**: `judge` in `archive_labels.py`

@@ -23,6 +23,35 @@ assert.strictEqual(dials.rows[3].tenths.length, 10, 'tenths without images are l
 assert.deepStrictEqual([dials.rows[3].tenths[9].name, dials.rows[3].tenths[9].count], ['3.9', 20]);
 assert.ok(!('low' in dials.rows[3].tenths[0]));
 
+// ----- Labels of the calibration -----
+
+const stock = (values) => call('labellingStock', { limit: 2000, stock: { archived: 875, images: 0, outdated: 0, problem: null, calibrate: false, ...values } });
+assert.deepStrictEqual(stock({}), {
+    text: '875 images in the archive. No dial image is labelled by the calibration yet.', canStart: true, canDelete: false,
+});
+assert.ok(stock({ archived: 20000 }).text.startsWith('20000 images in the archive. A run uses 2000 of them, spread over the whole time.'));
+assert.deepStrictEqual([stock({ archived: 0 }).canStart, stock({ archived: 0 }).text.includes('archive_raw_images: true')], [false, true]);
+const uncalibrated = stock({ problem: 'The dials are not calibrated. Calibrate them first', images: 3 });
+assert.deepStrictEqual([uncalibrated.canStart, uncalibrated.canDelete], [false, true]);
+assert.ok(stock({ images: 117, outdated: 117 }).text.includes('117 of these have values of an earlier calibration. The next run replaces them'));
+
+const counts = (values) => ({ added: 0, read: 32, left_out: 0, compared: 32, contradicts: 0, misfit: false, ...values });
+const run = (values) => call('labellingResult', {
+    state: 'done', problem: null, added: 5, replaced: 0, skipped: 0, calibrated: ['analog_1', 'analog_2'],
+    dials: { analog_1: counts({}), analog_2: counts({ added: 5, compared: 0 }) }, ...values });
+assert.deepStrictEqual(run({}), {
+    look: '', title: '5 dial images added',
+    lines: ['Dial 1: 0 added, 0 of 32 readings left out.', 'Dial 2: 5 added, 0 of 32 readings left out.'],
+});
+const misfit = run({ dials: { analog_1: counts({ left_out: 32, contradicts: 32, misfit: true }), analog_2: counts({}) } });
+assert.strictEqual(misfit.look, 'check');
+assert.ok(misfit.lines[2].startsWith('Dial 1 contradicts dial 2 in 32 of 32 images. Its calibration does not fit.'));
+assert.strictEqual(run({ calibrated: ['analog_2'] }).lines[0], 'Dial 1: no calibration that fits.');
+assert.strictEqual(run({ state: 'stopped' }).title, 'Stopped. 5 dial images added');
+const early = run({ state: 'failed', problem: 'No space left on device', replaced: 1, skipped: 2 });
+assert.deepStrictEqual([early.look, early.title, early.lines[0], early.lines[1]], ['fault', 'The run ended early',
+    'No space left on device. 5 dial images added.', '1 image of an earlier calibration deleted.']);
+
 // ----- Seeds and numbers -----
 
 assert.deepStrictEqual(call('parseSeeds', '42, 67,69'), [42, 67, 69]);

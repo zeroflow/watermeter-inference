@@ -163,6 +163,81 @@ function uploadTrainingData(event) {
 }
 
 // ============================================================================
+// Add data: labels of the calibration
+// ============================================================================
+
+let labellingTimer = null;
+let labelledByCalibration = 0;
+
+/** Shows a run until it ends. Also called once at the start: one may run, or have ended, since before the page was loaded. */
+async function followLabelling(started) {
+    clearTimeout(labellingTimer);
+    const answer = await api('/api/training-data/calibrated/status');
+    if (!answer.ok) {
+        if (started) { // the run goes on without the page
+            labellingTimer = setTimeout(followLabelling, POLL_EVERY_MS, true);
+        } else {
+            showStatus(byId('labelling-status'), 'fault', 'The state of the archive is not known', answer.problem);
+        }
+        return;
+    }
+    const { running, stopping, done, total, result, stock } = answer.data;
+    if (running && byId('labelling-progress').hidden) byId('add-data').open = true;
+    const hadFocus = document.activeElement === byId('labelling-stop-btn');
+    byId('labelling-progress').hidden = !running;
+    byId('labelling-stop-btn').hidden = !running;
+    byId('labelling-stop-btn').disabled = stopping;
+    byId('labelling-start-btn').hidden = running;
+    byId('labelling-delete-btn').hidden = running;
+    byId('labelling-stock').hidden = running;
+    if (running) {
+        byId('labelling-calibrate').hidden = true;
+        byId('labelling-bar').max = total || 1;
+        byId('labelling-bar').value = done;
+        byId('labelling-text').textContent = stopping ? 'Stopping' : done + ' of ' + total;
+        labellingTimer = setTimeout(followLabelling, POLL_EVERY_MS, true);
+        return;
+    }
+    const { text, canStart, canDelete } = labellingStock(answer.data);
+    labelledByCalibration = stock.images;
+    byId('labelling-stock').textContent = text;
+    byId('labelling-calibrate').hidden = !stock.calibrate;
+    byId('labelling-start-btn').disabled = !canStart;
+    byId('labelling-delete-btn').disabled = !canDelete;
+    if (hadFocus) byId('labelling-start-btn').focus(); // the button to stop is gone
+    if (result) {
+        const { look, title, lines } = labellingResult(result);
+        showStatus(byId('labelling-status'), look, title, ...lines);
+    }
+    if (started) loadTrainingStats();
+}
+
+async function startLabelling() {
+    const answer = await postJson('/api/training-data/calibrated/start', {});
+    if (!answer.ok) {
+        showStatus(byId('labelling-status'), 'fault', 'No images are labelled', answer.problem);
+        return;
+    }
+    clearStatus(byId('labelling-status'));
+    await followLabelling(true);
+    byId('labelling-stop-btn').focus(); // the pressed button is gone
+}
+
+async function stopLabelling() {
+    await postJson('/api/training-data/calibrated/stop', {}); // refused only if the run has just ended
+    followLabelling(true);
+}
+
+async function deleteLabelling() {
+    if (!confirm('Delete ' + (labelledByCalibration === 1 ? 'the dial image that was' : 'all ' + labelledByCalibration + ' dial images that were')
+        + ' labelled by the calibration?\n\nImages that you labelled stay. This cannot be undone.')) return;
+    const answer = await api('/api/training-data/calibrated', { method: 'DELETE' });
+    await followLabelling(true); // first, because it shows the last run
+    if (answer.ok) showStatus(byId('labelling-status'), '', plural(answer.data.deleted, 'dial image') + ' deleted');
+    else showStatus(byId('labelling-status'), 'fault', 'The images were not deleted', answer.problem);
+}
+
+// ============================================================================
 // Add data: generated images
 // ============================================================================
 
@@ -1102,6 +1177,9 @@ function viewModelLog(model) {
 function init() {
     byId('dedup-btn').addEventListener('click', deleteDuplicates);
     byId('upload-form').addEventListener('submit', uploadTrainingData);
+    byId('labelling-start-btn').addEventListener('click', startLabelling);
+    byId('labelling-stop-btn').addEventListener('click', stopLabelling);
+    byId('labelling-delete-btn').addEventListener('click', deleteLabelling);
     byId('synthetic-form').addEventListener('submit', startGeneration);
     byId('synth-delete-btn').addEventListener('click', deleteGenerated);
 
@@ -1142,6 +1220,7 @@ function init() {
     loadModels();
     pollTrainingStatus();
     followGeneration(false);
+    followLabelling(false);
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) clearTimeout(pollTimer);
         else pollTrainingStatus();

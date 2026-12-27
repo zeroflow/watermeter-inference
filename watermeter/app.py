@@ -212,6 +212,7 @@ app.mount("/static", StaticFiles(directory=str(_pkg_dir / "static")), name="stat
 
 # Include route modules (imported here to avoid circular imports at module level;
 # safe_subpath and other shared objects are defined above these imports)
+from .routes.archive_labels import router as archive_labels_router  # noqa: E402
 from .routes.auth import router as auth_router  # noqa: E402
 from .routes.calibration import router as calibration_router  # noqa: E402
 from .routes.config import router as config_router  # noqa: E402
@@ -235,6 +236,7 @@ app.include_router(roi_router)
 app.include_router(label_router)
 app.include_router(training_router)
 app.include_router(models_router)
+app.include_router(archive_labels_router)
 app.include_router(synthetic_router)
 app.include_router(mqtt_router)
 app.include_router(metrics_router)
