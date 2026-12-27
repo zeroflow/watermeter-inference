@@ -1,6 +1,7 @@
 """A calibration that does not fit is noticed before it makes the value wrong. All values are invented."""
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -209,6 +210,15 @@ def test_other_modes_are_not_watched(tmp_path, monkeypatch, calibrated):
         assert (await read(b, 0.41)).dials is None and not b.service.refresh_health().problem
 
     run(tmp_path, monkeypatch, scenario, inference={"arrows_mode": "opencv"})
+
+
+def test_a_missing_detector_fails_no_reading(tmp_path, monkeypatch):
+    async def scenario(b):
+        monkeypatch.setattr(watermeter_service, "get_inference_service", lambda: SimpleNamespace(models_loaded=True))
+        view = await read(b, 0.41)
+        assert b.service.current_state["status"] in ("ok", "warning") and view.dials is None
+
+    run(tmp_path, monkeypatch, scenario)
 
 
 def test_a_fault_in_the_watch_fails_no_reading(tmp_path, monkeypatch, calibrated):

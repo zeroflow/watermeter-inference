@@ -623,10 +623,14 @@ class WatermeterService:
         return {"connected": connected, "problem": None if connected else self._mqtt.connection_problem}
 
     def _calibrated_detector(self) -> Optional[object]:
-        """What reads the dials, or None in the other modes."""
-        if (self.config.get("inference") or {}).get("arrows_mode") != "calibrated":
+        """What reads the dials, or None in the other modes. Only for notes: it never fails a reading."""
+        try:
+            if (self.config.get("inference") or {}).get("arrows_mode") != "calibrated":
+                return None
+            return get_inference_service().get_classifier("arrows")
+        except Exception as e:
+            logger.warning(f"The dial detector cannot be watched: {e}")
             return None
-        return get_inference_service().get_classifier("arrows")
 
     def _dial_doubts(self) -> DialDoubts:
         detector = self._calibrated_detector()
