@@ -8,9 +8,10 @@ The collection of training images keeps almost nothing. In 875 frames of one met
 
 - The limit per class is gone. `inference.data_collection.quota_per_class` stays valid and has no effect.
 - Instead the collection stops while less than 2 GB is free where the training images are, and the Label page says so. Uncertain images are saved as before.
-- A new filter replaces the hash. An image is a duplicate only if one of the same digit or dial, with the same reading, looks the same. On the same frames it keeps 127 dial images, and no dial position is dropped unless one within 0.05 is kept. Both `dedup_threshold` settings stay valid and have no effect; `dedup_enabled: false` still switches the filter off.
-- Uncertain images, the button *Delete duplicates of waiting images* and the pruning of labelled images use the same filter. The clean-up at every start is removed: with the old rule it would delete 114 of the 133 images that the new collection kept.
+- A new filter replaces the hash. An image is a duplicate only if one of the same digit or dial, with the same reading, looks the same. On the same frames it keeps 132 dial images, and no dial position is dropped unless one within 0.05 is kept. Both `dedup_threshold` settings stay valid and have no effect; `dedup_enabled: false` still switches the filter off.
+- Uncertain images, the button *Delete duplicates of waiting images* and the pruning of labelled images use the same filter. The clean-up at every start is removed: with the old rule it would delete 119 of the 138 images that the new collection kept.
 - A collected dial image keeps the exact reading in its file name (`3.47`). The class stays `3.4`, because classification needs classes that are cut off. Regression trains and is benchmarked with 3.47.
+- Training of classification models with steps of 0.1 and 0.2 puts every image into its own class. Rounding errors moved a third of the classes one step down with 0.1.
 - The filter no longer reads and writes a file for each image, so a reading does not get slower with the number of images.
 
 No **BREAKING** changes. No file is moved or deleted by the upgrade.

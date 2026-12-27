@@ -4,7 +4,7 @@
 
 - [ ] 1.1 Add `image_filter.py`: small picture, position and reading from a file name, comparison (design D1). Verify with unit tests on synthetic dials and digits: every scenario of "Duplicates", names without time or reading, damaged images, names of uncertain and manually sent images
 - [ ] 1.2 Add the index (D2): filled from `input/` and `ground_truth/`, entries stay after labelling and deleting. Verify with tests for a restart, `dedup_scope: input`, and 20,000 files in under 0.2 s after the first reading
-- [ ] 1.3 Repeat the measurement of the design with the real module on the archived frames. Verify that it keeps about 127 dials and 6 digits and drops none of the different ones; correct the design if not
+- [ ] 1.3 Repeat the measurement of the design with the real module on the archived frames. Verify that it keeps about 130 dials and 6 digits and drops none of the different ones; correct the design if not
 
 ## 2. Collection
 

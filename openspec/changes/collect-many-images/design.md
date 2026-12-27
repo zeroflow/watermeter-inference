@@ -9,9 +9,11 @@ Measured with 875 archived frames of one meter, one per minute for 15 hours: 350
 | No filter | 3500 | 2625 | 121 | 0 % | 0 of 108 | 120 MB, 10,000 images |
 | Today | 26 | 23 | 25 | 100 % | 2882 of 2908 | 0.9 MB |
 | Today without the limit per class | 26 | 47 | 25 | 100 % | 2882 of 2908 | 1.1 MB |
-| **New rule** | 127 | 6 | 107 | 100 % | 0 of 121 | 3.8 MB |
+| **New rule** | 132 | 6 | 107 | 100 % | 0 of 116 | 4.0 MB |
 
 The new rule misses 14 of the 121 positions by name only: for each, an image less than 0.05 away is kept, on the other side of the step.
+
+The last row comes from the finished module, fed reading by reading. The other rows, and the tests with noise and other limits below, come from a simulation; for the new rule it gave 127 dials, because it did not round the readings to two decimals. After a restart, the same frames add no image, and the button deletes none.
 
 The hash is the fault, not only what it is compared with. Restricted to the same dial and the same 0.1 position, it still fails:
 
@@ -45,7 +47,7 @@ A change of brightness alone does not count as different, because contrast is no
 
 ### D2: One index in memory
 
-A new module `image_filter.py` replaces `image_hash.py`. `TrainingImages` owns one index for the collection and the uncertain images. It is filled at the first image of a type from the file names in `input/` and `ground_truth/`; small pictures are made when they are first compared (0.26 ms each). An entry stays when its file is labelled or deleted, otherwise the same view would return a minute later. After a restart, deleted images are forgotten.
+A new module `image_filter.py` replaces `image_hash.py`. `TrainingImages` owns one index for the collection and the uncertain images. A thread of its own fills it at the first reading, with the small pictures of `input/` and `ground_truth/` (0.26 ms each). The image work of a reading comes after publishing, but the next reading waits for it. So it waits at most one second for that thread. Until the index is complete, nothing is collected, and uncertain images are saved without comparing. Files that are strange, broken or gone are left out. Labelling and deleting do not touch the index; a lock protects it. An entry stays when its file is labelled or deleted, otherwise the same view would return a minute later. After a restart, deleted images are forgotten.
 
 Position and reading come from the name: `<position>_<time>[_label=<reading>]`. Without a reading in the name, the class folder counts. Files with other names, such as uploads, are never compared with new images.
 
@@ -55,14 +57,14 @@ Position and reading come from the name: `<position>_<time>[_label=<reading>]`. 
 | 5,000 | 262 ms | 11 ms |
 | 20,000 | 1047 ms | 55 ms |
 
-The new index needs 7 ms once to list 20,000 names, and under 10 ms to compare with 5,000 pictures. The Label page needs no change for thousands of images. It shows digits first, and these are few now.
+With the new index, saving the images of a reading took 1.5 ms (median) and at most 5 ms in the measurement. With 20,000 pictures in it, seven comparisons take less than 0.2 s (test). The Label page needs no change for thousands of images. It shows digits first, and these are few now.
 
 ### D3: The same rule everywhere, and no clean-up at the start
 
 | Place | Same fault today | Change |
 |---|---|---|
 | `low_confidence_capture.py` | yes, also against every labelled class | shared index; `dedup_enabled` and `dedup_scope` stay |
-| Clean-up at the start (`app.py`) | yes; keeps 19 of the 133 images of the new collection | removed |
+| Clean-up at the start (`app.py`) | yes; keeps 19 of the 138 images of the new collection | removed |
 | Button on the Training page | yes; also blocks the app while it runs | same rule, in a thread |
 | Pruning of labelled images | yes, chains of similar hashes within a class | same picture in the same class, in a thread; the first image stays; median protection stays |
 
@@ -72,7 +74,7 @@ With `dedup_scope: input`, labelled images are left out when the index is filled
 
 ### D4: Free space instead of a count
 
-Before collecting, one look at the free space of the training folder. Below 2 GB nothing is collected; the check runs at every reading, so it recovers by itself. At 3.8 MB a day the floor is a safety net for noisy cameras, `dedup_enabled: false`, and disks filled by others.
+Before collecting, one look at the free space of the training folder. Below 2 GB nothing is collected; the check runs at every reading, so it recovers by itself. At 4 MB a day the floor is a safety net for noisy cameras, `dedup_enabled: false`, and disks filled by others.
 
 - A constant, not a setting. Uncertain images are exempt: they are limited to one per hour and position, and small systems that save them today would lose them.
 - A file system that reports a size of 0 counts as unknown, and collecting goes on.
@@ -94,7 +96,9 @@ Rounding the class would be wrong for classification: 2.97 would become 3.0 and 
 - `RegressionArrowDataset` and the regression benchmark use the exact value if it cuts off to the class folder, otherwise the folder. One helper for both.
 - `stratified_split_regression` groups by class folder. By exact value, most groups would have one image, and all would go to training.
 
-Regression models report one decimal, already rounded, and discrete models a class. Neither counts as exact, so the name stays as today. Images collected before keep their value, which is 0.05 too low on average.
+Regression models report one decimal, already rounded, and discrete models a class. Neither counts as exact, so the name stays as today.
+
+Found on the way: `_create_arrow_dataset` cut 2.9 off to 2.8 with a step of 0.1, because 2.9 / 0.1 is a little less than 29. That moved 33 of 100 classes one step down (16 with a step of 0.2, none with 0.5 and 1.0), and the benchmark judged such models by other classes than those they were trained with. Corrected here, because exact names would not help such a model. Images collected before keep their value, which is 0.05 too low on average.
 
 ### D7: Labelling by the calibration is a change of its own
 
@@ -104,7 +108,7 @@ It puts images nobody has seen into the training data, needs a page or button an
 - **Simpler first step:** a collected dial image already carries the calibrated reading. "Accept all calibrated readings" on the waiting images would need neither the archive nor its 160 MB a day.
 - **Mark:** `_by=calibration` in the name, so that these images can be counted and removed together.
 - **Left out:** dials without a fitting calibration, too little needle colour, low confidence, and dials that contradict the next faster one by more than 0.1. In the test that was 0.8 %, 2.5 % and 0.5 % of the readings of the three dials that have a faster one. The fastest dial has no such check.
-- **Thinning:** the filter of D1 leaves 127 of 3500.
+- **Thinning:** the filter of D1 leaves 132 of 3500.
 
 ## Risks / Trade-offs
 
@@ -116,4 +120,4 @@ It puts images nobody has seen into the training data, needs a page or button an
 
 ## Migration Plan
 
-Pull the image. Nothing is converted. Older versions still read the config and the images; a name with `3.47` shows no suggestion there. Their clean-up at the start would delete most collected images, so the README names that for a downgrade.
+Pull the image. Nothing is converted. Older versions still read the config and the images; a name with `3.47` shows no suggestion there. Their clean-up at the start would delete most collected images, so the README says what to switch off before a downgrade.

@@ -97,7 +97,11 @@ The time that the collection adds to a reading SHALL NOT grow noticeably with th
 
 #### Scenario: Many images
 - **WHEN** 20,000 images wait and a reading of seven positions is collected
-- **THEN** the collection takes less than 0.2 seconds, except for the first reading after a start
+- **THEN** comparing them takes less than 0.2 seconds
+
+#### Scenario: Slow disk after a start
+- **WHEN** the stored images are not all known yet
+- **THEN** the next reading is held up by one second at most, nothing is collected until they are, and uncertain images are saved
 
 ### Requirement: Exact dial values
 A collected dial image SHALL keep the exact reading if there is one. Training and benchmark of a regression model SHALL use it as long as it belongs to the class under which the image is labelled. Classification SHALL use the class, whose value is cut off to a tenth.
@@ -105,6 +109,10 @@ A collected dial image SHALL keep the exact reading if there is one. Training an
 #### Scenario: Suggested value accepted
 - **WHEN** a dial was read as 3.47 and the user accepts the suggestion
 - **THEN** the page has suggested 3.4, the image is in class 3.4, and regression trains with 3.47
+
+#### Scenario: Fine steps
+- **WHEN** a classification model with steps of 0.1 is trained with images of class 2.9
+- **THEN** they train the class 2.9
 
 #### Scenario: Close to the next number
 - **WHEN** a dial was read as 2.97 and the user accepts the suggestion
