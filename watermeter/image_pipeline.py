@@ -19,6 +19,7 @@ import numpy as np
 
 from .config_utils import mask_url
 from .feature_alignment import FeatureAligner
+from .picture_geometry import ImpossibleView, View, apply_fisheye_correction, correct, rotate_image_full  # noqa: F401 - used elsewhere
 from .url_guard import FETCH_ERRORS, AnswerTooLarge, describe_fetch_error, fetch, session
 
 logger = logging.getLogger(__name__)
@@ -45,7 +46,7 @@ class AlignmentResult:
     against, because the config asks for no alignment). For ``"features"``,
     ``marker_confidences`` holds ``[inlier_ratio]`` and the feature error reasons from
     ``feature_alignment.AlignmentOutcome`` apply, plus ``"reference_missing"`` and
-    ``"reference_unusable"``. Every reason needs a text in ``health.ALIGNMENT_TEXTS``.
+    ``"reference_unusable"``. ``"impossible_tilt"`` comes before any alignment. Every reason needs a text in ``health.ALIGNMENT_TEXTS``.
     """
 
     success: bool
@@ -68,61 +69,6 @@ def decode_image(data: bytes) -> np.ndarray | None:
     if not data:
         return None  # imdecode raises
     return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-
-
-def apply_fisheye_correction(image, k1):
-    """Apply radial distortion correction using a single k1 coefficient.
-
-    Args:
-        image: BGR image as numpy array
-        k1: radial distortion coefficient. Positive=barrel, negative=pincushion, 0=no change.
-
-    Returns:
-        Corrected image. Uses alpha=1 to preserve all source pixels (black borders may appear).
-    """
-    if k1 == 0:
-        return image
-    h, w = image.shape[:2]
-    fx = fy = float(w)
-    cx, cy = w / 2.0, h / 2.0
-    camera_matrix = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1]], dtype=np.float64)
-    dist_coeffs = np.array([k1, 0, 0, 0, 0], dtype=np.float64)
-
-    # alpha=1 preserves all source pixels; no content is lost (black borders may appear at edges)
-    new_camera_matrix, _ = cv2.getOptimalNewCameraMatrix(camera_matrix, dist_coeffs, (w, h), alpha=1, newImgSize=(w, h))
-
-    return cv2.undistort(image, camera_matrix, dist_coeffs, None, new_camera_matrix)
-
-
-def rotate_image_full(img, rotation_degrees):
-    """Rotate image by given degrees, expanding canvas to fit full rotated image.
-
-    Args:
-        img: BGR image as numpy array
-        rotation_degrees: Rotation angle in degrees (positive = clockwise, negative = counter-clockwise)
-
-    Returns:
-        Rotated image with expanded canvas (no corners clipped).
-    """
-    if rotation_degrees == 0:
-        return img
-    h, w = img.shape[:2]
-    center = (w / 2, h / 2)
-    # Negate angle: OpenCV treats positive as CCW, but user expects positive = CW
-    angle_cv = -rotation_degrees
-    matrix = cv2.getRotationMatrix2D(center, angle_cv, 1.0)
-
-    # Compute expanded bounding box to fit the full rotated image
-    cos_a = abs(np.cos(np.radians(rotation_degrees)))
-    sin_a = abs(np.sin(np.radians(rotation_degrees)))
-    new_w = int(np.ceil(w * cos_a + h * sin_a))
-    new_h = int(np.ceil(h * cos_a + w * sin_a))
-
-    # Adjust rotation matrix translation for the new (larger) canvas center
-    matrix[0, 2] += (new_w - w) / 2
-    matrix[1, 2] += (new_h - h) / 2
-
-    return cv2.warpAffine(img, matrix, (new_w, new_h))
 
 
 DEFAULT_FETCH_TIMEOUT = 30  # seconds
@@ -166,6 +112,7 @@ class ImagePipeline:
         )
         # Cached marker templates for alignment (loaded lazily)
         self._marker_templates: Optional[List[np.ndarray]] = None
+        self._changes = 0  # counts invalidate_marker_cache()
         # Cached feature aligner + the inputs it was built from (rebuilt when they change)
         self._feature_aligner: Optional[FeatureAligner] = None
         self._feature_aligner_key: Optional[tuple] = None
@@ -265,16 +212,29 @@ class ImagePipeline:
         Raises:
             BrokenImage: the data cannot be decoded.
         """
-        # Decode image
         img = decode_image(image_bytes)
         if img is None:
             raise BrokenImage("The received data is not a complete image")
-        height, width = img.shape[:2]
+        while True:
+            config, changes = self.config, self._changes
+            result = self._extract(img)
+            if self.config is config and self._changes == changes:
+                return result
+            # Saved meanwhile, in another thread: a part may come from the old settings and a part from the new ones
+            logger.info("The settings changed while the image was processed; starting again")
+            self._forget_references()
+
+    def _extract(self, img: np.ndarray) -> Tuple[Optional[Dict[str, Tuple[bytes, str]]], AlignmentResult]:
+        """The regions of a decoded image, see ``process_whole_image``."""
 
         detection = self.config.get("detection", {})
 
-        # 1+2. Fisheye correction and rotation (same geometry as the feature reference)
-        img = self._apply_geometry(img)
+        # 1+2. Lens, tilt and rotation (same geometry as the feature reference)
+        try:
+            img = self._apply_geometry(img)
+        except ImpossibleView as e:  # only from a config edited by hand; the limit depends on the size of the image
+            logger.error(f"detection.tilt_x, detection.tilt_y and detection.fisheye_correction: {e}")
+            return None, AlignmentResult(success=False, error_reason="impossible_tilt", method="none")
 
         # 3. Alignment (fail-closed)
         alignment = self._align(img, detection.get("markers", []))
@@ -317,17 +277,8 @@ class ImagePipeline:
         return images, alignment
 
     def _apply_geometry(self, img: np.ndarray) -> np.ndarray:
-        """Apply configured fisheye correction, then rotation (expanded canvas)."""
-        detection = self.config.get("detection", {})
-        fisheye_k1 = detection.get("fisheye_correction", 0)
-        if fisheye_k1 != 0:
-            img = apply_fisheye_correction(img, fisheye_k1)
-            logger.debug(f"Applied fisheye correction: k1={fisheye_k1}")
-        rotation = detection.get("rotation", 0)
-        if rotation != 0:
-            img = rotate_image_full(img, rotation)
-            logger.debug(f"Applied rotation: {rotation}° (expanded canvas to {img.shape[1]}x{img.shape[0]})")
-        return img
+        """Apply the configured lens correction, tilt and rotation."""
+        return correct(img, View.from_config(self.config))
 
     def _align(self, img: np.ndarray, markers: List[Dict]) -> AlignmentResult:
         """Pick the alignment method from config, falling back from features to templates.
@@ -371,8 +322,7 @@ class ImagePipeline:
         key = (
             stat.st_mtime_ns,
             stat.st_size,
-            detection.get("fisheye_correction", 0),
-            detection.get("rotation", 0),
+            View.from_config(self.config),
             repr(rois),
             min_inliers,
             min_inlier_ratio,
@@ -458,6 +408,16 @@ class ImagePipeline:
 
     def invalidate_marker_cache(self):
         """Clear cached marker templates and feature aligner so they are rebuilt on next alignment."""
+        self._changes += 1
+        self._forget_references()
+
+    def keep_markers(self) -> None:
+        """Load the marker templates now. Until the cache is cleared, readings do not see newer files."""
+        markers = (self.config.get("detection") or {}).get("markers") or []
+        if len(markers) >= 2:
+            self._load_marker_templates(len(markers))
+
+    def _forget_references(self) -> None:
         self._marker_templates = None
         self._feature_aligner = None
         self._feature_aligner_key = None

@@ -1,5 +1,5 @@
 'use strict';
-// Behavior check for watermeter/static/roi-config.js: overlapping image loads, and which step is open.
+// Behavior check for watermeter/static/roi-config.js: overlapping image loads, which step is open, and the suggestion.
 // Usage: node roi_image_race_check.js <path to roi-config.js>
 
 const assert = require('assert');
@@ -20,7 +20,8 @@ const EMPTY = { fisheye_correction: null, rotation: null, markers: [], digits: {
     analogs: { count: 4, rois: [] }, reference_image: null };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-function makePage({ setup = false, saved = SAVED, confirmAnswer = true } = {}) {
+// `answers`: what the server says by address, in place of the usual answer. Can be a promise.
+function makePage({ setup = false, saved = SAVED, confirmAnswer = true, answers = {} } = {}) {
     const images = [];
     const elements = {};
     const problems = [];
@@ -64,6 +65,8 @@ function makePage({ setup = false, saved = SAVED, confirmAnswer = true } = {}) {
         },
         fetch: (url, options) => {
             requests.push([url, options && options.body ? JSON.parse(options.body) : null]);
+            if (answers[url]) return Promise.resolve(answers[url]).then((data) => ({ ok: true, json: async () => data }));
+            if (url === '/api/roi/config' && answerConfig) return Promise.resolve({ ok: true, json: async () => saved });
             if (url === '/api/roi/config') {
                 return new Promise((resolve) => { answerConfig = () => resolve({ ok: true, json: async () => saved }); });
             }
@@ -138,7 +141,9 @@ async function firstSetup() {
 }
 
 async function singleStep() {
-    const page = makePage();
+    const saved = { ...SAVED };
+    const answers = { '/api/roi/view': { success: true, regions: 'unchanged' } };
+    const page = makePage({ saved, answers });
     page.images[0].load();
     page.answer();
     await settle();
@@ -152,6 +157,8 @@ async function singleStep() {
     page.run("openStep('rotation')");
     await page.run('saveRotation()');
     assert.strictEqual(page.run('activeStep'), null);
+    answers['/api/roi/view'] = { success: true, regions: 'check' };
+    saved.regions_to_check = ['markers', 'digits', 'analogs'];
     page.run("openStep('rotation'); rotationFine.value = 1.5");
     await page.run('saveRotation()');
     assert.strictEqual(page.run('activeStep'), 'markers');
@@ -161,6 +168,126 @@ async function singleStep() {
     await page.run('saveDigits()');
     await page.run('saveAnalogs()');
     assert.strictEqual(page.run('activeStep'), null);
+}
+
+const FOUND = { success: true, rotation: -162.3, fisheye_correction: -0.15, tilt_x: 2.5, tilt_y: -4, direction_sure: true,
+    message: 'Calculated from 4 dials.' };
+
+/** The page with the step for the correction open. */
+async function correctionPage(answers, saved = SAVED) {
+    const page = makePage({ answers, saved });
+    page.images[0].load();
+    page.answer();
+    await settle();
+    page.run("openStep('rotation')");
+    page.requests.length = 0;
+    page.sliders = () => page.run('sliderValues()');
+    page.urls = () => page.requests.map(([url]) => url);
+    return page;
+}
+
+async function suggestionIsShownAndNotSaved() {
+    const page = await correctionPage({ '/api/roi/suggest-view': FOUND });
+    await page.run('suggestCorrection()');
+    assert.strictEqual(page.sliders(), '-162,-0.3,-0.15,2.5,-4');
+    assert.deepStrictEqual(page.urls(), ['/api/roi/suggest-view', '/api/roi/correction-preview'], 'nothing is saved');
+    assert.deepStrictEqual(page.requests[1][1], { fisheye_correction: -0.15, rotation: -162.3, tilt_x: 2.5, tilt_y: -4 });
+    assert.strictEqual(page.elements['suggest-message'].textContent, FOUND.message);
+    assert.strictEqual(page.elements['tilt-details'].open, true);
+    assert.strictEqual(page.elements['turn-36-btn'].hidden, true);
+    assert.strictEqual(page.elements['suggest-btn'].disabled, false);
+
+    page.run('turnBy(180)');
+    assert.strictEqual(page.sliders(), '17,0.7,-0.15,2.5,-4', 'lens and tilt stay');
+    page.run("cancelStep('rotation'); openStep('rotation')");
+    assert.strictEqual(page.sliders(), '0,0,0,0,0', 'Cancel brings the saved values back');
+    assert.strictEqual(page.elements['suggest-message'].textContent, '');
+    assert.ok(!page.urls().includes('/api/roi/view'));
+}
+
+async function unsureDirection() {
+    const page = await correctionPage({ '/api/roi/suggest-view': { ...FOUND, rotation: 160, direction_sure: false } });
+    await page.run('suggestCorrection()');
+    assert.strictEqual(page.elements['turn-36-btn'].hidden, false);
+    page.run('turnBy(36)');
+    assert.strictEqual(page.run('getTotalRotation()'), -164);
+    assert.strictEqual(page.elements['turn-36-btn'].hidden, false, 'it may be needed again');
+}
+
+async function refusalKeepsTheSliders() {
+    const page = await correctionPage({ '/api/roi/suggest-view': { success: false, message: 'No suggestion. Why.' } });
+    page.run('rotationFine.value = 1.5');
+    await page.run('suggestCorrection()');
+    assert.strictEqual(page.sliders(), '0,1.5,0,0,0');
+    assert.strictEqual(page.elements['suggest-message'].textContent, 'No suggestion. Why.');
+    assert.match(page.elements['suggest-message'].className, /fault/);
+    assert.deepStrictEqual(page.urls(), ['/api/roi/suggest-view']);
+}
+
+async function lateSuggestionIsDropped() {
+    const actions = { 'the step was closed': "cancelStep('rotation')", 'a slider was moved': 'rotationFine.value = 1; sliderMoved()',
+        'there is a new image': 'fetchAndReload()', 'set to zero': 'resetStep1()' };
+    for (const [why, action] of Object.entries(actions)) {
+        let answer;
+        const page = await correctionPage({ '/api/roi/suggest-view': new Promise((resolve) => { answer = resolve; }),
+            '/api/roi/fetch-image': { success: true, reference_image: SAVED.reference_image } });
+        const running = page.run('suggestCorrection()');
+        assert.strictEqual(page.elements['suggest-btn'].disabled, true);
+        await page.run(action);
+        await settle();
+        const before = page.sliders();
+        answer(FOUND);
+        await running;
+        assert.strictEqual(page.sliders(), before, why);
+        assert.strictEqual(page.elements['suggest-message'].textContent, '', why);
+        assert.strictEqual(page.elements['suggest-btn'].disabled, false, why);
+    }
+}
+
+async function correctionIsSavedInOneStep() {
+    const saved = { ...SAVED };
+    const answers = { '/api/roi/suggest-view': FOUND, '/api/roi/view': { success: true, regions: 'moved' } };
+    const page = await correctionPage(answers, saved);
+    await page.run('suggestCorrection()');
+    saved.digits = { count: 1, rois: [{ ...region, x: 0.55 }] };
+    page.requests.length = 0;
+    await page.run('saveRotation()');
+    assert.deepStrictEqual(page.requests[0], ['/api/roi/view',
+        { rotation: -162.3, fisheye_correction: -0.15, tilt_x: 2.5, tilt_y: -4 }]);
+    assert.strictEqual(page.run('overlays.digits[0].x'), 0.55, 'the moved regions are shown');
+    assert.strictEqual(page.run('activeStep'), null, 'no region waits for a check');
+    assert.match(page.elements['roi-hint'].textContent, /moved along/);
+    assert.match(page.elements['rotation-result'].textContent, /tilt 2.5/);
+
+    page.run("openStep('rotation'); rotationFine.value = 1");
+    answers['/api/roi/view'] = { success: false, message: 'Not saved. The disk is full' };
+    await page.run('saveRotation()');
+    assert.strictEqual(page.elements['rotation-message'].textContent, 'Not saved. The disk is full');
+    assert.strictEqual(page.run('savedRotation'), -162.3);
+    assert.strictEqual(page.run('activeStep'), 'rotation');
+}
+
+async function unusualSavedValuesStay() {
+    const page = await correctionPage({}, { ...SAVED, rotation: 400, fisheye_correction: 1.5 });
+    await page.run('saveRotation()');
+    assert.ok(!page.urls().includes('/api/roi/view'), 'nothing was changed, so nothing is saved');
+    assert.strictEqual(page.run('savedFisheye'), 1.5);
+    assert.strictEqual(page.run('activeStep'), null);
+}
+
+async function regionsToCheckAfterAReload() {
+    const page = makePage({ saved: { ...SAVED, regions_to_check: ['digits', 'analogs'] } });
+    page.images[0].load();
+    page.answer();
+    await settle();
+    page.run("setMqttState({ done: true, text: '' })");
+    assert.strictEqual(page.run('activeStep'), 'digits', 'the first of them is open');
+    assert.strictEqual(page.state('step-markers'), 'done');
+    await page.run('saveDigits()');
+    assert.strictEqual(page.run('activeStep'), 'analogs');
+    page.run("cancelStep('analogs')");
+    assert.strictEqual(page.elements['analogs-change'].textContent, 'Check');
+    assert.strictEqual(page.elements['digits-change'].textContent, 'Change');
 }
 
 async function draftIsNotLost() {
@@ -225,6 +352,13 @@ async function buttonsMoveByPixels() {
     await configAfterImage();
     await firstSetup();
     await singleStep();
+    await suggestionIsShownAndNotSaved();
+    await unsureDirection();
+    await refusalKeepsTheSliders();
+    await lateSuggestionIsDropped();
+    await correctionIsSavedInOneStep();
+    await unusualSavedValuesStay();
+    await regionsToCheckAfterAReload();
     await draftIsNotLost();
     await everyPixelCanBeReached();
     await buttonsMoveByPixels();

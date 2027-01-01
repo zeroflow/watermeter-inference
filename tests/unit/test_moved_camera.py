@@ -107,7 +107,7 @@ def test_rotation_and_lens_are_part_of_the_picture(meter, camera):
     doc = json.loads((meter.root / "cal.json").read_text())
     (meter.root / "cal.json").write_text(json.dumps({**doc, "picture": camera.picture(meter.config)._asdict()}))
     assert calibrated(meter.config) == [ONE, TWO]
-    for name, value in (("rotation", 0.5), ("fisheye_correction", -0.1)):
+    for name, value in (("rotation", 0.5), ("fisheye_correction", -0.1), ("tilt_x", 2), ("tilt_y", -2)):
         meter.config["detection"][name] = value
         assert calibrated(meter.config) == []
         meter.config["detection"][name] = 0
@@ -118,6 +118,14 @@ def test_separate_images_are_not_checked(meter, camera):
     meter.config["images"]["process_separate"] = True
     take(turned(137))
     assert calibrated(meter.config) == [ONE, TWO]
+
+
+def test_calibration_from_before_the_tilt_was_made_without(meter, camera):
+    earlier = {"view": FIRST, "rotation": 0.0, "fisheye": 0.0}
+    assert Picture.from_dict(earlier) == Picture(FIRST, 0.0, 0.0, 0.0, 0.0) == camera.picture({})
+    made_for = Picture.from_dict(earlier)
+    assert camera.mismatch(made_for, camera.picture({"detection": {"tilt_x": 3}})) == "settings"
+    assert camera.mismatch(Picture(), camera.picture({"detection": {"rotation": 3}})) == ""  # not known, not checked
 
 
 # ----- Reading -----
@@ -251,6 +259,21 @@ def test_turned_back_the_images_count_again(meter, camera):
     take(REFERENCE)
     session.run()
     assert session.status()["job"]["state"] == "done"
+
+
+def test_correction_saved_during_the_collection(meter, camera):
+    """The images are raw: collecting goes on, and the calibration uses all of them with the new values."""
+    session = collect(session_of(meter))
+    detection = {**meter.config["detection"], "rotation": 18.5, "fisheye_correction": -0.15, "tilt_x": 3}
+    meter.config = {**meter.config, "detection": detection}
+    session.camera_changed()
+    session.on_frame(b"jpg", True)
+    status = session.status()
+    assert status["collecting"] and status["frames_usable"] and files(session) == 26
+    session.stop()
+    session.run()
+    assert session.status()["job"]["state"] == "done" and files(session) == 26
+    assert load_picture(meter.root / "cal.json") == camera.picture(meter.config) == Picture(FIRST, 18.5, -0.15, 3.0)
 
 
 # ----- Calibration job -----

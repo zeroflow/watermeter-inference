@@ -246,9 +246,10 @@ div.step-result img { width: 100%; height: 72px; object-fit: contain; background
 .region-preview { width: 56px; height: 56px; background: var(--well); border-radius: var(--radius-1); }
 .region-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .region [aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--plate); }
-.region summary { display: flex; align-items: center; min-height: 44px; font-size: 13px; cursor: pointer; }
-.region summary::before { content: ""; width: 7px; height: 7px; margin: 0 10px 0 4px; border: solid var(--ink-2); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
-.region details[open] summary::before { transform: rotate(45deg); }
+.region summary, #tilt-details summary { display: flex; align-items: center; min-height: 44px; font-size: 13px; cursor: pointer; }
+#tilt-details > * + .wm-field { margin-top: 12px; }
+.region summary::before, #tilt-details summary::before { content: ""; width: 7px; height: 7px; margin: 0 10px 0 4px; border: solid var(--ink-2); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.region details[open] summary::before, #tilt-details[open] summary::before { transform: rotate(45deg); }
 .region-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding-bottom: 4px; }
 .wm-stepper { display: grid; grid-template-columns: 44px minmax(0,1fr) 44px; }
 .wm-stepper .wm-btn { padding: 8px 0; touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }

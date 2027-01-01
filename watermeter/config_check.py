@@ -54,6 +54,7 @@ SEPARATE_IMAGES = {
 
 # The code handles every value of these itself, or does not use them any more
 NOT_JUDGED = {
+    "detection.regions_to_check",
     "dashboard.auto_refresh_interval",
     "security.frame_ancestors",
     "inference.data_collection.quota_per_class",
@@ -106,6 +107,8 @@ FINITE = WHOLE | {
 }
 # Outside of these the code fails. The limits of the schema are narrower, and values beyond them work.
 RANGES: dict[str, tuple[float, float]] = {
+    "detection.tilt_x": (-30, 30),
+    "detection.tilt_y": (-30, 30),
     "detection.digits.count": (0, math.inf),
     "detection.analogs.count": (0, math.inf),
     "mqtt.port": (1, 65535),

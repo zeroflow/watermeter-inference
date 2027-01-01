@@ -30,7 +30,7 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 - **MQTT Integration**: Publishes readings and status to Home Assistant via paho-mqtt v2; supports MQTT Discovery (20 entities auto-configured)
 - **Benchmarking**: Evaluate models against labeled ground truth datasets; persistent benchmark results per model
 - **Interactive Labeling**: One press labels a digit, two label a dial, with undo and skip (see [Labeling images](#labeling-images)); mislabel detection and deduplication
-- **ROI Configuration**: visual setup in steps for the camera, lens and rotation, alignment markers, digits, dials and MQTT. Regions are drawn by mouse or touch, or entered as coordinates, and moved by single pixels with buttons or the arrow keys. Each step can be changed later on its own
+- **ROI Configuration**: visual setup in steps for the camera, lens and rotation (calculated from the dials on request), alignment markers, digits, dials and MQTT. Regions are drawn by mouse or touch, or entered as coordinates, and moved by single pixels with buttons or the arrow keys. Each step can be changed later on its own
 - **Leak Detection**: Continuous consumption monitoring using a rate history ring buffer; configurable threshold and window
 - **User Confirmation**: Route uncertain readings to Home Assistant for manual verification; configurable timeout and fallback
 - **One-Shot CLI Mode**: Single-image inference without running the full service (`python -m watermeter --one-shot`)
@@ -88,6 +88,20 @@ Home, the last page of the setup and the model list on the Training page say whe
 - **What stays uncertain.** If at least 1 m³ flowed while the app was off, a digit that is one too low can fit the last value exactly. So compare the value with the meter until your own model is active.
 - **A meter without dials** counts in whole units. There, one unit up counts as use, although it can be a misread digit.
 
+### Lens, Rotation and Tilt
+
+The digits have to stand upright and level in the image before the regions are drawn. In the step *Lens and rotation* of the ROI page, *Suggest* calculates the correction from the scale marks of the dials. It works before any region is drawn. The result is only shown on the sliders and in the image. Nothing is saved before you select *Save correction*, and every value can still be changed by hand.
+
+- **What it needs.** At least two dials with ten marks from 0 to 9, visible, lit and sharp, with needles in the colour that is set for them (red unless you changed `inference.opencv_arrows`). If the marks do not give a clear result, nothing is suggested and the page says what is missing. Set the values by hand then. A meter without dials gets no suggestion.
+- **What it was tested with.** One type of meter in five camera views, and drawn dials. With other meters, look closely at the preview.
+- **Upside down?** Of two results that differ by half a turn, the one nearer to the present rotation is taken. *Turn by 180°* turns the image. If the page says that the direction is unsure, *Turn by 36°* goes through the other possible directions.
+- **Tilt** is for a camera that looks at the meter from the side. It is suggested from about 2° on; below, it improves nothing. By hand, it is under *Tilt, for a camera that looks from the side*.
+- **Saved regions.** When you save another correction, the app looks for the dials in the reference image. If each dial box lies on its own dial, all regions move along with the image; check that they still fit. Otherwise, for example after the camera was mounted again or without dials, they keep their numbers. The ROI page then shows *Check* at each of these steps, and Home reminds you, until each was saved again. Readings go on meanwhile and can be wrong.
+- **The calibration of the dials** belongs to the correction. [Calibrate again](#calibrating-the-dials) after changing it. Collected images stay usable, and a running collection goes on.
+- **Separate images** (`images.process_separate: true`) are not corrected.
+
+**Upgrading.** Nothing changes: without the new settings every image is corrected as before. **Going back** to a version without tilt: first set the tilt to zero, save, and check the regions. Older versions ignore `detection.tilt_x` and `detection.tilt_y` without a message, so the regions would not fit.
+
 ### Calibrating the Dials
 
 New installs read the dials by the colour of their needles (`inference.arrows_mode: calibrated`). The camera looks at the needles from the side, so a needle seems to turn around another point than the centre of its scale. The calibration measures this point.
@@ -102,7 +116,7 @@ New installs read the dials by the colour of their needles (`inference.arrows_mo
 - **When it does not fit any more.** Home says so when a dial has contradicted the next one by 0.2 or more in 10 readings in a row. The value is not affected yet. Calibrate again: if a centre was set by hand, select *Use automatic centre* first, which uses the images you already have. From 0.35 on it is a [problem](#reading-health-and-home-assistant-alerts) with the reason `dials_contradict`.
 - **After moving a box** on the ROI page, that dial is read without calibration again, and Home says so. Collected images stay usable: select *Calibrate now*.
 - **After moving the camera**, take a new reference image on the ROI page (*Reload image*). The app compares it with the earlier one. If the camera was moved, the calibration and the collected images are not used any more, because the needles are seen from another angle, and both pages say so: check the boxes, then select *Start collecting*. Only that deletes the old images. If the app is not sure, it asks. If you answer that the camera was not moved, select *Calibrate now*: the collected images are still good. If the camera is unmoved, nothing changes, and if you turn it back, everything counts again. Images labelled for the training stay.
-- **After changing rotation or lens** the calibration does not fit the picture any more. Select *Calibrate now*.
+- **After changing rotation, lens or tilt** the calibration does not fit the picture any more. Select *Calibrate now*.
 - **Needles that are not red.** The ROI page and Home say when hardly any needle colour is found; the values are then meaningless. Set the colour under `inference.opencv_arrows` (`hue_ranges`, from 0 to 179). Black, white or grey needles have no hue: choose *Trained model* in the Dials step of the ROI page, and [train a dial model](#start-models) on your own images.
 - **Separate images** (`images.process_separate: true`) cannot be calibrated. Choose *Trained model* there.
 
@@ -110,7 +124,7 @@ New installs read the dials by the colour of their needles (`inference.arrows_mo
 
 A stored calibration gives the same readings after an update. If it does not fit where the needles are now, Home says so after 10 readings, and the problem sensor can turn on. The most likely cause is a centre that was set by hand: earlier versions also used it to calculate the slowest dial.
 
-At the first start after the update that notices a moved camera, the app compares some collected and archived images with the reference image, which takes some seconds. A calibration in use and a running collection go on. If the collected images clearly show another camera position, the Calib page says so. From then on a calibration is also set aside if the camera, the rotation or the lens was changed after it. The app keeps what it needs for that in `/data/camera_position.json` and `/data/camera_views/`.
+At the first start after the update that notices a moved camera, the app compares some collected and archived images with the reference image, which takes some seconds. A calibration in use and a running collection go on. If the collected images clearly show another camera position, the Calib page says so. From then on a calibration is also set aside if the camera, rotation, lens or tilt was changed after it. The app keeps what it needs for that in `/data/camera_position.json` and `/data/camera_views/`.
 
 ## Configuration
 
@@ -122,7 +136,7 @@ Key configuration sections:
 
 - **Images** (`images`): image source URL (`src`), fetch delay, `timeout` (seconds without any data, default 30) and `max_fetch_seconds` (a reading whose images are not complete after this time fails, default 120)
 - **Trigger** (`trigger`): `mode` `mqtt`, `cyclic` or `both`, and `cyclic_interval`. A change starts a new wait at once and never cancels a running reading. MQTT triggers that arrive during a reading are merged into one further reading
-- **ROI** (`detection`): digit and arrow regions, alignment markers, rotation — configure via `/roi-config`
+- **ROI** (`detection`): digit and arrow regions, alignment markers, and [lens, rotation and tilt](#lens-rotation-and-tilt) of the image — configure via `/roi-config`
 - **MQTT** (`mqtt`, `homeassistant`): broker host, port, credentials, HA discovery prefix. See [MQTT connection](#mqtt-connection)
 - **Plausibility** (`plausibility`): reverse-reading guard, rate limits and [doubtful steps](#doubtful-steps), consistency checks, leak detection thresholds
 - **Home** (`dashboard.auto_refresh_interval`): seconds between two refreshes of Home, 2 to 60, default 5. Also a setting on the Config page
@@ -531,6 +545,8 @@ All endpoints below except `/health` need a logged-in session (see [Authenticati
 GET  /api/status                          Current reading and system state (full JSON)
 GET  /api/accepted-reading                Value the next reading is checked against, one decimal per dial, and the suggestion for a correction
 POST /api/trigger                         Trigger an immediate reading cycle
+POST /api/roi/suggest-view                Calculate lens, rotation and tilt from the reference image; saves nothing
+POST /api/roi/view                        Save lens, rotation and tilt in one step, and move the regions along
 POST /api/arrows/calibrate                Calibrate the arrow dials from the raw-image archive
 GET  /api/arrows/calibration              Current arrow calibration and its report
 GET  /api/calibration/status              Calibration tab: collection, job and per-dial summary
@@ -667,6 +683,9 @@ watermeter/
 ├── confirmation.py           # HA user confirmation flow
 ├── mqtt_publisher.py         # MQTT publishing + HA auto-discovery
 ├── image_pipeline.py         # Image preprocessing pipeline
+├── picture_geometry.py       # Correction of the image (lens, tilt, rotation), and where a point goes
+├── view_suggestion.py        # Calculates the correction from the scale marks of the dials
+├── view_change.py            # Saves a correction and moves the regions along
 ├── rate_tracker.py           # Flow rate tracking
 ├── leak_detector.py          # Leak detection logic
 ├── meter_state.py            # Meter state dataclass

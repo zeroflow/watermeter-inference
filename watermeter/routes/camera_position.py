@@ -72,7 +72,7 @@ def camera_summary(service) -> dict:
         text = f"{subject[0].upper()}{subject[1:]} {verb} to the earlier position and {'are' if verb == 'belong' else 'is'} not used."
         return {**summary, "state": "moved", "title": "The camera was moved.", "text": f"{text} {step}"}
     if outdated in ("shifted", "settings"):
-        title = "The image has shifted a little." if outdated == "shifted" else "Rotation or lens were changed."
+        title = "The image has shifted a little." if outdated == "shifted" else "Rotation, lens or tilt were changed."
         return {**summary, "state": outdated, "title": title, "text": f"The calibration does not fit any more. {step}"}
     return summary
 

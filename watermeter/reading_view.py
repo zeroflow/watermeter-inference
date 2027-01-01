@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from .health import MISREAD, HealthResult
-from .position_utils import DialDoubts, get_position_ids
+from .position_utils import DialDoubts, get_position_ids, regions_to_check
 from .published_value import excess, is_held
 
 FAULT, CHECK, READING, ACCEPTED = "fault", "check", "reading", "accepted"
@@ -95,6 +95,7 @@ class ReadingView:
     status: Status
     start_models: str = ""  # what a start model reads, in words; a note and not a finding
     dials: Item | None = None  # the dials are not calibrated or show no needle; a note as well
+    regions: Item | None = None  # the boxes may not fit since the correction of the image was changed
     suggested: str = ""  # what the field for the value starts with
     suggested_from: str = ""  # "reading": the last one, which was rejected; "value": the current value
 
@@ -877,7 +878,11 @@ def _outdated(doubts: DialDoubts, unit: str) -> Item:
         "question": ("Was the camera moved?", "The new reference image differs from the earlier one.", "Answer"),
         "moved": ("The camera was moved.", "The dials have to be calibrated again.", "Calibrate the dials again"),
         "shifted": ("The reference image has shifted.", "The dials have to be calibrated again.", "Calibrate the dials again"),
-        "settings": ("Rotation or lens were changed.", "The dials have to be calibrated again.", "Calibrate the dials again"),
+        "settings": (
+            "Rotation, lens or tilt were changed.",
+            "The dials have to be calibrated again.",
+            "Calibrate the dials again",
+        ),
     }.get(doubts.outdated, ("The calibration is not used.", "The reference image is being checked.", "See the calibration"))
     text = f"{step} Until then the value can be wrong by 0.1 {unit} or more, and dials can seem to contradict each other."
     if doubts.outdated == "question":
@@ -917,6 +922,17 @@ def _dials(doubts: DialDoubts, labels: dict[str, str], dials: list[str], unit: s
     if doubts.progress == "failed":
         return Item(title, f"{text} The last calibration failed.", "See why and try again")
     return Item(title, f"{text} It takes about a day of normal water use and runs by itself.", "Calibrate the dials")
+
+
+def _unchecked_regions(config: dict) -> Item | None:
+    """The boxes kept their numbers when the correction of the image was changed, and nobody has checked them since."""
+    names = {"markers": "markers", "digits": "digits", "analogs": "dials"}
+    unchecked = [names[name] for name in regions_to_check(config)]
+    if not unchecked or (config.get("images") or {}).get("process_separate", False):
+        return None
+    listed = " and ".join(filter(None, [", ".join(unchecked[:-1]), unchecked[-1]]))
+    text = f"Rotation, lens or tilt were changed. Check the {listed}: readings can be wrong or fail until they fit."
+    return Item("The boxes may not fit the image.", text, "Check the boxes")
 
 
 def _positions(config: dict) -> tuple[list[str], list[str]]:
@@ -1056,6 +1072,7 @@ def build_view(
         status=status,
         start_models=_START_MODELS.get(start_models, ""),
         dials=_dials(dial_doubts, labels, dial_ids, unit),
+        regions=_unchecked_regions(config),
         suggested=suggested,
         suggested_from=suggested_from,
     )

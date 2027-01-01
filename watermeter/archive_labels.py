@@ -178,7 +178,7 @@ def judge(values: dict[str, float | None], dials: list[str]) -> tuple[dict[str, 
 _OUTDATED_TEXTS = {
     "moved": "The camera was moved after the calibration. Calibrate the dials again first",
     "shifted": "The picture has shifted since the calibration. Calibrate the dials again first",
-    "settings": "Rotation or lens were changed after the calibration. Calibrate the dials again first",
+    "settings": "Rotation, lens or tilt were changed after the calibration. Calibrate the dials again first",
 }
 
 

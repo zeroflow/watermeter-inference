@@ -54,11 +54,14 @@ class Picture(NamedTuple):
     view: str = FIRST
     rotation: float | None = None
     fisheye: float | None = None
+    tilt_x: float = 0.0  # a calibration from before these settings was made without tilt
+    tilt_y: float = 0.0
 
     @classmethod
     def from_dict(cls, raw: object) -> "Picture":
         raw = raw if isinstance(raw, dict) else {}
-        return cls(str(raw.get("view") or FIRST), raw.get("rotation"), raw.get("fisheye"))
+        tilt = (raw.get("tilt_x") or 0.0, raw.get("tilt_y") or 0.0)
+        return cls(str(raw.get("view") or FIRST), raw.get("rotation"), raw.get("fisheye"), *tilt)
 
 
 # While a reference image is replaced, or if the stored state is lost: no calibration fits
@@ -192,7 +195,8 @@ class CameraPosition:
         if self._storing:
             return CHANGING
         detection = config.get("detection") or {}
-        return Picture(self.view, float(detection.get("rotation") or 0), float(detection.get("fisheye_correction") or 0))
+        keys = ("rotation", "fisheye_correction", "tilt_x", "tilt_y")
+        return Picture(self.view, *(float(detection.get(key) or 0) for key in keys))
 
     def mismatch(self, made_for: Picture, now: Picture) -> str:
         """Why a calibration does not fit: "question", "moved", "shifted", "settings", or nothing if it does.
@@ -205,7 +209,7 @@ class CameraPosition:
             if self._state["question"]:
                 return "question"
             return "shifted" if self.same_position(made_for.view) else "moved"
-        for made, present in ((made_for.rotation, now.rotation), (made_for.fisheye, now.fisheye)):
+        for made, present in zip(made_for[1:], now[1:]):
             if made is not None and present is not None and abs(made - present) > 1e-6:
                 return "settings"
         return ""

@@ -349,6 +349,10 @@ class WatermeterService:
         """Clear cached marker templates so they are reloaded on next alignment."""
         self._image_pipeline.invalidate_marker_cache()
 
+    def keep_markers(self) -> None:
+        """Readings use the present marker templates until ``invalidate_marker_cache``, even if the files change."""
+        self._image_pipeline.keep_markers()
+
     def _archive_raw_image(self, image_bytes: bytes) -> None:
         """Persist a raw fetched image for offline confidence analysis. Best-effort, never raises.
 
