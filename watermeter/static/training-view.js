@@ -51,10 +51,16 @@ function dialBars(counts) {
 
 /** What is there before a run, from an answer of /api/training-data/calibrated/status without a run. */
 function labellingStock(status) {
-    const { archived, images, outdated, problem } = status.stock;
+    const { archived, earlier = 0, images, outdated, problem } = status.stock;
     const lines = [];
     if (problem) lines.push(problem + '.');
-    if (!archived) {
+    if (earlier) {
+        lines.push(plural(earlier, 'archived image') + (earlier === 1 ? ' is' : ' are')
+            + ' left out: from before the camera was moved.');
+    }
+    if (!archived && earlier) {
+        lines.push('There are no archived images since then.');
+    } else if (!archived) {
         lines.push('There are no archived images. Set archive_raw_images: true under alignment in the configuration'
             + ' and let the app read for some days.');
     } else {

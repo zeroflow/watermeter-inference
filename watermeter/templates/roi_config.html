@@ -66,6 +66,7 @@
                     <canvas id="roi-canvas" role="img" aria-label="Reference image with the regions" hidden></canvas>
                     <p id="loading-indicator" class="roi-loading" role="status">Loading the image</p>
                 </div>
+                {% with link = true %}{% include '_camera.html' %}{% endwith %}
                 <p id="roi-hint" role="status"></p>
                 <p id="roi-error" role="status"></p>
                 <p id="reference-age" class="wm-muted" hidden>
@@ -313,6 +314,7 @@
         </main>
     </div>
 
+    <script src="/static/camera-position.js?v={{ build_id() }}"></script>
     <script src="/static/roi-config.js?v={{ build_id() }}"></script>
     <script src="/static/mqtt-config.js?v={{ build_id() }}"></script>
 </body>

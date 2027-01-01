@@ -210,6 +210,7 @@
 
 /* ROI, Calibration and Config: common parts */
 .step-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#camera-answers { margin-top: 12px; }
 
 /* ROI: the image on the left, the steps on the right */
 .roi { max-width: 1240px; }

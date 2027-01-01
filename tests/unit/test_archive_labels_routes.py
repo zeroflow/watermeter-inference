@@ -40,7 +40,9 @@ def status(client):
 def test_run_status_and_delete(setup):
     client, meter, _, _, _ = setup
     before = status(client)
-    assert before["stock"] == {"archived": 0, "images": 0, "outdated": 0, "problem": None, "calibrate": False}
+    assert before["stock"] == {
+        "archived": 0, "earlier": 0, "images": 0, "outdated": 0, "problem": None, "calibrate": False,
+    }
     assert client.post(f"{URL}/start").json()["message"] == "There are no archived images"
     meter.frame(3.4, 4.0)
     meter.put("5.0", MARKED)

@@ -101,12 +101,16 @@ New installs read the dials by the colour of their needles (`inference.arrows_mo
 - **New or old?** A new calibration is compared with the present one in the same images. If a dial then contradicts the next one clearly more, the present one stays, and the page says why. After *Set centre* or *Use automatic centre* the new one is used in any case. The comparison knows nothing about parts of the scale that the images do not show. `scripts/calibrate_arrows.py --compare FILE` compares without changing anything.
 - **When it does not fit any more.** Home says so when a dial has contradicted the next one by 0.2 or more in 10 readings in a row. The value is not affected yet. Calibrate again: if a centre was set by hand, select *Use automatic centre* first, which uses the images you already have. From 0.35 on it is a [problem](#reading-health-and-home-assistant-alerts) with the reason `dials_contradict`.
 - **After moving a box** on the ROI page, that dial is read without calibration again, and Home says so. Collected images stay usable: select *Calibrate now*.
+- **After moving the camera**, take a new reference image on the ROI page (*Reload image*). The app compares it with the earlier one. If the camera was moved, the calibration and the collected images are not used any more, because the needles are seen from another angle, and both pages say so: check the boxes, then select *Start collecting*. Only that deletes the old images. If the app is not sure, it asks. If you answer that the camera was not moved, select *Calibrate now*: the collected images are still good. If the camera is unmoved, nothing changes, and if you turn it back, everything counts again. Images labelled for the training stay.
+- **After changing rotation or lens** the calibration does not fit the picture any more. Select *Calibrate now*.
 - **Needles that are not red.** The ROI page and Home say when hardly any needle colour is found; the values are then meaningless. Set the colour under `inference.opencv_arrows` (`hue_ranges`, from 0 to 179). Black, white or grey needles have no hue: choose *Trained model* in the Dials step of the ROI page, and [train a dial model](#start-models) on your own images.
 - **Separate images** (`images.process_separate: true`) cannot be calibrated. Choose *Trained model* there.
 
 **Upgrading.** Nothing changes: an existing `config.yaml` is not rewritten, and without the line `arrows_mode` the dials are read by the dial model as before. If you had already chosen `calibrated`, readings stay the same; Home now says when a dial is not calibrated. To switch, choose *Calibrated needle* in the Dials step of the ROI page, then calibrate. *Trained model* switches back.
 
 A stored calibration gives the same readings after an update. If it does not fit where the needles are now, Home says so after 10 readings, and the problem sensor can turn on. The most likely cause is a centre that was set by hand: earlier versions also used it to calculate the slowest dial.
+
+At the first start after the update that notices a moved camera, the app compares some collected and archived images with the reference image, which takes some seconds. A calibration in use and a running collection go on. If the collected images clearly show another camera position, the Calib page says so. From then on a calibration is also set aside if the camera, the rotation or the lens was changed after it. The app keeps what it needs for that in `/data/camera_position.json` and `/data/camera_views/`.
 
 ## Configuration
 
@@ -494,6 +498,7 @@ With [calibrated dials](#calibrating-the-dials) the app can label dial images fo
 - **What is kept.** Every different view once, as in the collection. In a test, 875 images of 15 hours gave 117 dial images. A second run adds only what is new. Slow dials need an archive of many days.
 - **Correcting one.** Send it to labelling on the Explore page and label it. It then counts as labelled by you. An image that you only delete can come back with the next run.
 - **After a new calibration** the images stay until the next run, which replaces them. Views whose archived images are gone by then are lost.
+- **After moving the camera** a run only uses archived images taken since then, that is since the first reference image of the new position. The page says how many are left out.
 - **Taking it back.** *Delete these images* deletes all images that the calibration labelled, and no others. They have `_by=calibration-` and the time of the calibration in their name.
 - **One at a time.** During a run no training, benchmark or calibration can be started, and the other way round.
 
@@ -510,6 +515,8 @@ GET  /api/arrows/calibration              Current arrow calibration and its repo
 GET  /api/calibration/status              Calibration tab: collection, job and per-dial summary
 POST /api/calibration/collect/start       Start collecting calibration frames {type: hours|frames, value}
 POST /api/calibration/run                 Calibrate from the collected frames
+GET  /api/camera-position                Was the camera moved? What the pages say about it
+POST /api/camera-position/answer         Answer to that question {moved: true|false, view}
 GET  /api/training-data/calibrated/status Labels of the calibration: progress, last result, number of images
 POST /api/training-data/calibrated/start  Label archived dial images by the calibration
 POST /api/training-data/calibrated/stop   Stop that and keep what was saved
@@ -651,6 +658,7 @@ watermeter/
 ├── oneshot.py                # One-shot CLI inference mode
 ├── photo_master.py           # Camera image acquisition
 ├── archive_labels.py         # Labels archived dial images by the calibration
+├── camera_position.py        # Notices a moved camera, and what belongs to which position
 ├── data_collector.py         # Collects images of all readings for the training
 ├── image_filter.py           # Which training images are duplicates
 ├── routes/                   # FastAPI route modules

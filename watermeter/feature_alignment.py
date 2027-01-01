@@ -9,7 +9,7 @@ static meter face (print, logo, bezel) drives the fit. Fails closed: an
 
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, List, Optional
 
 import cv2
@@ -88,43 +88,53 @@ class FeatureAligner:
         mask = np.where(gray > self.BLACK_BORDER_LEVEL, 255, 0).astype(np.uint8)
         return cv2.erode(mask, np.ones((15, 15), np.uint8))
 
-    def align(self, img_bgr: np.ndarray) -> AlignmentOutcome:
+    def estimate(self, img_bgr: np.ndarray) -> AlignmentOutcome:
+        """How ``img_bgr`` lies on the reference, however far apart they are. The outcome carries no image."""
+        outcome, _ = self._estimate(img_bgr)
+        return outcome
+
+    def _estimate(self, img_bgr: np.ndarray) -> tuple[AlignmentOutcome, float]:
+        """The outcome, and the mean reprojection error of its inliers in px."""
         gray = self._preprocess(img_bgr)
         keypoints, descriptors = self._detector.detectAndCompute(gray, self._content_mask(gray))
         if descriptors is None or len(keypoints) < 2:
-            return AlignmentOutcome(success=False, error_reason="insufficient_matches")
+            return AlignmentOutcome(success=False, error_reason="insufficient_matches"), math.inf
 
         good = []
         for pair in self._matcher.knnMatch(descriptors, self._ref_descriptors, k=2):
             if len(pair) == 2 and pair[0].distance < self.RATIO_TEST * pair[1].distance:
                 good.append(pair[0])
         if len(good) < self.min_inliers:
-            return AlignmentOutcome(success=False, error_reason="insufficient_matches")
+            return AlignmentOutcome(success=False, error_reason="insufficient_matches"), math.inf
 
         live_pts = np.array([keypoints[m.queryIdx].pt for m in good], dtype=np.float32).reshape(-1, 1, 2)
         ref_pts = np.array([self.reference_keypoints[m.trainIdx].pt for m in good], dtype=np.float32).reshape(-1, 1, 2)
         H, inlier_mask = cv2.findHomography(live_pts, ref_pts, cv2.USAC_MAGSAC, self.RANSAC_REPROJ_THRESHOLD)
         if H is None or inlier_mask is None:
-            return AlignmentOutcome(success=False, error_reason="transform_failed")
+            return AlignmentOutcome(success=False, error_reason="transform_failed"), math.inf
 
         inliers = int(inlier_mask.sum())
         ratio = inliers / len(good)
         stats = {"inliers": inliers, "inlier_ratio": ratio}
         if inliers < self.min_inliers or ratio < self.min_inlier_ratio:
-            return AlignmentOutcome(success=False, error_reason="low_inliers", **stats)
-
-        if not self._is_plausible(H):
-            return AlignmentOutcome(success=False, error_reason="implausible_transform", homography=H, **stats)
+            return AlignmentOutcome(success=False, error_reason="low_inliers", **stats), math.inf
 
         sel = inlier_mask.ravel().astype(bool)
         projected = cv2.perspectiveTransform(live_pts[sel], H)
         reproj_error = float(np.mean(np.linalg.norm(projected - ref_pts[sel], axis=2)))
-        if reproj_error > self.MAX_MEAN_REPROJ_ERROR:
-            return AlignmentOutcome(success=False, error_reason="high_reprojection_error", homography=H, **stats)
+        return AlignmentOutcome(success=True, homography=H, **stats), reproj_error
 
+    def align(self, img_bgr: np.ndarray) -> AlignmentOutcome:
+        outcome, reproj_error = self._estimate(img_bgr)
+        if not outcome.success:
+            return outcome
+        if not self._is_plausible(outcome.homography):
+            return replace(outcome, success=False, error_reason="implausible_transform")
+        if reproj_error > self.MAX_MEAN_REPROJ_ERROR:
+            return replace(outcome, success=False, error_reason="high_reprojection_error")
         h, w = self._ref_shape
-        aligned = cv2.warpPerspective(img_bgr, H, (w, h), borderMode=cv2.BORDER_REPLICATE)
-        return AlignmentOutcome(success=True, image=aligned, homography=H, **stats)
+        aligned = cv2.warpPerspective(img_bgr, outcome.homography, (w, h), borderMode=cv2.BORDER_REPLICATE)
+        return replace(outcome, image=aligned)
 
     def _is_plausible(self, H: np.ndarray) -> bool:
         Hn = H / H[2, 2]

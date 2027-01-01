@@ -36,6 +36,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from watermeter.camera_position import Picture
 from watermeter.image_pipeline import ImagePipeline
 from watermeter.opencv_arrows import OpenCVArrowDetector, detect_color_mask
 
@@ -617,8 +618,13 @@ def _compare(previous: dict, dials: dict, masks: dict, new: np.ndarray, ids: lis
 # --- persistence + archive runner ---------------------------------------------------------------
 
 
-def save_calibration(path, dials: dict, report: dict, pivot_overrides: dict | None = None) -> None:
-    """Write the calibration JSON atomically (manual pivot overrides travel with it)."""
+def save_calibration(
+    path, dials: dict, report: dict, pivot_overrides: dict | None = None, picture: Picture | None = None
+) -> None:
+    """Write the calibration JSON atomically (manual pivot overrides travel with it).
+
+    ``picture`` is what it was made for. Without it, the calibration belongs to the first view (camera_position.py).
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = {
@@ -628,9 +634,20 @@ def save_calibration(path, dials: dict, report: dict, pivot_overrides: dict | No
         "report": report,
         "pivot_overrides": pivot_overrides or {},
     }
+    if picture is not None:
+        doc["picture"] = picture._asdict()
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(doc, indent=2))
     os.replace(tmp, path)
+
+
+def load_picture(path) -> Picture | None:
+    """What the stored calibration was made for, or None without a readable one."""
+    try:
+        doc = json.loads(Path(path).read_text())
+        return Picture.from_dict(doc.get("picture")) if isinstance(doc, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 def load_calibration(path) -> dict:
@@ -666,14 +683,19 @@ def calibrate_from_archive(
     pivot_overrides: dict | None = None,
     progress: Callable[[str, int, int], None] | None = None,
     previous: dict | None = None,
+    files: list[Path] | None = None,
 ):
     """Calibrate from archived whole images, cropped exactly like production does.
 
-    Frames are spread evenly over the whole archive (more needle rotation -> better pivot fit).
+    ``files`` are the images to use if not all in ``archive_dir`` are wanted. Frames are spread evenly over all of
+    them (more needle rotation -> better pivot fit).
     """
     if config.get("images", {}).get("process_separate", False):
         raise CalibrationError("calibration needs whole-image mode (images.process_separate: false)")
-    files = sorted(Path(archive_dir).rglob("*.jpg"))
+    if files is None:
+        files = sorted(Path(archive_dir).rglob("*.jpg"))
+    if not files:
+        raise CalibrationError("there are no images to calibrate with")
     if len(files) > max_frames:
         files = [files[int(round(i))] for i in np.linspace(0, len(files) - 1, max_frames)]
     pipeline = ImagePipeline(config)
@@ -700,7 +722,10 @@ def calibrate_from_archive(
         for rid, img in frame.items():
             crops_by_id.setdefault(rid, []).append(img)
     if not crops_by_id:
-        raise CalibrationError(f"no aligned frames in {archive_dir} ({len(files)} files tried)")
+        raise CalibrationError(
+            f"none of the {len(files)} images fits the reference image. They probably show an earlier camera "
+            "position. Collect new images"
+        )
 
     inf = config.get("inference", {})
     color_cfg = inf.get("opencv_arrows", {}) or {}

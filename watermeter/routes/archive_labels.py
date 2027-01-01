@@ -12,8 +12,8 @@ from ..archive_labels import (
     MAX_FRAMES,
     DialReader,
     NotCalibrated,
-    archived_frames,
     delete_marked,
+    frames_since_move,
     get_archive_labels,
     marked_images,
 )
@@ -85,8 +85,10 @@ def _stock(config: dict) -> dict:
     except JobRefused as e:
         problem = str(e)
     times = [time for _, time in marked_images(_training_folder(config))]
+    usable, earlier = frames_since_move(config)
     return {
-        "archived": len(archived_frames(config)),
+        "archived": len(usable),
+        "earlier": earlier,
         "images": len(times),
         "outdated": sum(time != made for time in times),
         "problem": problem,

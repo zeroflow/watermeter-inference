@@ -98,6 +98,8 @@ async def lifespan(app: FastAPI):
     logger.info("Starting Water Meter Dashboard...")
     await _auth_startup()
     service = _start_service()
+    # Before the first reading: it must not use a calibration of an earlier camera position
+    await asyncio.to_thread(service.start_camera_position)
 
     # Initialize inference service (tolerates missing models)
     from .inference import get_inference_service
@@ -215,6 +217,7 @@ app.mount("/static", StaticFiles(directory=str(_pkg_dir / "static")), name="stat
 from .routes.archive_labels import router as archive_labels_router  # noqa: E402
 from .routes.auth import router as auth_router  # noqa: E402
 from .routes.calibration import router as calibration_router  # noqa: E402
+from .routes.camera_position import router as camera_position_router  # noqa: E402
 from .routes.config import router as config_router  # noqa: E402
 from .routes.health import router as health_router  # noqa: E402
 from .routes.label import router as label_router  # noqa: E402
@@ -241,6 +244,7 @@ app.include_router(synthetic_router)
 app.include_router(mqtt_router)
 app.include_router(metrics_router)
 app.include_router(calibration_router)
+app.include_router(camera_position_router)
 
 
 def main():

@@ -20,12 +20,15 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from watermeter.archive_labels import frames_since_move  # noqa: E402
 from watermeter.arrow_calibration import (  # noqa: E402
     calibrate_from_archive,
     fits_worse,
     load_calibration,
+    load_picture,
     save_calibration,
 )
+from watermeter.camera_position import DATA_DIR, CameraPosition, Picture  # noqa: E402
 from watermeter.config_utils import load_config  # noqa: E402
 
 
@@ -45,8 +48,19 @@ def main() -> int:
 
     config = dict(load_config(args.config))
     previous = load_calibration(args.compare) if args.compare else None
+    camera = CameraPosition(args.reference.parent if args.reference else DATA_DIR)
+    if camera.question:
+        ap.error("first say on the ROI page whether the camera was moved")
+    picture = camera.picture(config)
+    if args.compare and camera.mismatch(load_picture(args.compare) or Picture(), picture):
+        ap.error("this calibration was made for another picture, so it cannot be compared")
+    files = None
+    if camera.since:
+        here = {**config, "alignment": {**(config.get("alignment") or {}), "archive_dir": str(args.archive_dir)}}
+        files, earlier = frames_since_move(here, camera)
+        print(f"{earlier} images from before the camera was moved are left out", file=sys.stderr)
     dials, report = calibrate_from_archive(
-        config, args.archive_dir, args.max_frames, args.reference, previous=previous
+        config, args.archive_dir, args.max_frames, args.reference, previous=previous, files=files
     )
     print(json.dumps(report, indent=2))
     if args.compare:
@@ -54,7 +68,7 @@ def main() -> int:
             print(f"{rid}: contradicts the next dial by {pair['after']:.3f}, {pair['before']:.3f} with {args.compare}")
         print("The new calibration fits clearly worse." if fits_worse(report) else "The new one is not clearly worse.")
     if args.out:
-        save_calibration(args.out, dials, report)
+        save_calibration(args.out, dials, report, picture=picture)
         print(f"written: {args.out}")
     return 0
 

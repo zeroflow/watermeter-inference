@@ -27,6 +27,8 @@
         {% else %}
             <div id="cal-message" class="wm-status wm-toast" role="status"></div>
 
+            {% include '_camera.html' %}
+
             <div id="cal-status" class="wm-status" role="status">
                 <div>
                     <b id="cal-status-title">Loading</b>
@@ -74,6 +76,7 @@
         </main>
     </div>
     {% if mode_active %}
+    <script src="/static/camera-position.js?v={{ build_id() }}"></script>
     <script src="/static/calibration.js?v={{ build_id() }}"></script>
     {% endif %}
 </body>

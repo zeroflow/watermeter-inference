@@ -31,6 +31,9 @@ assert.deepStrictEqual(stock({}), {
 });
 assert.ok(stock({ archived: 20000 }).text.startsWith('20000 images in the archive. A run uses 2000 of them, spread over the whole time.'));
 assert.deepStrictEqual([stock({ archived: 0 }).canStart, stock({ archived: 0 }).text.includes('archive_raw_images: true')], [false, true]);
+const moved = stock({ archived: 500, earlier: 3000 });
+assert.deepStrictEqual([moved.canStart, moved.text.split('. ')[0]], [true, '3000 archived images are left out: from before the camera was moved']);
+assert.ok(stock({ archived: 0, earlier: 1 }).text.includes('There are no archived images since then.'));
 const uncalibrated = stock({ problem: 'The dials are not calibrated. Calibrate them first', images: 3 });
 assert.deepStrictEqual([uncalibrated.canStart, uncalibrated.canDelete], [false, true]);
 assert.ok(stock({ images: 117, outdated: 117 }).text.includes('117 of these have values of an earlier calibration. The next run replaces them'));

@@ -19,9 +19,11 @@ from watermeter.arrow_calibration import (
     DialCalibration,
     _same_roi,
     load_calibration,
+    load_picture,
     measure,
     needle_mask,
 )
+from watermeter.camera_position import Picture, get_camera_position
 from watermeter.opencv_arrows import OpenCVArrowDetector, detect_color_mask
 from watermeter.position_utils import DialDoubts
 
@@ -31,6 +33,13 @@ CALIBRATION_DIR = Path("/data")  # the calibration file is written by an API cal
 DEFAULT_CALIBRATION_FILE = "/data/arrow_calibration.json"
 _CROP_SIZE_TOLERANCE = 2  # px
 _RECALIBRATE_HINT = "calibrate the dials on the Calibration page"
+_OUTDATED = {
+    "question": "it is not clear whether the camera was moved",
+    "moved": "the camera was moved",
+    "shifted": "the picture has shifted",
+    "settings": "rotation or lens were changed",
+    "changing": "the reference image is not known yet",
+}
 _NAN_RESULT = {"class": "NaN", "confidence": 0.0}
 # Less of the needle colour in a crop is print or noise: a needle covered 10 % and more of it, everything else below 1 %
 MIN_NEEDLE_SHARE = 0.02
@@ -60,6 +69,12 @@ def analog_rois_from_config(config: dict) -> dict[str, dict] | None:
     return {f"analog_{i + 1}": {k: r[k] for k in keys if k in r} for i, r in enumerate(analog_rois)}
 
 
+def outdated_because(doc: dict | None, config: dict) -> str:
+    """Why the calibration in the file does not belong to the present picture, see CameraPosition.mismatch."""
+    camera = get_camera_position()
+    return camera.mismatch(Picture.from_dict((doc or {}).get("picture")), camera.picture(config))
+
+
 def matching_dial(raw: dict | None, crop: np.ndarray, roi: dict | None) -> DialCalibration | None:
     """The stored calibration of a dial, or None if it does not belong to this crop and ROI."""
     if not raw:
@@ -84,8 +99,13 @@ def dial_doubts(config: dict, detector: object, progress: str = "") -> DialDoubt
     if not rois or not isinstance(detector, CalibratedArrowDetector):
         return DialDoubts()
     calibrated, no_needle = detector.calibrated_ids, detector.no_needle_ids
+    # Not what the last reading found: the owner may have changed something since
+    outdated = detector.outdated_for(get_camera_position().picture(config)) if detector.has_dials else ""
     return DialDoubts(
-        tuple(rid for rid in rois if rid not in calibrated), tuple(rid for rid in rois if rid in no_needle), progress
+        tuple(rid for rid in rois if outdated or rid not in calibrated),
+        tuple(rid for rid in rois if rid in no_needle),
+        progress,
+        outdated=outdated,
     )
 
 
@@ -117,7 +137,10 @@ class CalibratedArrowDetector:
         saturation_min: int = 50,
         value_min: int = 50,
         tip_percentile: float = DEFAULT_TIP_PERCENTILE,
+        made_for: Picture | None = None,
     ):
+        self._made_for = made_for or Picture()
+        self._outdated = ""
         self.hue_ranges = hue_ranges
         self.saturation_min = saturation_min
         self.value_min = value_min
@@ -142,7 +165,20 @@ class CalibratedArrowDetector:
                     f"roi:{rid}", f"Arrow calibration for {rid} is stale (ROI changed) -- {_RECALIBRATE_HINT}"
                 )
 
+    def outdated_for(self, picture: Picture) -> str:
+        """Why the calibration does not belong to this picture, see CameraPosition.mismatch."""
+        return get_camera_position().mismatch(self._made_for, picture)
+
+    def set_picture(self, picture: Picture | None) -> None:
+        """What the following images show. None (separate images) disables the check, like ``set_rois``."""
+        self._outdated = self.outdated_for(picture) if picture is not None and self._dials else ""
+        if self._outdated:
+            reason = _OUTDATED[self._outdated]
+            self._warn_once(f"picture:{reason}", f"Arrow calibration is not used: {reason} -- {_RECALIBRATE_HINT}")
+
     def _is_stale(self, rid: str) -> bool:
+        if self._outdated:
+            return True
         return self._rois is not None and rid in self._rois and not _same_roi(self._dials[rid].roi, self._rois[rid])
 
     @classmethod
@@ -159,14 +195,17 @@ class CalibratedArrowDetector:
         except Exception as e:
             logger.warning(f"Arrow calibration unusable ({e}) -- using opencv arrows")
             calibrations = {}
+        rois = analog_rois_from_config(config)
         detector = cls(
             calibrations,
-            rois=analog_rois_from_config(config),
+            rois=rois,
             hue_ranges=color_cfg.get("hue_ranges"),
             saturation_min=color_cfg.get("saturation_min", 50),
             value_min=color_cfg.get("value_min", 50),
             tip_percentile=cal_cfg.get("tip_percentile", DEFAULT_TIP_PERCENTILE),
+            made_for=load_picture(path) if calibrations else None,
         )
+        detector.set_picture(get_camera_position().picture(config) if rois is not None else None)
         logger.info(f"Calibrated arrows: dial(s) {detector.calibrated_ids} calibrated")
         return detector
 
@@ -174,6 +213,11 @@ class CalibratedArrowDetector:
     def calibrated_ids(self) -> list[str]:
         """Dials with a calibration that matches the current ROIs."""
         return sorted(rid for rid in self._dials if not self._is_stale(rid))
+
+    @property
+    def has_dials(self) -> bool:
+        """Whether there is a calibration at all, fitting or not."""
+        return bool(self._dials)
 
     @property
     def no_needle_ids(self) -> frozenset[str]:
@@ -197,7 +241,7 @@ class CalibratedArrowDetector:
             self._no_needle = self._no_needle | {image_id} if missing else self._no_needle - {image_id}
         dial = self._dials.get(image_id) if image_id else None
         if dial is not None and self._is_stale(image_id):
-            return self._fallback_result(image)  # warned in set_rois
+            return self._fallback_result(image)  # warned in set_rois or set_picture
         if dial is None:
             self._warn_once(f"nocal:{image_id}", f"No arrow calibration for {image_id!r} -- using opencv arrows")
             return self._fallback_result(image)

@@ -1066,6 +1066,7 @@
         function stepSaved(step) {
             userActed = true;
             outdated.delete(step);
+            window.wmCamera?.refresh();
             if (step === 'markers') showMarkerResults();
             if (activeStep !== step) {  // another one was opened meanwhile
                 if (saved[step]) dropDraft(step);
@@ -1324,6 +1325,7 @@
 
                 if (data.success) {
                     showReference(data.reference_image);
+                    window.wmCamera?.refresh();
                     loadImage();
                     readAllRegions();
                 } else {
@@ -1479,3 +1481,4 @@
 
         loadConfig();
         loadImage();
+        window.wmCamera?.refresh();

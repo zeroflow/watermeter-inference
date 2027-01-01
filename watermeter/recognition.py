@@ -11,9 +11,12 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .health import format_age
+
+if TYPE_CHECKING:  # config_utils imports this module
+    from .camera_position import Picture
 
 logger = logging.getLogger(__name__)
 
@@ -105,18 +108,22 @@ async def recognize_image(inference, model_type: str, image: bytes) -> dict:
 
 
 async def recognize_reading(
-    inference, config: dict, images: dict[str, tuple[bytes, str]], dials: dict | None
+    inference,
+    config: dict,
+    images: dict[str, tuple[bytes, str]],
+    dials: dict | None,
+    picture: "Picture | None" = None,
 ) -> dict[str, dict]:
     """Predictions for all positions of a reading, ``images`` are (image, "digits" or "arrows") by position.
 
-    ``dials`` are the regions of the dials, for the check of the calibration.
+    ``dials`` are the regions of the dials and ``picture`` what the images show, for the check of the calibration.
 
     A position that fails gets the class ERROR. Raises RecognitionHangs if one does not come to an end.
     """
     logger.info(f"Running inference on {len(images)} images")
     given_up = threading.Event()
     try:
-        predictions = await _in_thread(inference.lock, _recognize_all, inference, config, images, dials, given_up)
+        predictions = await _in_thread(inference.lock, _recognize_all, inference, config, images, dials, picture, given_up)
     finally:
         given_up.set()
     if any("error" not in prediction for prediction in predictions.values()):
@@ -126,10 +133,10 @@ async def recognize_reading(
 
 
 def _recognize_all(
-    inference, config: dict, images: dict, dials: dict | None, given_up: threading.Event
+    inference, config: dict, images: dict, dials: dict | None, picture: "Picture | None", given_up: threading.Event
 ) -> dict[str, dict]:
     # ROI edits replace the config without reloading the backend: re-check calibrated arrows
-    inference.update_arrow_rois(dials)
+    inference.update_arrow_rois(dials, picture)
     correction = config.get("correction", {})
     top_k = correction.get("top_k", 3) if correction.get("enabled", False) else None
     predictions: dict[str, dict] = {}

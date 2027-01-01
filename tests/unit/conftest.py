@@ -21,7 +21,16 @@ from fastapi.templating import Jinja2Templates
 import watermeter.app as app_module
 import watermeter.routes.auth as auth_routes
 import watermeter.routes.pages as pages_module
-from watermeter import auth, config_changes, inference, job_guard, recognition, url_guard, watermeter_service
+from watermeter import (
+    auth,
+    camera_position,
+    config_changes,
+    inference,
+    job_guard,
+    recognition,
+    url_guard,
+    watermeter_service,
+)
 from watermeter.ratelimit import FailureLimiter
 
 
@@ -35,7 +44,7 @@ async def _lookup_without_dns(host, port):
 
 
 @pytest.fixture(autouse=True)
-def isolate_outside_world(monkeypatch):
+def isolate_outside_world(monkeypatch, tmp_path):
     """No MQTT connection, no DNS, no OpenVINO device and no real service singletons in unit tests.
 
     monkeypatch undoes all of it after each test, so the result never depends on the test order.
@@ -65,6 +74,9 @@ def isolate_outside_world(monkeypatch):
 
     # A failed password seed blocks the setup page of the process-wide store until the process ends.
     monkeypatch.setattr(auth.get_store(), '_setup_blocked', False)
+
+    # The position of the camera is kept beside the reference image of the test.
+    monkeypatch.setattr(camera_position, '_camera_position', camera_position.CameraPosition(tmp_path / 'data'))
 
     # The cool-down of an action started in one test must not refuse it in the next.
     monkeypatch.setattr(job_guard, '_job_guard', job_guard.JobGuard())
