@@ -30,8 +30,8 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 5. Check of the whole
 
-- [ ] 5.1 Outside the repo, with copies of real images and configs: suggestion and saving for the four views; boxes carried for the own view and kept for the others; digits read as before
-- [ ] 5.2 Throwaway container with `debug_clean.sh --image=<own tag>`: first setup with *Suggest*, second suggestion with saved regions, refusal, restart; ROI page and Home at 1280 and 360 px, light and dark. Remove it afterwards
-- [ ] 5.3 Duration and memory of a run in this container with one processor. Correct D8 if needed
+- [x] 5.1 Outside the repo, with copies of real images and configs: suggestion and saving for the four views; boxes carried for the own view and kept for the others; digits read as before
+- [x] 5.2 Throwaway container with `debug_clean.sh --image=<own tag>`: first setup with *Suggest*, second suggestion with saved regions, refusal, restart; ROI page and Home at 1280 and 360 px, light and dark. Remove it afterwards
+- [x] 5.3 Duration and memory of a run in this container with one processor. Correct D8 if needed
 - [x] 5.4 This change in the order of `openspec/config.yaml`
-- [ ] 5.5 Unit and regression tests, export tests separately, ruff, `openspec validate --all --strict`
+- [x] 5.5 Unit and regression tests, export tests separately, ruff, `openspec validate --all --strict`

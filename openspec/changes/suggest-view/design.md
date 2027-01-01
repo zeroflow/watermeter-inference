@@ -43,7 +43,7 @@ Each box was carried from the picture corrected by hand to the picture with the 
 
 | View | Centre of the dial moves within its box by | Digits read as before | Dials contradict each other, before / after |
 |---|---|---|---|
-| October | 0.3 % of its width | 44 of 45 | 0.23 / 0.25 |
+| October | 0.3 % of its width | 43 of 45 | 0.23 / 0.25 |
 | December | 0.3 % | 45 of 45 | 0.15 / 0.15 |
 | 1 January, after | 0.3 % | 45 of 45 | 0.13 / 0.08 |
 
@@ -168,7 +168,7 @@ The button *Suggest* is the first thing in the step "Lens and rotation". In the 
 
 ### D8: Limits of a run
 
-- One calculation takes 0.4 s in the median and 1.1 s at most in one thread, on the server of the measurement. On small computers it is slower; unmeasured.
+- One calculation takes 0.4 s in the median and 1.1 s at most in one thread, on the server of the measurement. In a container limited to one processor of the same server it took 0.35 to 0.65 s, the first run 1.0 s. The peak memory of the process rose by about 80 MB. The health page answered within 0.15 s meanwhile. Small computers are slower; unmeasured.
 - It runs in a worker thread. The previews move there too: they block the event loop today.
 - `JobGuard.run` allows one at a time. During a training, a benchmark or a calibration it is refused with 409 and the text of the other pages. A reading is not touched and not waited for. Saving is not refused: it needs only the search for dials, a part of the time.
 - Without a reference image: 404, "There is no reference image yet." The step is locked then anyway. If the camera cannot be reached, the stored image is used; its age is below the picture.
