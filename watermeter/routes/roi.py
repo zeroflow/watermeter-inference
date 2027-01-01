@@ -11,7 +11,7 @@ from pathlib import Path
 import cv2
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .. import config_utils, watermeter_service
 from ..calibrated_arrows import CalibratedArrowDetector, lacks_needle
@@ -24,7 +24,7 @@ from ..job_guard import VIEW_SUGGESTION, JobRefused, get_job_guard
 from ..json_files import cause
 from ..opencv_arrows import OpenCVArrowDetector
 from ..picture_geometry import ImpossibleView, View, correct
-from ..position_utils import region_checked, regions_to_check
+from ..position_utils import REGIONS, region_checked, regions_to_check
 from ..recognition import recognize_image
 from ..training_manager import get_training_manager
 from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch, syntax_error
@@ -33,6 +33,7 @@ from ..view_change import (
     TO_CHECK,
     MarkersChanged,
     NotApplied,
+    Outdated,
     ReferenceReplaced,
     change_view,
 )
@@ -79,6 +80,34 @@ class RoiBounds(BaseModel):
     y: float
     width: float
     height: float
+
+
+class Region(BaseModel):
+    """A box as shares of the corrected image, as the search offers it."""
+
+    x: float = Field(ge=0, le=1, allow_inf_nan=False)
+    y: float = Field(ge=0, le=1, allow_inf_nan=False)
+    width: float = Field(ge=0.01, le=1, allow_inf_nan=False)
+    height: float = Field(ge=0.01, le=1, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _inside(self) -> "Region":
+        if self.x + self.width > 1.0005 or self.y + self.height > 1.0005:  # both are rounded
+            raise ValueError("a region is not within the image")
+        return self
+
+    def rounded(self) -> dict:
+        return {key: round(value, 4) for key, value in self.model_dump().items()}
+
+
+class SetupSubmission(BaseModel):
+    """What was found and confirmed. Null: not part of it, so the saved ones stay."""
+
+    mark: str
+    view: ViewSubmission | None = None
+    markers: list[Region] | None = Field(None, min_length=2, max_length=2)
+    digits: list[Region] | None = Field(None, min_length=1, max_length=6)
+    analogs: list[Region] | None = Field(None, min_length=1, max_length=6)
 
 
 class MarkersSubmission(BaseModel):
@@ -161,7 +190,6 @@ def _reference_info() -> dict | None:
     }
 
 
-
 def _load_corrected_reference():
     """Load reference image with lens correction, tilt and rotation applied.
 
@@ -183,6 +211,27 @@ def _load_corrected_reference():
 
 def _view_of(submission: ViewSubmission) -> View:
     return View(submission.fisheye_correction, submission.tilt_x, submission.tilt_y, submission.rotation)
+
+
+def _view_values(submission: ViewSubmission) -> dict[str, float | None]:
+    """As they are saved. All but the rotation are not written if they are 0."""
+    values = {key: round(getattr(submission, key), 4) or None for key in ("fisheye_correction", "tilt_x", "tilt_y")}
+    return {"rotation": round(submission.rotation, 4), **values}
+
+
+async def _change(values: dict, regions: dict | None = None, mark: str | None = None) -> str | JSONResponse:
+    """change_view(), or the answer for the browser if it failed."""
+    try:
+        return await change_view(values, regions, mark)
+    except ImpossibleView as e:
+        return JSONResponse({"success": False, "message": f"Not saved. {e}"}, status_code=422)
+    except (Outdated, ReferenceReplaced, MarkersChanged, NotApplied) as e:
+        status = 409 if isinstance(e, (Outdated, ReferenceReplaced)) else 500
+        return JSONResponse({"success": False, "message": str(e)}, status_code=status)
+    except Exception as e:
+        reason = config_utils.describe_error(e)
+        logger.error(f"Error saving correction or regions: {reason}")
+        return JSONResponse({"success": False, "message": f"Not saved. Nothing was changed: {reason}"}, status_code=500)
 
 
 def _preview(view: View) -> JSONResponse:
@@ -465,30 +514,33 @@ async def suggest_view(request: SuggestionRequest):
     description="Save rotation, lens and tilt in one step. Saved regions move along or have to be checked",
 )
 async def save_view(submission: ViewSubmission):
-    try:
-        regions = await change_view(
-            {
-                "rotation": round(submission.rotation, 4),
-                **{
-                    key: round(getattr(submission, key), 4) or None  # not written if 0
-                    for key in ("fisheye_correction", "tilt_x", "tilt_y")
-                },
-            }
-        )
-    except ImpossibleView as e:
-        return JSONResponse({"success": False, "message": f"Not saved. {e}"}, status_code=422)
-    except (ReferenceReplaced, MarkersChanged, NotApplied) as e:
-        status = 409 if isinstance(e, ReferenceReplaced) else 500
-        return JSONResponse({"success": False, "message": str(e)}, status_code=status)
-    except Exception as e:
-        reason = config_utils.describe_error(e)
-        logger.error(f"Error saving the correction: {reason}")
-        return JSONResponse({"success": False, "message": f"Not saved. Nothing was changed: {reason}"}, status_code=500)
+    regions = await _change(_view_values(submission))
+    if isinstance(regions, JSONResponse):
+        return regions
     message = {
         MOVED: "Correction saved. The regions were moved along with the image. Check that they fit.",
         TO_CHECK: "Correction saved. Check the regions.",
     }.get(regions, "Correction saved.")
     return JSONResponse({"success": True, "message": message, "regions": regions})
+
+
+@router.post(
+    "/api/roi/setup",
+    tags=["ROI Setup"],
+    summary="Save the correction and the regions together",
+    description="Save what was found by find-regions in one step. What is null stays as it is",
+)
+async def save_setup(submission: SetupSubmission):
+    regions = {name: getattr(submission, name) for name in REGIONS}
+    regions = {name: [region.rounded() for region in found] for name, found in regions.items() if found is not None}
+    if submission.view is None and not regions:
+        return JSONResponse({"success": False, "message": "There is nothing to save."}, status_code=422)
+    values = _view_values(submission.view) if submission.view else {}
+    kept = await _change(values, regions, submission.mark)
+    if isinstance(kept, JSONResponse):
+        return kept
+    message = "Saved. Check the regions that you kept." if kept == TO_CHECK else "Saved."
+    return JSONResponse({"success": True, "message": message, "regions": kept})
 
 
 @router.post(

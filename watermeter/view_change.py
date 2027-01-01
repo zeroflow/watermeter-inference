@@ -1,12 +1,15 @@
-"""Saves a new correction of the picture, together with the regions that depend on it.
+"""Saves a new correction of the picture, new regions, or both, in one change of the config.
 
 Saved regions are shares of the corrected image. They move along with the picture if the dials in the reference image
 confirm that they belong to it. After the camera was mounted again they can still belong to the earlier picture; moving
-them would then be wrong. In that case they keep their numbers, and ``detection.regions_to_check`` names them.
+them would then be wrong. In that case they keep their numbers, and ``detection.regions_to_check`` names them. Regions
+that are saved anew were drawn in the new picture, so none of this applies to them.
 """
 
 import asyncio
 import contextlib
+import hashlib
+import json
 import logging
 import os
 import tempfile
@@ -24,7 +27,7 @@ from .config_changes import change_config
 from .image_pipeline import decode_image
 from .json_files import cause
 from .picture_geometry import Geometry, View, carry, correct, hits
-from .position_utils import REGIONS, regions_to_check, saved_regions
+from .position_utils import REGIONS, region_checked, regions_to_check, saved_regions
 from .view_suggestion import NeedleColour, dial_centres
 
 logger = logging.getLogger(__name__)
@@ -41,12 +44,16 @@ class ReferenceReplaced(Exception):
     """The reference image changed while its dials were searched, and again in every further attempt."""
 
 
+class Outdated(Exception):
+    """The reference image, the correction or the regions changed since the caller looked at them."""
+
+
 class MarkersChanged(Exception):
     """The config is unchanged, but the images of the markers could not be put back. The message is for the user."""
 
 
 class NotApplied(Exception):
-    """The correction is saved, but the running service did not take it over. The message is for the user."""
+    """The settings are saved, but the running service did not take it over. The message is for the user."""
 
 
 @dataclass(frozen=True)
@@ -58,43 +65,63 @@ class _Reference:
     dials: np.ndarray | None = None
 
 
-async def change_view(values: Mapping[str, float | None]) -> str:
-    """Save settings of the correction and apply them to the running service.
+def state_mark(config: Mapping) -> str:
+    """Changes with the reference image, the correction and the regions. ``config`` is the saved one."""
+    detection = config.get("detection") or {}
+    parts = {key: detection.get(key) for key in ("rotation", "fisheye_correction", "tilt_x", "tilt_y", *REGIONS)}
+    return hashlib.sha256(json.dumps([_stamp(), parts], sort_keys=True, default=str).encode()).hexdigest()
+
+
+async def change_view(
+    values: Mapping[str, float | None],
+    regions: Mapping[str, list[dict]] | None = None,
+    mark: str | None = None,
+) -> str:
+    """Save settings of the correction, and regions, and apply them to the running service.
 
     Args:
         values: new values by their key under ``detection``. None removes the setting.
+        regions: new regions by their kind (REGIONS), as shares of the image with the new correction. A kind that is
+            missing keeps its saved ones.
+        mark: ``state_mark`` of what these values were made for.
 
     Returns:
-        What happened to the saved regions: UNCHANGED, MOVED or TO_CHECK.
+        What happened to the saved regions that were kept: UNCHANGED, MOVED or TO_CHECK.
 
     Raises:
-        ReferenceReplaced, ImpossibleView, or what saving the config raises: everything is as it was.
+        Outdated, ReferenceReplaced, ImpossibleView, or what saving the config raises: everything is as it was.
         MarkersChanged, NotApplied: something is different now, and the message says what.
     """
     service = watermeter_service.get_service()
+    regions = dict(regions or {})
+    what = "The regions were" if regions else "The correction was"
 
     def apply(config: dict) -> None:
         try:
             service.reload_config(config)
         except Exception as e:
-            logger.error(f"The saved correction was not applied completely: {e}")
-            raise NotApplied(
-                f"The correction was saved, but not applied completely: {cause(e)}. Restart the app."
-            ) from e
+            logger.error(f"The saved settings were not applied completely: {e}")
+            raise NotApplied(f"{what} saved, but not applied completely: {cause(e)}. Restart the app.") from e
         finally:
             service.invalidate_marker_cache()
 
     await asyncio.to_thread(service.keep_markers)
-    search = bool(saved_regions(service.config.get("detection") or {}, "analogs"))
+    detection = service.config.get("detection") or {}
+    kept = any(saved_regions(detection, name) for name in REGIONS if name not in regions)
+    search = bool(values) and kept and bool(saved_regions(detection, "analogs"))
     for _ in range(3):
         reference = await asyncio.to_thread(_read_reference, NeedleColour.from_config(service.config), search)
         try:
-            outcome, _ = await change_config(partial(_save, values, reference), apply)
-            logger.info(f"Correction saved: {dict(values)}; regions: {outcome}")
-            return outcome
+            outcome, _ = await change_config(partial(_save, values, regions, mark, reference), apply)
+            logger.info(f"Saved: correction {dict(values)}, new {list(regions)}; other regions: {outcome}")
+            break
         except ReferenceReplaced:
             search = True
-    raise ReferenceReplaced("The reference image or the settings changed meanwhile. Nothing was saved. Try again.")
+    else:
+        raise ReferenceReplaced("The reference image or the settings changed meanwhile. Nothing was saved. Try again.")
+    if regions:
+        await asyncio.to_thread(_write_previews, reference.image, View.from_config(service.config), regions)
+    return outcome
 
 
 def _stamp() -> tuple | None:
@@ -116,13 +143,21 @@ def _read_reference(colour: NeedleColour, search: bool) -> _Reference:
     return _Reference(stamp, image, dial_centres(image, colour) if search else None)
 
 
-def _save(values: Mapping[str, float | None], reference: _Reference, path: Path) -> str:
+def _save(
+    values: Mapping[str, float | None],
+    regions: Mapping[str, list[dict]],
+    mark: str | None,
+    reference: _Reference,
+    path: Path,
+) -> str:
     """Runs with the lock of the config held, in a worker thread."""
     outcome = UNCHANGED
     put_back: list[Callable[[], None]] = []
 
     def update(config: Any) -> None:
         nonlocal outcome
+        if mark is not None and mark != state_mark(config):
+            raise Outdated("The image or the regions changed meanwhile. Nothing was saved. Search again.")
         before = _view(config)
         detection = config.setdefault("detection", {})
         for key, value in values.items():
@@ -134,11 +169,13 @@ def _save(values: Mapping[str, float | None], reference: _Reference, path: Path)
         if after is not None and reference.image is not None:
             height, width = reference.image.shape[:2]
             Geometry(after, width, height)  # raises ImpossibleView: a saved one would stop every reading
-        saved = [name for name in REGIONS if saved_regions(detection, name)]
-        if saved and (before is None or before != after):
-            outcome = _carry_regions(config, before, after, reference, put_back)
+        kept = [name for name in REGIONS if name not in regions and saved_regions(detection, name)]
+        if kept and (before is None or before != after):
+            outcome = _carry_regions(config, kept, before, after, reference, put_back)
             if outcome == TO_CHECK:
-                detection["regions_to_check"] = saved
+                detection["regions_to_check"] = kept
+        if regions:
+            _put_regions(config, regions, after, reference, put_back)
         if not detection:
             del config["detection"]
 
@@ -151,7 +188,7 @@ def _save(values: Mapping[str, float | None], reference: _Reference, path: Path)
         except OSError as e:
             logger.error(f"The images of the markers could not be put back: {e}")
             raise MarkersChanged(
-                "The correction was not saved, but the images of the markers were changed. Save the markers again."
+                "Nothing was saved, but the images of the markers were changed. Save the markers again."
             ) from error
         raise
     return outcome
@@ -164,10 +201,48 @@ def _view(config: Mapping) -> View | None:
         return None
 
 
+def _put_regions(
+    config: Any,
+    regions: Mapping[str, list[dict]],
+    view: View | None,
+    reference: _Reference,
+    put_back: list[Callable[[], None]],
+) -> None:
+    """Put new regions into ``config`` and cut the images of the markers."""
+    if "markers" in regions:
+        if reference.stamp != _stamp():
+            raise ReferenceReplaced
+        if reference.image is None or view is None:
+            raise Outdated("There is no usable reference image. Nothing was saved. Select Reload image.")
+        picture = correct(reference.image, view)
+        for number, data in enumerate([_crop(picture, region) for region in regions["markers"]], start=1):
+            put_back.append(_replace(DATA_DIR / f"marker_{number}.jpg", data))
+    for name, places in regions.items():
+        places = [dict(place) for place in places]  # without a common part, which YAML would write as an alias
+        config["detection"][name] = places if name == "markers" else {"count": len(places), "rois": places}
+        region_checked(config, name)
+
+
+def _write_previews(image: np.ndarray | None, view: View, regions: Mapping[str, list[dict]]) -> None:
+    """The small pictures of digits and dials. No reading needs them, so a fault does not matter."""
+    try:
+        picture = correct(image, view) if image is not None else None
+        for name, file in (("digits", "digit"), ("analogs", "analog")):
+            for number, region in enumerate(regions.get(name, []) if picture is not None else [], start=1):
+                _replace(DATA_DIR / f"{file}_{number}.jpg", _crop(picture, region))
+    except (OSError, ValueError, cv2.error) as e:
+        logger.warning(f"The small pictures of the regions could not be stored: {e}")
+
+
 def _carry_regions(
-    config: Any, before: View | None, after: View | None, reference: _Reference, put_back: list[Callable[[], None]]
+    config: Any,
+    names: list[str],
+    before: View | None,
+    after: View | None,
+    reference: _Reference,
+    put_back: list[Callable[[], None]],
 ) -> str:
-    """Move all regions in ``config`` and cut the images of the markers anew, or change nothing."""
+    """Move these kinds of regions and cut the images of the markers anew, or change nothing."""
     detection = config["detection"]
     dials = saved_regions(detection, "analogs")
     if before is None or after is None or not dials:
@@ -181,9 +256,9 @@ def _carry_regions(
         old, new = Geometry(before, width, height), Geometry(after, width, height)
         if not hits(dials, reference.dials, old, MAX_OFF_CENTRE):
             return TO_CHECK
-        moved = {name: [carry(region, old, new) for region in saved_regions(detection, name)] for name in REGIONS}
+        moved = {name: [carry(region, old, new) for region in saved_regions(detection, name)] for name in names}
         crops = []
-        if "markers" not in regions_to_check(config):  # otherwise they may show anything
+        if "markers" in names and "markers" not in regions_to_check(config):  # otherwise they may show anything
             picture = correct(reference.image, after) if moved["markers"] else None
             crops = [_crop(picture, region) for region in moved["markers"]]
     except (ArithmeticError, KeyError, TypeError, ValueError, cv2.error) as e:  # regions that were edited by hand

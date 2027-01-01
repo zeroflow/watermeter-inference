@@ -9,7 +9,7 @@ is ``SIZE``. The limits and where they come from are in the design of the change
 
 import itertools
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -107,14 +107,17 @@ def find_regions(
     return Regions(*([b for b in kind if b] for kind in (boxes.digits, boxes.dials, boxes.markers)))
 
 
-def lie_on(saved: Sequence[dict], found: Sequence[dict], limit: float, step: float | None = None) -> bool:
-    """Whether every saved box has a found one of its own, with centres at most ``limit`` apart.
+def match(
+    saved: Sequence[Mapping], found: Sequence[Mapping], limit: float, step: float | None = None
+) -> list[int] | None:
+    """Which found box lies on each saved one, or None if one of them has none of its own.
 
-    The unit is the size of the saved box, or ``step``, a share of the width of the image.
+    ``limit`` is the largest distance of the centres. Its unit is the size of the saved box, for the horizontal part
+    instead ``step`` if it is given, a share of the width of the image.
     """
     if not saved or len(found) < len(saved):
-        return False
-    taken = set()
+        return None
+    taken: list[int] = []
     for region in saved:
         off = [
             math.hypot(
@@ -124,10 +127,10 @@ def lie_on(saved: Sequence[dict], found: Sequence[dict], limit: float, step: flo
             for other in found
         ]
         nearest = int(np.argmin(off))
-        if off[nearest] > limit or nearest in taken:
-            return False
-        taken.add(nearest)
-    return True
+        if not off[nearest] <= limit or nearest in taken:
+            return None
+        taken.append(nearest)
+    return taken
 
 
 class _Back(NamedTuple):

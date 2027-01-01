@@ -7,7 +7,7 @@ import pytest
 from tests.unit.drawn_meter import CENTRES, INDICATOR, RADIUS, WHEEL, jpeg, photo, raw_points, wheel_centres
 from watermeter.image_pipeline import decode_image
 from watermeter.picture_geometry import Geometry, View, correct
-from watermeter.region_search import DIAL_BOX, dial_order, find_regions, lie_on
+from watermeter.region_search import DIAL_BOX, dial_order, find_regions, match
 from watermeter.view_suggestion import NeedleColour
 
 RED = NeedleColour()
@@ -234,15 +234,15 @@ def region(x, y=0.5, width=0.1, height=0.1):
 @pytest.mark.parametrize(
     ("saved", "found", "fits"),
     [
-        ([region(0.1), region(0.3)], [region(0.31), region(0.12), region(0.6)], True),
-        ([region(0.1), region(0.3)], [region(0.14), region(0.3)], False),
-        ([region(0.1), region(0.11)], [region(0.1), region(0.3)], False),  # two at one place
-        ([region(0.1), region(0.3)], [region(0.1)], False),
-        ([], [region(0.1)], False),
+        ([region(0.1), region(0.3)], [region(0.31), region(0.12), region(0.6)], [1, 0]),
+        ([region(0.1), region(0.3)], [region(0.14), region(0.3)], None),
+        ([region(0.1), region(0.11)], [region(0.1), region(0.3)], None),  # two at one place
+        ([region(0.1), region(0.3)], [region(0.1)], None),
+        ([], [region(0.1)], None),
     ],
 )
 def test_whether_saved_boxes_fit(saved, found, fits):
-    assert lie_on(saved, found, 0.3) is fits
+    assert match(saved, found, 0.3) == fits
 
 
 def test_every_box_can_be_saved():

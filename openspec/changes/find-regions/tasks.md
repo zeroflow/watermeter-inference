@@ -11,9 +11,9 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 2. Save (D7, D9)
 
-- [ ] 2.1 `view_change.py` takes regions; `POST /api/roi/setup`. Verify: one change of the config, all three kinds, each kind left out, entries of `regions_to_check`, kept kinds carried or listed, the tests of `/api/roi/view` unchanged
-- [ ] 2.2 Refusals and faults. Verify: image or regions changed since the search, invalid numbers, fault at the second marker and at the config leaves every file as before, login needed, route inventory, a reading during the save
-- [ ] 2.3 Comparison of saved and found regions. Verify: same view, earlier position, two boxes at one dial, other number of digits, nothing saved; fewer dials than saved; collection goes on and its calibration uses the new boxes and all images, calibration outdated only with new dial boxes
+- [x] 2.1 `view_change.py` takes regions; `POST /api/roi/setup`. Verify: one change of the config, all three kinds, each kind left out, entries of `regions_to_check`, kept kinds carried or listed, the tests of `/api/roi/view` unchanged
+- [x] 2.2 Refusals and faults. Verify: image or regions changed since the search, invalid numbers, fault at the second marker and at the config leaves every file as before, login needed, route inventory, a reading during the save
+- [x] 2.3 Comparison of saved and found regions. Verify: same view, earlier position, two boxes at one dial, other number of digits, nothing saved; fewer dials than saved; collection goes on and its calibration uses the new boxes and all images, calibration outdated only with new dial boxes
 
 ## 3. Search on the server (D8, D10)
 
