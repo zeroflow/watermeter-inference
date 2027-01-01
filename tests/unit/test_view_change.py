@@ -188,6 +188,41 @@ def test_impossible_values_are_refused(setup, values):
     assert setup.stored() == before
 
 
+def test_impossible_tilt_is_refused_before_anything_is_stored(setup):
+    before, files = (setup.folder / "config.yaml").read_bytes(), setup.files()
+    for values in ({"tilt_x": 30, "tilt_y": 30}, {"fisheye_correction": -0.5, "tilt_x": 15}):
+        answer = setup.save(**values)
+        assert answer.status_code == 422 and answer.json()["message"].startswith("Not saved. This tilt does not work")
+        answer = setup.client.post("/api/roi/correction-preview", json={**NEW, **values})
+        assert answer.status_code == 422 and answer.json()["message"].startswith("This tilt does not work")
+    assert (setup.folder / "config.yaml").read_bytes() == before and setup.files() == files
+    setup.service.reload_config.assert_not_called()
+
+
+def test_earlier_route_cannot_make_the_saved_tilt_impossible(setup):
+    setup.save(tilt_x=15, fisheye_correction=0)
+    before = setup.stored()
+    answer = setup.client.post("/api/roi/fisheye", json={"fisheye_correction": -0.5})
+    assert answer.status_code == 422 and answer.json().keys() == {"success", "message"}
+    assert setup.stored() == before
+
+
+def test_impossible_tilt_from_the_file_can_be_corrected_on_the_page(setup):
+    config = setup.stored()
+    config["detection"] |= {"tilt_x": 30, "tilt_y": 30}
+    setup.store(config)
+    assert setup.save().json()["regions"] == "check"
+    assert "tilt_x" not in setup.stored()["detection"]
+
+
+@pytest.mark.parametrize("values", [{"rotation": 361}, {"fisheye_correction": 1.1}, {"tilt_y": -31}])
+def test_preview_has_the_limits_of_saving(setup, values):
+    assert setup.client.post("/api/roi/correction-preview", json=values).status_code == 422
+    assert setup.client.post("/api/roi/correction-preview", json={"rotation": 185, "fisheye_correction": 1}).json()[
+        "success"
+    ]
+
+
 # ----- The routes of earlier versions -----
 
 

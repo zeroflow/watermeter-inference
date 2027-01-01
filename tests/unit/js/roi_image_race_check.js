@@ -267,6 +267,14 @@ async function correctionIsSavedInOneStep() {
     assert.strictEqual(page.run('activeStep'), 'rotation');
 }
 
+async function unusualSavedValuesStay() {
+    const page = await correctionPage({}, { ...SAVED, rotation: 400, fisheye_correction: 1.5 });
+    await page.run('saveRotation()');
+    assert.ok(!page.urls().includes('/api/roi/view'), 'nothing was changed, so nothing is saved');
+    assert.strictEqual(page.run('savedFisheye'), 1.5);
+    assert.strictEqual(page.run('activeStep'), null);
+}
+
 async function regionsToCheckAfterAReload() {
     const page = makePage({ saved: { ...SAVED, regions_to_check: ['digits', 'analogs'] } });
     page.images[0].load();
@@ -349,6 +357,7 @@ async function buttonsMoveByPixels() {
     await refusalKeepsTheSliders();
     await lateSuggestionIsDropped();
     await correctionIsSavedInOneStep();
+    await unusualSavedValuesStay();
     await regionsToCheckAfterAReload();
     await draftIsNotLost();
     await everyPixelCanBeReached();

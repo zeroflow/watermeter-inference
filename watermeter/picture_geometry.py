@@ -7,6 +7,19 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
+# Limits of the canvas with tilt. Up to 15 degrees, which is all that is suggested, every lens value and rotation stays
+# within them, except lens values with which OpenCV shrinks the whole picture to less than 0.4 of its size (design D4).
+MIN_DIVISOR = 0.2  # of a corner; 1 in the middle, 0 at the horizon
+MAX_SIDE = 2.5  # of the longer side of the raw image
+MAX_PIXELS = 5.0  # of the raw image
+
+
+class ImpossibleView(ValueError):
+    """Tilt and lens do not give a usable picture. The message is meant for the user."""
+
+    def __init__(self) -> None:
+        super().__init__("This tilt does not work with this lens correction. Use less tilt or another lens correction.")
+
 
 class View(NamedTuple):
     """The correction of a raw image. Angles in degrees."""
@@ -83,12 +96,14 @@ def rotate_image_full(img, rotation_degrees):
 
 
 def correct(image: np.ndarray, view: View) -> np.ndarray:
-    """The corrected image. Without tilt it is the same as in versions that did not know tilt, pixel by pixel."""
-    flat = apply_fisheye_correction(image, view.lens)
+    """The corrected image. Without tilt it is the same as in versions that did not know tilt, pixel by pixel.
+
+    Raises ImpossibleView, only with tilt and before anything is calculated.
+    """
     if not (view.tilt_x or view.tilt_y):
-        return rotate_image_full(flat, view.rotation)
+        return rotate_image_full(apply_fisheye_correction(image, view.lens), view.rotation)
     geometry = Geometry(view, image.shape[1], image.shape[0])
-    return cv2.warpPerspective(flat, geometry.matrix, geometry.size)
+    return cv2.warpPerspective(apply_fisheye_correction(image, view.lens), geometry.matrix, geometry.size)
 
 
 class Geometry:
@@ -123,15 +138,20 @@ class Geometry:
         return np.vstack([matrix, [0, 0, 1]]), size
 
     def _tilted(self, width: int, height: int) -> tuple[np.ndarray, tuple[int, int]]:
-        """Tilt and rotation in one step, on a canvas that holds all corners."""
+        """Tilt and rotation in one step, on a canvas that holds all corners. Raises ImpossibleView."""
         tilt, _ = cv2.Rodrigues(np.radians([self.view.tilt_x, self.view.tilt_y, 0.0]))
         c, s = math.cos(math.radians(self.view.rotation)), math.sin(math.radians(self.view.rotation))
         turn = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
         matrix = turn @ self._flat @ tilt @ np.linalg.inv(self._flat)
-        corners = np.array([[[0, 0], [width, 0], [width, height], [0, height]]], dtype=np.float64)
-        corners = cv2.perspectiveTransform(corners, matrix)[0]
+        corners = np.array([[0, 0, 1], [width, 0, 1], [width, height, 1], [0, height, 1]]) @ matrix.T
+        if not (np.isfinite(corners).all() and corners[:, 2].min() > MIN_DIVISOR):
+            raise ImpossibleView
+        corners = corners[:, :2] / corners[:, 2:]
         low = corners.min(axis=0)
-        size = np.ceil(corners.max(axis=0) - low).astype(int)
+        size = np.ceil(corners.max(axis=0) - low)
+        fits = size.min() >= 1 and size.max() <= MAX_SIDE * max(width, height)
+        if not (fits and size.prod() <= MAX_PIXELS * width * height):  # also if it is no number
+            raise ImpossibleView
         return np.array([[1, 0, -low[0]], [0, 1, -low[1]], [0, 0, 1]]) @ matrix, (int(size[0]), int(size[1]))
 
     def forward(self, points: Sequence | np.ndarray) -> np.ndarray:

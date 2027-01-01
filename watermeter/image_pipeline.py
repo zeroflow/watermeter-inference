@@ -19,7 +19,7 @@ import numpy as np
 
 from .config_utils import mask_url
 from .feature_alignment import FeatureAligner
-from .picture_geometry import View, apply_fisheye_correction, correct, rotate_image_full  # noqa: F401 - used elsewhere
+from .picture_geometry import ImpossibleView, View, apply_fisheye_correction, correct, rotate_image_full  # noqa: F401 - used elsewhere
 from .url_guard import FETCH_ERRORS, AnswerTooLarge, describe_fetch_error, fetch, session
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,7 @@ class AlignmentResult:
     against, because the config asks for no alignment). For ``"features"``,
     ``marker_confidences`` holds ``[inlier_ratio]`` and the feature error reasons from
     ``feature_alignment.AlignmentOutcome`` apply, plus ``"reference_missing"`` and
-    ``"reference_unusable"``. Every reason needs a text in ``health.ALIGNMENT_TEXTS``.
+    ``"reference_unusable"``. ``"impossible_tilt"`` comes before any alignment. Every reason needs a text in ``health.ALIGNMENT_TEXTS``.
     """
 
     success: bool
@@ -230,7 +230,11 @@ class ImagePipeline:
         detection = self.config.get("detection", {})
 
         # 1+2. Lens, tilt and rotation (same geometry as the feature reference)
-        img = self._apply_geometry(img)
+        try:
+            img = self._apply_geometry(img)
+        except ImpossibleView as e:  # only from a config edited by hand; the limit depends on the size of the image
+            logger.error(f"detection.tilt_x, detection.tilt_y and detection.fisheye_correction: {e}")
+            return None, AlignmentResult(success=False, error_reason="impossible_tilt", method="none")
 
         # 3. Alignment (fail-closed)
         alignment = self._align(img, detection.get("markers", []))

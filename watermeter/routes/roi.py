@@ -23,7 +23,7 @@ from ..inference import get_inference_service
 from ..job_guard import VIEW_SUGGESTION, JobRefused, get_job_guard
 from ..json_files import cause
 from ..opencv_arrows import OpenCVArrowDetector
-from ..picture_geometry import View, correct
+from ..picture_geometry import ImpossibleView, View, correct
 from ..position_utils import region_checked, regions_to_check
 from ..recognition import recognize_image
 from ..training_manager import get_training_manager
@@ -59,18 +59,13 @@ class FisheyeSubmission(BaseModel):
     include_rotation: bool = True
 
 
-class CorrectionPreviewSubmission(BaseModel):
-    fisheye_correction: float = 0
-    rotation: float = 0
-    tilt_x: float = Field(0, ge=-30, le=30)
-    tilt_y: float = Field(0, ge=-30, le=30)
-
-
-class ViewSubmission(CorrectionPreviewSubmission):
-    """The whole correction. 0 is no correction."""
+class ViewSubmission(BaseModel):
+    """The whole correction, to be shown or saved. 0 is no correction."""
 
     rotation: float = Field(0, ge=-360, le=360)
     fisheye_correction: float = Field(0, ge=-1, le=1)
+    tilt_x: float = Field(0, ge=-30, le=30)
+    tilt_y: float = Field(0, ge=-30, le=30)
 
 
 class SuggestionRequest(BaseModel):
@@ -186,7 +181,7 @@ def _load_corrected_reference():
     return img, height, width
 
 
-def _view_of(submission: CorrectionPreviewSubmission) -> View:
+def _view_of(submission: ViewSubmission) -> View:
     return View(submission.fisheye_correction, submission.tilt_x, submission.tilt_y, submission.rotation)
 
 
@@ -201,6 +196,8 @@ def _preview(view: View) -> JSONResponse:
         _, buffer = cv2.imencode(".jpg", correct(img, view), [cv2.IMWRITE_JPEG_QUALITY, 85])
         encoded = base64.b64encode(buffer).decode("utf-8")
         return JSONResponse({"success": True, "image": f"data:image/jpeg;base64,{encoded}"})
+    except ImpossibleView as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=422)
     except Exception as e:
         logger.error(f"Error generating correction preview: {e}")
         return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
@@ -478,6 +475,8 @@ async def save_view(submission: ViewSubmission):
                 },
             }
         )
+    except ImpossibleView as e:
+        return JSONResponse({"success": False, "message": f"Not saved. {e}"}, status_code=422)
     except (ReferenceReplaced, MarkersChanged, NotApplied) as e:
         status = 409 if isinstance(e, ReferenceReplaced) else 500
         return JSONResponse({"success": False, "message": str(e)}, status_code=status)
@@ -507,6 +506,8 @@ async def save_rotation(submission: RotationSubmission):
 
         return JSONResponse({"success": True, "message": f"Rotation saved: {submission.rotation}"})
 
+    except ImpossibleView as e:  # with the saved tilt
+        return JSONResponse({"success": False, "message": f"Not saved. {e}"}, status_code=422)
     except Exception as e:
         logger.error(f"Error saving rotation: {e}")
         return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
@@ -527,6 +528,8 @@ async def delete_rotation():
 
         return JSONResponse({"success": True, "message": "Rotation deleted"})
 
+    except ImpossibleView as e:  # with the saved tilt
+        return JSONResponse({"success": False, "message": f"Not saved. {e}"}, status_code=422)
     except Exception as e:
         logger.error(f"Error deleting rotation: {e}")
         return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
@@ -541,6 +544,8 @@ async def save_fisheye(submission: FisheyeSubmission):
         logger.info(f"Fisheye correction saved: {submission.fisheye_correction}")
         return JSONResponse({"success": True, "message": f"Fisheye correction saved: {submission.fisheye_correction}"})
 
+    except ImpossibleView as e:  # with the saved tilt
+        return JSONResponse({"success": False, "message": f"Not saved. {e}"}, status_code=422)
     except Exception as e:
         logger.error(f"Error saving fisheye correction: {e}")
         return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
@@ -555,6 +560,8 @@ async def delete_fisheye():
         logger.info("Fisheye correction deleted")
         return JSONResponse({"success": True, "message": "Fisheye correction deleted"})
 
+    except ImpossibleView as e:  # with the saved tilt
+        return JSONResponse({"success": False, "message": f"Not saved. {e}"}, status_code=422)
     except Exception as e:
         logger.error(f"Error deleting fisheye correction: {e}")
         return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
@@ -573,7 +580,7 @@ async def fisheye_preview(submission: FisheyeSubmission):
 
 
 @router.post("/api/roi/correction-preview", tags=["ROI Setup"], summary="Preview image corrections")
-async def correction_preview(submission: CorrectionPreviewSubmission):
+async def correction_preview(submission: ViewSubmission):
     """Return the reference image with lens correction, tilt and rotation applied as preview.
 
     Uses the provided values directly (not from config) so the frontend can

@@ -109,6 +109,15 @@ def test_refused_while_it_makes_no_sense(page, monkeypatch, busy):
     assert answer.status_code == 409 and words[busy] in answer.json()["message"]
 
 
+def test_result_without_a_usable_picture_is_no_suggestion(monkeypatch):
+    def refuse(*_):
+        raise view_suggestion.ImpossibleView
+
+    monkeypatch.setattr(view_suggestion, "Geometry", refuse)
+    with pytest.raises(view_suggestion.NoSuggestion, match="clear result"):
+        view_suggestion.suggest(photo(), 0, view_suggestion.NeedleColour())
+
+
 def test_fault_in_the_calculation(page, monkeypatch):
     def fail(*_):
         raise ValueError("odd")

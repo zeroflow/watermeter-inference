@@ -68,7 +68,7 @@ async def change_view(values: Mapping[str, float | None]) -> str:
         What happened to the saved regions: UNCHANGED, MOVED or TO_CHECK.
 
     Raises:
-        ReferenceReplaced, or what saving the config raises: everything is as it was.
+        ReferenceReplaced, ImpossibleView, or what saving the config raises: everything is as it was.
         MarkersChanged, NotApplied: something is different now, and the message says what.
     """
     service = watermeter_service.get_service()
@@ -131,6 +131,9 @@ def _save(values: Mapping[str, float | None], reference: _Reference, path: Path)
             else:
                 detection[key] = value
         after = _view(config)
+        if after is not None and reference.image is not None:
+            height, width = reference.image.shape[:2]
+            Geometry(after, width, height)  # raises ImpossibleView: a saved one would stop every reading
         saved = [name for name in REGIONS if saved_regions(detection, name)]
         if saved and (before is None or before != after):
             outcome = _carry_regions(config, before, after, reference, put_back)

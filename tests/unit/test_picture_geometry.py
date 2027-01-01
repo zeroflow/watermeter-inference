@@ -1,13 +1,17 @@
 """The correction of a picture, the way of a point through it, and regions that move along."""
 
+from unittest.mock import patch
+
 import cv2
 import numpy as np
 import pytest
 
 from tests.unit.drawn_meter import CENTRES, jpeg, photo, raw_points
+from watermeter.health import ALIGNMENT_TEXTS
 from watermeter.image_pipeline import ImagePipeline
 from watermeter.picture_geometry import (
     Geometry,
+    ImpossibleView,
     View,
     apply_fisheye_correction,
     carry,
@@ -93,6 +97,57 @@ def test_the_pipeline_and_its_reference_use_the_tilt(tmp_path):
     assert pipeline._get_feature_aligner() is before
     pipeline.config = {**pipeline.config, "detection": {**detection, "tilt_x": 5}}
     assert pipeline._get_feature_aligner() is not before
+
+
+@pytest.mark.parametrize(
+    "view",
+    [
+        View(tilt_x=30, tilt_y=30),  # too large
+        View(lens=-0.5, tilt_x=15),  # a corner behind the horizon: this lens value shortens the focal length to 0.07
+        View(tilt_x=89),
+        View(tilt_x=120),
+        View(tilt_x=float("nan")),
+        View(lens=float("inf"), tilt_x=1),
+    ],
+)
+def test_impossible_tilt_is_refused_before_anything_is_calculated(view):
+    image = np.zeros((1200, 1600, 3), np.uint8)
+    with patch.object(cv2, "warpPerspective") as warp, patch.object(cv2, "undistort") as undistort:
+        with pytest.raises(ImpossibleView, match="Use less tilt"):
+            correct(image, view)
+    assert not warp.called and not undistort.called
+
+
+@pytest.mark.parametrize("size", [(1600, 1200), (1200, 1600), (1920, 1080), (1080, 1920), (1000, 1000)])
+def test_every_suggested_tilt_has_a_limited_canvas(size):
+    """All lens values, except where the lens step itself leaves a tiny picture."""
+    width, height = size
+    for lens in np.arange(-100, 101, 4) / 100:
+        focal = Geometry(View(lens), width, height)._flat[[0, 1], [0, 1]].min() / width
+        for way in np.radians(range(0, 360, 45)):
+            for rotation in (0, 30, 45, 90):
+                view = View(lens, 15 * np.cos(way), 15 * np.sin(way), rotation)
+                try:
+                    canvas = Geometry(view, width, height).size
+                except ImpossibleView:
+                    assert focal < 0.4, view
+                else:
+                    assert max(canvas) <= 2.5 * max(size) and canvas[0] * canvas[1] <= 5 * width * height
+
+
+def test_unusual_values_without_tilt_work_as_ever():
+    image = photo(size=(400, 300))
+    for lens, rotation in ((1.8, 400), (-0.5, 0), (-2, -700)):
+        seen = correct(image, View(lens=lens, rotation=rotation))
+        assert np.array_equal(seen, rotate_image_full(apply_fisheye_correction(image, lens), rotation))
+
+
+def test_reading_with_an_impossible_tilt_is_a_named_failure():
+    """A config edited by hand: no crash, no value, and the reason says which settings."""
+    config = {"detection": {"tilt_x": 30, "tilt_y": 30, "digits": {"count": 1, "rois": [box(0.5, 0.5)]}}}
+    images, alignment = ImagePipeline(config).process_whole_image(jpeg(photo(size=(800, 600))))
+    assert images is None and not alignment.success and alignment.error_reason == "impossible_tilt"
+    assert "detection.tilt_x" in ALIGNMENT_TEXTS["impossible_tilt"][1]
 
 
 def box(x, y, width=0.15, height=0.2):

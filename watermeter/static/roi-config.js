@@ -1208,6 +1208,7 @@
         function sliderMoved() {
             if (suggesting) dropSuggestion();
             showSliderValues();
+            showStepMessage('rotation-message', '');  // it was about the earlier values
             debouncedCorrectionPreview();
         }
 
@@ -1285,7 +1286,11 @@
         async function saveRotation() {
             // The sliders round: without a change the saved numbers stay as they are
             const changed = correctionChanged();
-            const total = changed || savedRotation === null ? getTotalRotation() : savedRotation;
+            if (!changed && savedRotation !== null) {  // also values from the config file that no slider can show
+                stepSaved('rotation');
+                return;
+            }
+            const total = getTotalRotation();
             const fisheye = changed || savedFisheye === null ? parseFloat(fisheyeSlider.value) || 0 : savedFisheye;
             const tilt = changed ? getTilt() : savedTilt;
             const btn = document.getElementById('save-rotation-btn');

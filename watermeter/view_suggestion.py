@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 
 from .opencv_arrows import detect_color_mask
+from .picture_geometry import Geometry, ImpossibleView, View
 
 SIZE = 1600
 STEP = 36.0  # degrees between two marks
@@ -142,7 +143,7 @@ def suggest(image: np.ndarray, rotation: float, colour: NeedleColour, with_tilt:
     nearest = min(
         (_wrapped(angle + turn) for angle in possible for turn in (0, 180)), key=lambda a: _apart(a, rotation)
     )
-    return Suggestion(
+    suggestion = Suggestion(
         rotation=_rounded(nearest, 1),
         lens=_rounded(fit.lens, 2),
         tilt_x=_rounded(math.degrees(fit.turn_x), 1),
@@ -151,6 +152,12 @@ def suggest(image: np.ndarray, rotation: float, colour: NeedleColour, with_tilt:
         direction_sure=sure,
         sideways=round(tilt, 1),
     )
+    try:
+        view = View(suggestion.lens, suggestion.tilt_x, suggestion.tilt_y, suggestion.rotation)
+        Geometry(view, image.shape[1], image.shape[0])
+    except ImpossibleView:
+        raise NoSuggestion(NOT_CLEAR) from None
+    return suggestion
 
 
 def dial_centres(image: np.ndarray, colour: NeedleColour) -> np.ndarray:

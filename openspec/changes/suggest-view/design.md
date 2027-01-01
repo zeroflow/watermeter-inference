@@ -105,7 +105,10 @@ Order: lens, tilt, rotation. This is the order of the fit, and the rotation stay
 
 - Without tilt, the two functions of today run with the same arguments. Same pixels.
 - With tilt, tilt and rotation are one perspective step after the lens, on a canvas that holds all corners. One step less than one each, so the picture is not blurred twice. 53 ms instead of 48 ms.
-- The canvas at the limits: up to 1842 x 1300 pixels for 1600 x 1200 at 15° in one direction, 2159 x 2043 with a rotation of 45° and 10° in both directions.
+- **Limits with tilt**, checked before anything is calculated: every corner has a divisor above 0.2 (1 in the middle, 0 at the horizon), no side of the canvas is above 2.5 times the longer side of the image, and it has at most 5 times its pixels. Measured with the finished code for tilts of 2, 5, 10 and 15°, lens values from -1 to 1 in steps of 0.01, all rotations and six image sizes: 97.5 % of 1.39 million combinations work. The refused ones all have a lens value with which the lens step itself fails: OpenCV then shrinks the whole picture to 0.38 of its size or less, for example with -0.5 at 1600 x 1200. Such a picture is of no use without tilt either, so the calculation returns "no clear result" for it.
+- A refused combination answers 422 with a sentence, in the preview and when saving, and nothing is stored. From a config edited by hand it is a recorded failure of each reading, `impossible_tilt`, like a failed alignment: Home and the health result name the settings, and no value is taken. `config_check.py` checks only the range of -30 to 30, because the limit depends on the size of the image, which it does not know.
+- Without tilt there is no limit, as before.
+- The canvas at 15°: up to 1842 x 1300 pixels for 1600 x 1200 at 15° in one direction, 2159 x 2043 with a rotation of 45° and 10° in both directions.
 
 | Setting | Meaning | Default and when absent | Schema in `config_utils.py` |
 |---|---|---|---|

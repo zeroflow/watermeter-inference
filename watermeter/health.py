@@ -56,6 +56,11 @@ _MARKERS = (
 
 # Error reason of the alignment: what is wrong (completes "could not be aligned: ...") and what to do
 ALIGNMENT_TEXTS = {
+    "impossible_tilt": (
+        "the saved tilt does not work with the saved lens correction",
+        "Use less tilt or another lens correction in the step Lens and rotation of the ROI page. In the configuration "
+        "these are detection.tilt_x, detection.tilt_y and detection.fisheye_correction.",
+    ),
     "reference_missing": ("the reference image is missing", _NEW_REFERENCE),
     "reference_unusable": ("the reference image is damaged or shows too little detail", _NEW_REFERENCE),
     "insufficient_matches": ("it has too little in common with the reference image", _CAMERA_VIEW),
