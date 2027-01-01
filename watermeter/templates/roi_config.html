@@ -1,9 +1,13 @@
 {% import '_icons.html' as icons %}
 {#- One region coordinate: a share of the image width or height, typed with point or comma -#}
-{% macro coordinate(id, name, label) -%}
+{% macro coordinate(id, name, label, move, less, more) -%}
 <div class="wm-field">
     <label for="{{ id }}"><span class="visually-hidden">{{ name }}, </span>{{ label }}</label>
-    <input type="text" inputmode="decimal" autocomplete="off" id="{{ id }}" class="wm-input">
+    <div class="wm-stepper">
+        <button type="button" class="wm-btn" data-move="{{ move }}" data-pixels="-1" aria-label="{{ name }}, {{ label }}: one pixel less">{{ less }}</button>
+        <input type="text" inputmode="decimal" autocomplete="off" id="{{ id }}" class="wm-input" data-move="{{ move }}">
+        <button type="button" class="wm-btn" data-move="{{ move }}" data-pixels="1" aria-label="{{ name }}, {{ label }}: one pixel more">{{ more }}</button>
+    </div>
 </div>
 {%- endmacro %}
 {#- Heading of a step. roi-config.js fills in the state and shows the button -#}
@@ -136,11 +140,12 @@
                             <details>
                                 <summary>Coordinates of M{{ n }}</summary>
                                 <div class="region-fields" data-region="marker" data-index="{{ n - 1 }}">
-                                    {{ coordinate('marker-%d-x' % n, 'M%d' % n, 'Left') }}
-                                    {{ coordinate('marker-%d-y' % n, 'M%d' % n, 'Top') }}
-                                    {{ coordinate('marker-%d-w' % n, 'M%d' % n, 'Width') }}
-                                    {{ coordinate('marker-%d-h' % n, 'M%d' % n, 'Height') }}
+                                    {{ coordinate('marker-%d-x' % n, 'M%d' % n, 'Left', 'x', '←', '→') }}
+                                    {{ coordinate('marker-%d-y' % n, 'M%d' % n, 'Top', 'y', '↑', '↓') }}
+                                    {{ coordinate('marker-%d-w' % n, 'M%d' % n, 'Width', 'w', '−', '+') }}
+                                    {{ coordinate('marker-%d-h' % n, 'M%d' % n, 'Height', 'h', '−', '+') }}
                                 </div>
+                                <p class="wm-muted region-help">One click is one pixel, with Shift ten. Hold to go on. The arrow keys work in a field too.</p>
                             </details>
                         </div>
                         {% endfor %}

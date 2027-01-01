@@ -30,7 +30,7 @@ AI-powered water meter reader with live dashboard, built-in model training, and 
 - **MQTT Integration**: Publishes readings and status to Home Assistant via paho-mqtt v2; supports MQTT Discovery (20 entities auto-configured)
 - **Benchmarking**: Evaluate models against labeled ground truth datasets; persistent benchmark results per model
 - **Interactive Labeling**: One press labels a digit, two label a dial, with undo and skip (see [Labeling images](#labeling-images)); mislabel detection and deduplication
-- **ROI Configuration**: visual setup in steps for the camera, lens and rotation, alignment markers, digits, dials and MQTT. Regions are drawn by mouse or touch, or entered as coordinates. Each step can be changed later on its own
+- **ROI Configuration**: visual setup in steps for the camera, lens and rotation, alignment markers, digits, dials and MQTT. Regions are drawn by mouse or touch, or entered as coordinates, and moved by single pixels with buttons or the arrow keys. Each step can be changed later on its own
 - **Leak Detection**: Continuous consumption monitoring using a rate history ring buffer; configurable threshold and window
 - **User Confirmation**: Route uncertain readings to Home Assistant for manual verification; configurable timeout and fallback
 - **One-Shot CLI Mode**: Single-image inference without running the full service (`python -m watermeter --one-shot`)

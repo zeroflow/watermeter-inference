@@ -248,7 +248,15 @@ div.step-result img { width: 100%; height: 72px; object-fit: contain; background
 .region summary { display: flex; align-items: center; min-height: 44px; font-size: 13px; cursor: pointer; }
 .region summary::before { content: ""; width: 7px; height: 7px; margin: 0 10px 0 4px; border: solid var(--ink-2); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
 .region details[open] summary::before { transform: rotate(45deg); }
-.region-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-bottom: 4px; }
+.region-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding-bottom: 4px; }
+.wm-stepper { display: grid; grid-template-columns: 44px minmax(0,1fr) 44px; }
+.wm-stepper .wm-btn { padding: 8px 0; touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }
+.wm-stepper .wm-btn:first-child { border-right: 0; border-radius: var(--radius-2) 0 0 var(--radius-2); }
+.wm-stepper .wm-btn:last-child { border-left: 0; border-radius: 0 var(--radius-2) var(--radius-2) 0; }
+.wm-stepper .wm-input { width: 100%; padding-inline: 4px; border-radius: 0; text-align: center; }
+.wm-stepper .wm-error { order: 1; grid-column: 1 / -1; }
+@media (max-width: 385px) { .region-fields { grid-template-columns: 1fr; } } /* room for four decimals */
+.region-help { margin: 4px 0 8px; font-size: 13px; line-height: 18px; }
 @media (max-width: 1000px) {
   .roi-layout { grid-template-columns: minmax(0,1fr); }
   .roi-image { position: static; }

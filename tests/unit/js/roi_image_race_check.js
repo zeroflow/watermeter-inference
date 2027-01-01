@@ -177,6 +177,48 @@ async function draftIsNotLost() {
     assert.strictEqual(page.run('overlays.digits[0].x'), 0.1, 'Cancel brings the saved region back');
 }
 
+/** The server cuts at int(share * size): every pixel can be reached and survives four decimals. */
+async function everyPixelCanBeReached() {
+    const page = makePage();
+    for (const size of [640, 1200, 1333, 1600, 3000]) {
+        for (let pixel = 0; pixel <= size; pixel++) {
+            const share = page.run(`pixelToShare(${pixel}, ${size})`);
+            assert.strictEqual(Math.floor(Number(share.toFixed(4)) * size), pixel, `pixel ${pixel} of ${size}`);
+        }
+    }
+}
+
+async function buttonsMoveByPixels() {
+    const page = makePage();
+    page.images[0].load();
+    page.answer();
+    await settle();
+    page.run("openStep('digits')");
+    page.run("image.width = 1600; image.height = 1200; render(); updateDigitInputs(0)");
+    const pixels = (key, size) => page.run(`Math.floor(overlays.digits[0].${key} * ${size})`);
+    page.requests.length = 0;
+    const left = pixels('x', 1600);
+    for (let i = 0; i < 5; i++) page.run("moveRegion('digit', 0, 'x', 1)");
+    assert.strictEqual(pixels('x', 1600), left + 5, 'each step is one pixel');
+    page.run("moveRegion('digit', 0, 'x', -5)");
+    assert.strictEqual(pixels('x', 1600), left, 'and back to where it was');
+    assert.deepStrictEqual(page.requests, [], 'nothing is read while it moves');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    assert.strictEqual(page.requests.length, 1, 'it is read once when it rests');
+
+    page.run("moveRegion('digit', 0, 'x', -9999)");
+    assert.strictEqual(pixels('x', 1600), 0);
+    page.run("moveRegion('digit', 0, 'y', 9999)");
+    assert.strictEqual(pixels('y', 1200) + pixels('height', 1200), 1200, 'the box stays within the image');
+    page.run("moveRegion('digit', 0, 'w', -9999)");
+    assert.ok(page.run('overlays.digits[0].width') >= 0.01, 'the box keeps the smallest size that can be saved');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    page.run("document.getElementById('digit-1-x').value = '0.6134'; updateDigitFromInput(0)");
+    assert.strictEqual(page.run('overlays.digits[0].x'), 0.6134, 'a typed value keeps four decimals');
+    assert.deepStrictEqual(page.problems, []);
+}
+
 (async () => {
     await overlappingLoads(true);
     await overlappingLoads(false);
@@ -184,6 +226,8 @@ async function draftIsNotLost() {
     await firstSetup();
     await singleStep();
     await draftIsNotLost();
+    await everyPixelCanBeReached();
+    await buttonsMoveByPixels();
     console.log('roi image loads: all checks passed');
 })().catch((error) => {
     console.error(error);

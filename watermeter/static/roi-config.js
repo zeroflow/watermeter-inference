@@ -126,9 +126,20 @@
             canvas.scrollIntoView({ block: 'nearest' });
         }
 
-        // Round to nearest 0.001
-        function roundToStep(value, step = 0.001) {
-            return Math.round(value / step) * step;
+        /** The server stores four decimals: finer than one pixel of the image. */
+        function roundShare(value) {
+            return Number(value.toFixed(4));
+        }
+
+        /** The pixel where the server cuts for this share of the image: it cuts off, and so does this. */
+        function shareToPixel(share, size) {
+            return Math.floor(share * size);
+        }
+
+        /** The smallest share with four decimals that the server cuts at this pixel. */
+        function pixelToShare(pixel, size) {
+            const share = Math.ceil(pixel / size * 1e4 - 1e-6) / 1e4;
+            return Math.floor(share * size) < pixel ? roundShare(share + 1e-4) : share;
         }
 
         function getCanvasCoordinates(event) {
@@ -213,10 +224,10 @@
             }
 
             // Calculate and round normalized coordinates
-            const normX = roundToStep(x1 / canvas.width);
-            const normY = roundToStep(y1 / canvas.height);
-            const normW = roundToStep(width / canvas.width);
-            const normH = roundToStep(height / canvas.height);
+            const normX = pixelToShare(Math.round(x1), canvas.width);
+            const normY = pixelToShare(Math.round(y1), canvas.height);
+            const normW = pixelToShare(Math.round(width), canvas.width);
+            const normH = pixelToShare(Math.round(height), canvas.height);
 
             if (overlays.mode === 'marker_select') {
                 currentIdx = overlays.selectingMarkerIndex;
@@ -441,6 +452,7 @@
         // Regions: coordinate fields and what was read
         // ============================================================
         const COORDINATES = [['x', 'x', 'Left'], ['y', 'y', 'Top'], ['w', 'width', 'Width'], ['h', 'height', 'Height']];
+        const MOVE_SIGNS = { x: ['\u2190', '\u2192'], y: ['\u2191', '\u2193'], w: ['\u2212', '+'], h: ['\u2212', '+'] };
 
         function updateRegionInputs(kind, index, region) {
             COORDINATES.forEach(([suffix, key]) => {
@@ -458,13 +470,40 @@
                 const input = document.getElementById(`${kind}-${index + 1}-${suffix}`);
                 const value = window.wmNumber.read(input, { min: suffix === 'x' || suffix === 'y' ? 0 : 0.01, max: 1 });
                 if (value === null) valid = false;
-                values[key] = roundToStep(value);
+                values[key] = value === null ? null : roundShare(value);
             });
             if (!valid) return null;
             // Typed instead of drawn: the next drag must not replace it
             const drawn = { marker: overlays.selectingMarkerIndex, digit: overlays.selectingDigitIndex, analog: overlays.selectingAnalogIndex };
             if (overlays.mode === `${kind}_select` && drawn[kind] === index) setOverlayMode(null);
             return values;
+        }
+
+        /** Move an edge or the size of a region by whole pixels of the image, within the image. */
+        function moveRegion(kind, index, suffix, pixels) {
+            if (!imageLoaded) return;
+            const field = (name) => document.getElementById(`${kind}-${index + 1}-${name}`);
+            const values = readRegionInputs(kind, index);
+            if (!values) return;
+            const size = suffix === 'x' || suffix === 'w' ? canvas.width : canvas.height;
+            const [, key] = COORDINATES.find(([name]) => name === suffix);
+            const isSize = suffix === 'w' || suffix === 'h';
+            const other = shareToPixel(values[{ x: 'width', w: 'x', y: 'height', h: 'y' }[suffix]], size);
+            const lowest = isSize ? Math.ceil(0.01 * size) : 0;
+            const pixel = Math.max(lowest, Math.min(shareToPixel(values[key], size) + pixels, size - other));
+            field(suffix).value = pixelToShare(pixel, size).toFixed(4);
+            FROM_INPUT[kind](index, READ_DELAY_MS);
+        }
+
+        // Holding a button or a key moves many times: the region is read once it rests
+        const READ_DELAY_MS = 300;
+        const readTimers = {};
+
+        function readWhenResting(kind, index, read, delay) {
+            const key = `${kind}-${index}`;
+            clearTimeout(readTimers[key]);
+            if (delay) readTimers[key] = setTimeout(read, delay);
+            else read();
         }
 
         /** Nothing may be saved while a field shows something else than the drawing. */
@@ -536,7 +575,11 @@
             const fields = COORDINATES.map(([suffix, , label]) => `
                         <div class="wm-field">
                             <label for="${id}-${suffix}"><span class="visually-hidden">${name}, </span>${label}</label>
-                            <input type="text" inputmode="decimal" autocomplete="off" id="${id}-${suffix}" class="wm-input">
+                            <div class="wm-stepper">
+                                <button type="button" class="wm-btn" data-move="${suffix}" data-pixels="-1" aria-label="${name}, ${label}: one pixel less">${MOVE_SIGNS[suffix][0]}</button>
+                                <input type="text" inputmode="decimal" autocomplete="off" id="${id}-${suffix}" class="wm-input" data-move="${suffix}">
+                                <button type="button" class="wm-btn" data-move="${suffix}" data-pixels="1" aria-label="${name}, ${label}: one pixel more">${MOVE_SIGNS[suffix][1]}</button>
+                            </div>
                         </div>`).join('');
             return `
                 <div class="region" id="${id}-box">
@@ -549,6 +592,7 @@
                         <summary>Coordinates of ${name}</summary>
                         <div class="region-fields" data-region="${kind}" data-index="${i}">${fields}
                         </div>
+                        <p class="wm-muted region-help">One click is one pixel, with Shift ten. Hold to go on. The arrow keys work in a field too.</p>
                     </details>
                 </div>`;
         }
@@ -717,12 +761,13 @@
             updateRegionInputs('digit', index, overlays.digits[index]);
         }
 
-        function updateDigitFromInput(index) {
+        function updateDigitFromInput(index, delay = 0) {
             const values = readRegionInputs('digit', index);
             if (!values) return;
             overlays.digits[index] = { ...emptyRegion(), ...values, defined: true };
             updateDigitInputs(index);  // Update display with rounded values
-            runDigitInference(index);
+            if (delay) showDigit(index);  // the new cut at once, the value when it rests
+            readWhenResting('digit', index, () => runDigitInference(index), delay);
             render();
         }
 
@@ -790,12 +835,13 @@
             updateRegionInputs('analog', index, overlays.analogs[index]);
         }
 
-        function updateAnalogFromInput(index) {
+        function updateAnalogFromInput(index, delay = 0) {
             const values = readRegionInputs('analog', index);
             if (!values) return;
             overlays.analogs[index] = { ...emptyRegion(), ...values, defined: true };
             updateAnalogInputs(index);  // Update display with rounded values
-            runAnalogInference(index);
+            if (delay) showAnalog(index);  // the new cut at once, the value when it rests
+            readWhenResting('analog', index, () => runAnalogInference(index), delay);
             render();
         }
 
@@ -1382,6 +1428,44 @@
         document.getElementById('roi-steps').addEventListener('change', (event) => {
             const fields = event.target.closest('.region-fields');
             if (fields) FROM_INPUT[fields.dataset.region](Number(fields.dataset.index));
+        });
+
+        // The buttons beside a coordinate: click or keyboard once, holding goes on
+        let held = null;
+        let heldMoved = false;
+        const moveBy = (control, pixels) => {
+            const { region, index } = control.closest('.region-fields').dataset;
+            moveRegion(region, Number(index), control.dataset.move, pixels);
+        };
+        const letGo = () => { clearTimeout(held); held = null; };
+        const moveButton = (event) => event.target.closest('button[data-move]');
+        document.getElementById('roi-steps').addEventListener('pointerdown', (event) => {
+            const button = moveButton(event);
+            heldMoved = false;
+            letGo();
+            if (!button || event.button !== 0) return;
+            const pixels = Number(button.dataset.pixels) * (event.shiftKey ? 10 : 1);
+            const again = () => {
+                heldMoved = true;
+                moveBy(button, pixels);
+                held = setTimeout(again, 60);
+            };
+            held = setTimeout(again, 400);
+        });
+        ['pointerup', 'pointercancel', 'blur'].forEach((name) => window.addEventListener(name, letGo));
+        document.getElementById('roi-steps').addEventListener('pointerout', (event) => { if (moveButton(event)) letGo(); });
+        document.getElementById('roi-steps').addEventListener('click', (event) => {
+            const button = moveButton(event);
+            if (button && !heldMoved) moveBy(button, Number(button.dataset.pixels) * (event.shiftKey ? 10 : 1));
+            heldMoved = false;
+        });
+        document.getElementById('roi-steps').addEventListener('keydown', (event) => {
+            heldMoved = false;
+            const input = event.target.closest('input[data-move]');
+            if (!input || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+            event.preventDefault();
+            const down = input.dataset.move === 'y';  // the key moves the box where it points
+            moveBy(input, ((event.key === 'ArrowDown') === down ? 1 : -1) * (event.shiftKey ? 10 : 1));
         });
 
         // The age goes on while the page is in the background
