@@ -50,7 +50,7 @@ def main() -> int:
     previous = load_calibration(args.compare) if args.compare else None
     camera = CameraPosition(args.reference.parent if args.reference else DATA_DIR)
     if camera.question:
-        ap.error("first say on the Calibration page whether the camera was moved")
+        ap.error("first say on the ROI page whether the camera was moved")
     picture = camera.picture(config)
     if args.compare and camera.mismatch(load_picture(args.compare) or Picture(), picture):
         ap.error("this calibration was made for another picture, so it cannot be compared")

@@ -155,7 +155,7 @@ If `/data` cannot be written, everything counts as `first`, and the log says so.
 
 `CalibratedArrowDetector._is_stale` gets the current picture (view, rotation, lens) beside the boxes, and every reader of the file uses the same check: `dial_doubts`, `matching_dial`, `DialReader`, the status of the Calibration page. Outdated dials take the existing way: read around the centre of the box, named on Home, in the log once.
 
-A reading can overlap with a new reference: aligned with the old image, read after the switch. So the picture is noted before the alignment, and if it is another one at the recognition, this reading uses no calibration.
+A reading can overlap with a new reference: aligned with the old image, read after the switch. So the picture is noted before and after the alignment. If it differs, or if the reference is being stored at that moment, this reading uses no calibration.
 
 The one-shot command reads the state file and writes nothing. Without a file the view is `first`.
 
@@ -176,9 +176,10 @@ The one-shot command reads the state file and writes nothing. Without a file the
 
 ### D9: Pages
 
-- **ROI page**, below the camera image: the question with two buttons, or one sentence with a link to the Calibration page. It is in the answer to the fetch and also there after a reload.
+- **ROI page**, below the camera image: the question with two buttons, or one sentence with a link to the Calibration page. The page asks for it after every new image, every saved step and a reload.
 - **Calibration page**: the same question; outdated images and calibration as problems; "Start collecting" as the main button after a move, "Calibrate now" after "no". Outdated images are not "ready", and "Calibrate now" is off.
 - **Home**: the existing note with another title and text.
+- With dials that are read by a model or only by the needle colour, the ROI page still asks, because the archive can be labelled by the calibration. It says nothing else then.
 - **Training page**: how many archived images are left out because of the move.
 - `GET /api/camera-position` and `POST /api/camera-position/answer` with `moved` and the view the question was about. An answer to a question that has changed is refused with 409.
 
@@ -188,10 +189,10 @@ Texts:
 |---|---|
 | question, shifted | "Was the camera moved? The new image is shifted against the earlier one." |
 | question, not comparable | "Was the camera moved? The new image could not be compared with the earlier one." |
-| below the question | "Collected images can only be used again if the camera is where it was. Nothing is deleted by your answer." |
-| moved | "The camera was moved. The calibration and 895 collected images belong to the earlier position and are not used. Collect new images." |
-| after "no" | "The image has shifted a little. Check the boxes, then calibrate again. The collected images can be used." |
-| no image aligned | "None of the 300 images fits the reference image. They probably show an earlier camera position. Collect new images." |
+| below the question | "The dials are read without the calibration until it is made again. Collected images can only be used for that if the camera is where it was. Your answer deletes nothing." |
+| moved | "The camera was moved. The calibration and 895 collected images belong to the earlier position and are not used. Check the boxes of the dials, then collect new images." |
+| after "no" | "The image has shifted a little. The calibration does not fit any more. Check the boxes of the dials, then calibrate again. The collected images can be used." |
+| no image aligned | "none of the 300 images fits the reference image. They probably show an earlier camera position. Collect new images." |
 
 ## Risks / Trade-offs
 

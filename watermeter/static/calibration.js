@@ -78,7 +78,7 @@
             const d = cal.dials[id];
             if (failed[id]) problems.push(`${dialName(id)} could not be calibrated: ${withDialNames(failed[id])}. ${uncorrected}`);
             else if (!d) problems.push(`${dialName(id)} is not calibrated. ${uncorrected}`);
-            else if (d.stale) problems.push(`${dialName(id)} was moved in the ROI setup. ${uncorrected} Calibrate again.`);
+            else if (d.stale && !cal.outdated) problems.push(`${dialName(id)} was moved in the ROI setup. ${uncorrected} Calibrate again.`);
         });
         return problems;
     }
@@ -92,6 +92,14 @@
             .map((id) => `The centre of ${dialName(id)} set by hand is ` +
                 `${Math.round(measured[id].override_off_px)} pixels ` +
                 'beside the measured one. Select \u201cUse automatic centre\u201d there unless you are sure.');
+    }
+
+    /** Centres set by hand in an earlier picture. No problem: they are measured or calculated now. */
+    function droppedCentres(st) {
+        const ids = (st.calibration && !st.calibration.outdated && st.calibration.report
+            && st.calibration.report.dropped_centres) || [];
+        return ids.length ? `The centre of ${ids.map(dialName).join(', ')} set by hand belonged to an earlier picture ` +
+            'and was dropped. Set it again if the automatic one is wrong.' : '';
     }
 
     function renderStatus(st) {
@@ -115,8 +123,9 @@
         } else if (!st.session.collecting && !jobBusy(st)) {
             texts.push('Collect images first. Until then the dials are read without correction.');
         }
+        if (droppedCentres(st)) texts.push(droppedCentres(st));
         setText($('cal-status-title'), jobBusy(st) ? 'Calibrating' : st.session.collecting ? 'Collecting images'
-            : !cal ? 'Not calibrated' : problems.length ? 'Calibrated with problems' : 'Calibrated');
+            : !cal ? 'Not calibrated' : cal.outdated ? 'The calibration is not used' : problems.length ? 'Calibrated with problems' : 'Calibrated');
         setText($('cal-status-text'), texts.join(' '));
         const list = $('cal-problems');
         if (list.dataset.shown !== problems.join('\n')) {
@@ -129,16 +138,18 @@
             list.hidden = problems.length === 0;
         }
         $('cal-status').classList.toggle('check', problems.length > 0);
+        window.wmCamera.show(st.camera);
     }
 
     /** One main button: the one for the step that comes next. */
     function renderNextStep(st) {
         const s = st.session;
-        const enough = s.frames_on_disk >= s.min_frames;
-        const upToDate = st.calibration && problemsOf(st).length === 0;
+        const enough = s.frames_usable && s.frames_on_disk >= s.min_frames;
+        const outdated = st.calibration && st.calibration.outdated;
+        const upToDate = st.calibration && !outdated && problemsOf(st).length === 0;
         let next = null;
-        if (pivotEdit || s.collecting || jobBusy(st)) next = null;
-        else if (enough && (s.job || {}).state === 'idle') next = 'run-btn';
+        if (pivotEdit || s.collecting || jobBusy(st) || st.camera.state === 'question') next = null;
+        else if (enough && (outdated || (s.job || {}).state === 'idle')) next = 'run-btn';
         else if (!upToDate) next = 'collect-start';
         ['run-btn', 'collect-start'].forEach((id) => $(id).classList.toggle('primary', id === next));
     }
@@ -158,6 +169,7 @@
             ? [`${s.frames} of ${s.target.value} images`, `running for ${duration(elapsed)}`]
             : [`${duration(elapsed)} of ${s.target.value} h`, `${s.frames} images`];
         if (s.frames_on_disk > s.frames) parts.push(`${s.frames_on_disk - s.frames} more could not be aligned`);
+        if (st.camera.state === 'question') parts.push('waiting for your answer above');
         $('collect-bar').value = Math.min(100, Math.round(share * 100));
         setText($('collect-text'), parts.join(', '));
     }
@@ -165,7 +177,7 @@
     function renderRun(st) {
         const s = st.session, job = s.job || {};
         const busy = jobBusy(st);
-        $('run-btn').disabled = busy || s.frames_on_disk < s.min_frames;
+        $('run-btn').disabled = busy || !s.frames_usable || s.frames_on_disk < s.min_frames;
         $('run-progress').hidden = !busy;
         let text = `${s.frames_on_disk} images are ready.`;
         if (busy) {
@@ -177,6 +189,11 @@
                 text = `${align ? 'Aligning images' : 'Measuring dials'}: ${p.done} of ${p.total}`;
                 $('run-progress').value = 100 * (align ? 0.9 * p.done / p.total : 0.9 + 0.1 * p.done / p.total);
             }
+        } else if (s.frames_on_disk && st.camera.state === 'question') {
+            text = `${s.frames_on_disk} images wait for your answer above.`;
+        } else if (s.frames_on_disk && !s.frames_usable) {
+            text = `${s.frames_on_disk} images are from an earlier camera position and are not used. ` +
+                '\u201cStart collecting\u201d deletes them.';
         } else if (s.frames_on_disk < s.min_frames) {
             text = `${s.frames_on_disk} images collected, at least ${s.min_frames} are needed.`;
         } else if (job.state === 'done') {
@@ -249,6 +266,7 @@
     function sourceText(st, id) {
         const d = st.calibration ? st.calibration.dials[id] : null;
         if (!d) return '';
+        if (st.calibration.outdated) return 'Calibrated for another picture';
         if (d.stale) return 'Moved in the ROI setup since the calibration';
         const label = SOURCE_LABELS[d.pivot_source] || '';
         const report = (st.calibration.report && st.calibration.report.dials) || {};
@@ -401,6 +419,7 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
+        window.wmCamera.onAnswer = poll;
         $('collect-start').addEventListener('click', startCollecting);
         $('collect-stop').addEventListener('click', stopCollecting);
         $('run-btn').addEventListener('click', runCalibration);

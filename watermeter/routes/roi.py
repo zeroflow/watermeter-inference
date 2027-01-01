@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from .. import config_utils, watermeter_service
 from ..calibrated_arrows import CalibratedArrowDetector, lacks_needle
+from ..camera_position import get_camera_position
 from ..config_changes import CONFIG_PATH, update_running_config
 from ..health import format_age
 from ..image_pipeline import BrokenImage, apply_fisheye_correction, decode_image, rotate_image_full
@@ -28,6 +29,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 REFERENCE_PATH = Path("/data/reference_raw.jpg")  # the frame the regions are drawn on
+NOT_COMPLETE = "The camera did not send a complete image. An existing reference image was kept."
 
 
 # --- Pydantic models ---
@@ -79,7 +81,7 @@ def _store_reference(data: bytes) -> None:
         OSError: the image could not be stored.
     """
     if decode_image(data) is None:
-        raise BrokenImage("The camera did not send a complete image. An existing reference image was kept.")
+        raise BrokenImage(NOT_COMPLETE)
     REFERENCE_PATH.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=REFERENCE_PATH.parent, prefix=REFERENCE_PATH.name, suffix=".tmp")  # created 0600
     try:
@@ -95,10 +97,19 @@ def _store_reference(data: bytes) -> None:
     logger.info(f"Reference image saved: {REFERENCE_PATH}")
 
 
+def _compare_and_store(data: bytes) -> None:
+    """Replace the reference image after it was noted whether the camera was moved. Raises like _store_reference."""
+    service = watermeter_service.get_service()
+    if decode_image(data) is None:
+        raise BrokenImage(NOT_COMPLETE)
+    get_camera_position().new_reference(data, service.views_in_use(), lambda: _store_reference(data))
+    service.calibration_session.camera_changed()
+
+
 async def _replace_reference(data: bytes, broken_status: int) -> JSONResponse | None:
     """Store a fetched image as the reference. Returns the answer for the browser if that failed."""
     try:
-        await asyncio.to_thread(_store_reference, data)
+        await asyncio.to_thread(_compare_and_store, data)
         return None
     except BrokenImage as e:
         reason, status = str(e), broken_status

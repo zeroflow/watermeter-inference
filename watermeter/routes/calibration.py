@@ -39,6 +39,7 @@ from ..camera_position import QUESTION_OPEN, get_camera_position
 from ..inference import get_inference_service
 from ..job_guard import JobRefused
 from ..recognition import RecognitionHangs
+from .camera_position import camera_summary
 
 logger = logging.getLogger(__name__)
 
@@ -272,6 +273,7 @@ async def calibration_status():
             "session": service.calibration_session.status(),
             "calibration": summary,
             "readings": readings,
+            "camera": await asyncio.to_thread(camera_summary, service),
             "no_needle": list(dial_doubts(config, get_inference_service().get_classifier("arrows")).no_needle),
         }
     )

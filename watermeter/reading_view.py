@@ -871,6 +871,24 @@ def _misfit(doubts: DialDoubts, labels: dict[str, str], dials: list[str], unit: 
     return Item(title, text, "Calibrate the dials again")
 
 
+def _outdated(doubts: DialDoubts, unit: str) -> Item:
+    """The dials have a calibration, but it was made for another picture of the camera."""
+    title, step, action = {
+        "question": ("Was the camera moved?", "The new reference image differs from the earlier one.", "Answer"),
+        "moved": ("The camera was moved.", "The dials have to be calibrated again.", "Calibrate the dials again"),
+        "shifted": ("The reference image has shifted.", "The dials have to be calibrated again.", "Calibrate the dials again"),
+        "settings": ("Rotation or lens were changed.", "The dials have to be calibrated again.", "Calibrate the dials again"),
+    }.get(doubts.outdated, ("The calibration is not used.", "The reference image is being checked.", "See the calibration"))
+    text = f"{step} Until then the value can be wrong by 0.1 {unit} or more, and dials can seem to contradict each other."
+    if doubts.outdated == "question":
+        return Item(title, text, action)
+    if doubts.progress == "collecting":
+        return Item(title, f"{text} Images for the calibration are being collected.", "See the progress")
+    if doubts.progress == "running":
+        return Item(title, f"{text} The calibration is running.", "See the progress")
+    return Item(title, text, action)
+
+
 def _dials(doubts: DialDoubts, labels: dict[str, str], dials: list[str], unit: str) -> Item | None:
     """What to do so that the dials are read exactly. ``action`` is the text of the link to the Calibration page."""
     if doubts.no_needle:
@@ -879,6 +897,8 @@ def _dials(doubts: DialDoubts, labels: dict[str, str], dials: list[str], unit: s
             f"Hardly anything in the image of {_names(doubts.no_needle, labels)} has the colour of the needles, which "
             "is red unless you changed it. The values of the dials can be completely wrong.",
         )
+    if doubts.outdated:
+        return _outdated(doubts, unit)
     if not doubts.uncalibrated:
         return _misfit(doubts, labels, dials, unit)
     if set(doubts.uncalibrated) == set(dials):

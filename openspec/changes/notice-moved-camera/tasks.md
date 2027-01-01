@@ -23,15 +23,15 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 4. Pages (D9)
 
-- [ ] 4.1 `routes/roi.py`: judge in both ways to get a reference, result in the answer; routes for state and answer. Verify order of storing, 409 for an old question, login needed, route inventory
-- [ ] 4.2 ROI page: question and message. Verify with the JavaScript tests, keyboard and screen reader texts, and after a reload
-- [ ] 4.3 Calibration page: question, reasons, main button, dropped centres. Verify the same way
-- [ ] 4.4 Note on Home and number on the Training page. Verify texts, order of the notes, and that status, health and MQTT are unchanged
-- [ ] 4.5 README: "Calibrating the Dials" (after moving the camera, after changing rotation or lens), "Labelling dials by the calibration", new routes, upgrade note
+- [x] 4.1 `routes/roi.py`: judge in both ways to get a reference, result in the answer; routes for state and answer. Verify order of storing, 409 for an old question, login needed, route inventory
+- [x] 4.2 ROI page: question and message. Verify with the JavaScript tests, keyboard and screen reader texts, and after a reload
+- [x] 4.3 Calibration page: question, reasons, main button, dropped centres. Verify the same way
+- [x] 4.4 Note on Home and number on the Training page. Verify texts, order of the notes, and that status, health and MQTT are unchanged
+- [x] 4.5 README: "Calibrating the Dials" (after moving the camera, after changing rotation or lens), "Labelling dials by the calibration", new routes, upgrade note
 
 ## 5. Check of the whole
 
 - [ ] 5.1 Outside the repo, with copies of the real images: the results of D1 through the finished code; update of a copy of the reported state (the 895 images count as outdated, the calibration is not used); the 8 px case with "no" and "Calibrate now" reads within 0.05 of before
 - [ ] 5.2 Throwaway container with `debug_clean.sh --image=<own tag>` and synthetic pictures: unmoved, unclear with both answers, moved, turned back, restart in between; ROI page, Calibration page and Home at 1280 and 360 px, light and dark. Remove it afterwards
-- [ ] 5.3 This change in the order of `openspec/config.yaml`
+- [x] 5.3 This change in the order of `openspec/config.yaml`
 - [ ] 5.4 Unit and regression tests, export tests separately, ruff, `openspec validate --all --strict`

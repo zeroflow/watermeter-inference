@@ -1,0 +1,13 @@
+{#- Was the camera moved? camera-position.js fills it in. link: to the Calibration page -#}
+<div id="camera-position" class="wm-status check" role="status" hidden>
+    <div>
+        <b id="camera-title" tabindex="-1"></b>
+        <p id="camera-text"></p>
+        <div id="camera-answers" class="step-actions" hidden>
+            <button type="button" id="camera-yes" class="wm-btn">Yes, it was moved</button>
+            <button type="button" id="camera-no" class="wm-btn">No, it was not moved</button>
+        </div>
+        <p id="camera-failed"></p>
+        {% if link %}<p id="camera-link"><a href="/calibration">Open the Calibration page</a></p>{% endif %}
+    </div>
+</div>

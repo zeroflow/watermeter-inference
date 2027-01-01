@@ -45,7 +45,7 @@ MOVED = 2.0
 _VIEW = re.compile(r"[0-9a-f]{12}|first")
 _SAMPLES = 9  # archived images that are looked at once, at the update
 
-QUESTION_OPEN = "First say on the Calibration page whether the camera was moved"
+QUESTION_OPEN = "First say on the ROI page whether the camera was moved"
 
 
 class Picture(NamedTuple):

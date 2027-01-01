@@ -16,7 +16,7 @@ context: |
   flag-hidden-faults, guide-new-installs, fix-correction-and-model-type,
   start-with-calibrated-dials, close-review-minors, enter-value-on-home, show-model-in-use,
   explain-architectures, collect-many-images, label-by-calibration, calibrate-slow-dials,
-  review-production-readiness.
+  review-production-readiness, notice-moved-camera.
 
 rules:
   proposal:
