@@ -24,12 +24,12 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 ## 4. Page (D6)
 
 - [x] 4.1 Step, search, check list and save in `static/find-regions.js`, with the choice between saved and found. Verify with JavaScript tests: nothing saved before *Save all*, no kind saved that was not in the list, *Reload image* in the step does what the other one does, fewer dials than saved, first and last digit, A1, own numbering, remove, add, draw, late answer dropped, Cancel, next step, *Set up by hand*
-- [ ] 4.2 Look and access. Verify: keyboard only, announcements, no inline script or style, 1280 and 360 px in light and dark
+- [x] 4.2 Look and access. Verify: keyboard only, announcements, no inline script or style, 1280 and 360 px in light and dark
 - [x] 4.3 README: setup, after moving the camera, what it was tested with
 
 ## 5. Check of the whole
 
-- [ ] 5.1 Outside the repo, with copies of real images and configs: search and save for the four views, as a first setup and with saved boxes; digits read by the service and dials calibrated as in D4
-- [ ] 5.2 Throwaway container with `debug_clean.sh --image=<own tag>`: first setup, second search, search after another image, refusal, restart. Duration and memory with one processor; correct D10. Remove it afterwards
-- [ ] 5.3 This change in the order of `openspec/config.yaml`
-- [ ] 5.4 Unit and regression tests, export tests separately, ruff, `openspec validate --all --strict`
+- [x] 5.1 Outside the repo, with copies of real images and configs: search and save for the four views, as a first setup and with saved boxes; digits read by the service and dials calibrated as in D4
+- [x] 5.2 Throwaway container with `debug_clean.sh --image=<own tag>`: first setup, second search, search after another image, refusal, restart. Duration and memory with one processor; correct D10. Remove it afterwards
+- [x] 5.3 This change in the order of `openspec/config.yaml`
+- [x] 5.4 Unit and regression tests, export tests separately, ruff, `openspec validate --all --strict`

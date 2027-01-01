@@ -125,7 +125,7 @@ A step "Find regions" between "Camera" and "Lens and rotation". It is not part o
 
 - "Found: 5 digits and 4 dials. Compare this with your meter."
 - **Image:** *Turn by 180°*, and *Turn by 36°* if the direction is unsure. Both search again with the turned correction.
-- **Digits:** one row per wheel from left to right with its picture, name and what is read in it. *Start here* makes it D1; wheels to the left are then shown as "not read", with a dashed box, and can be chosen again. *End here* does the same to the right. *Remove*. *Add on the left* and *Add on the right* put a box at the next place of the row, *Draw a digit* draws one.
+- **Digits:** one row per wheel from left to right with its picture, name and what is read in it. *Start here* makes it D1; wheels to the left are then "Not read" in the list and have a dashed box without a name in the image, and can be chosen again. *End here* does the same to the right. *Remove*. *Add on the left* and *Add on the right* put a box at the next place of the row, *Draw a digit* draws one.
 - **Dials:** "A1 is the dial marked x0.1." One row per dial with picture, name, place value, value. *This is A1* turns the names around. *Number them myself*: select the dials one after the other, in the image or the list. *Remove*, *Draw a dial*; a drawn dial takes its place in the order by its position.
 - **Markers:** M1 and M2 with their pictures, *Draw M1*, *Draw M2*.
 - *Save all*, *Cancel*.
@@ -146,13 +146,13 @@ Found and saved boxes are compared before anything is offered. A kind fits if ev
 
 Each kind then has the choice *Keep mine* or *Use the found ones*:
 
-- It fits: *Keep mine* is chosen. "Your dials fit the image." If the correction changes, they are carried along as today. If nothing would change at all, the page says so and *Save all* is off.
+- It fits: *Keep mine* is chosen. "Your dials fit the image." If the correction changes, they are carried along as today. If nothing would change at all, the page says so and *Save all* is off. A new calculation from another image always differs a little, and each changed correction makes the calibration outdated. So if every kind is kept, a correction within 0.5° of rotation, 0.03 of lens and 1° of tilt counts as unchanged.
 - It does not fit, or has to be checked: the found ones are chosen. "Your dials do not fit this image. They were set for another one."
 - Nothing found of this kind: the saved ones stay, and the existing rule applies, so they may have to be checked. "No digits found. Your boxes stay as they are."
 
 - Fewer dials found than saved: *Keep mine* is chosen, also if they do not fit, and no name changes by itself. "3 dials found, 4 are saved." With a dial missing, every name behind it would be wrong.
 
-The saved boxes are drawn thin and dashed beside the chosen ones. For dials the choice says: "With new boxes, the dials have to be calibrated again."
+The saved boxes are drawn thin and dashed beside the chosen ones. Above *Save all* the page says "After saving, the dials have to be calibrated again" whenever this is so: with new dial boxes and with a changed correction.
 
 ### D8: Partial results
 
@@ -183,9 +183,13 @@ The saved boxes are drawn thin and dashed beside the chosen ones. For dials the 
 
 `POST /api/roi/find-regions`: the rotation shown now, or a whole correction for the two turn buttons. It shares the guard and the refusals of *Suggest* (`VIEW_SUGGESTION`): one at a time, not during training, benchmark or calibration, 404 without a reference image, 409 with separate images. It runs in a worker thread.
 
-Time in one thread on the server of the measurement, median and maximum over 202 images: correction 0.4 and 1.1 s, digits and dials 0.4 and 1.0 s, markers 0.7 and 1.7 s. Together about 1.6 s. Memory and small computers are unmeasured (task 5.2).
+Time of the finished code over 186 images of 1600 x 1200, median and maximum: correction 0.4 and 1.3 s, digits, dials and markers together 0.8 and 1.3 s. In a container limited to one processor of this server a search took 1.1 to 1.3 s. The container held 790 MB at most after the first search there and 929 MB after the third; a part of this is the models that read the boxes. Small computers are unmeasured.
 
 The values in the list come from the two existing previews, which accept the correction that is not saved yet.
+
+### Checked with real images and the finished routes
+
+One reference image of each of the four views, outside the repo: the owner's boxes of the same view were suggested to be kept (all kinds), those of another view to be replaced, with the same three wheels. After a first setup by the search, 53 other images were all aligned by the found markers, and the owner's model read 159 of 159 digits right. Calibrated contradiction of the dials, owner / found: 0.030 / 0.023, 0.025 / 0.030, 0.116 / 0.121 and 0.079 / 0.078.
 
 ## Risks / Trade-offs
 

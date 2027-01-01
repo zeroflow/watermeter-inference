@@ -165,7 +165,7 @@ window.wmFind = (function () {
         first(kind, i) {
             const { boxes } = result.analogs;
             result.analogs.boxes = [...boxes.slice(i), ...boxes.slice(0, i)];
-            news(`A1 is now the dial that was A${i + 1}. The others follow clockwise.`);
+            news(`A1 is now the dial that was A${i + 1}. The others follow in their order.`);
             return 0;
         },
         pick(kind, i) {
