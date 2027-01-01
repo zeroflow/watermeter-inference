@@ -331,7 +331,7 @@ def test_roi_test_answers_with_an_error(hanging, test_client, monkeypatch, kind)
     from watermeter.routes import roi
 
     monkeypatch.setattr(roi, "get_inference_service", lambda: hanging)
-    monkeypatch.setattr(roi, "_load_corrected_reference", lambda: (np.zeros((40, 40, 3), np.uint8), 40, 40))
+    monkeypatch.setattr(roi, "_load_corrected_reference", lambda _view: (np.zeros((40, 40, 3), np.uint8), 40, 40))
     region = {"x": 0.1, "y": 0.1, "width": 0.5, "height": 0.5}
     answer = test_client.post(f"/api/roi/{kind}-preview", json=region)
     assert answer.status_code == 500

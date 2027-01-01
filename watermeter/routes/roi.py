@@ -5,13 +5,16 @@ import base64
 import logging
 import os
 import tempfile
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import cv2
+import numpy as np
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .. import config_utils, watermeter_service
 from ..calibrated_arrows import CalibratedArrowDetector, lacks_needle
@@ -23,9 +26,11 @@ from ..inference import get_inference_service
 from ..job_guard import VIEW_SUGGESTION, JobRefused, get_job_guard
 from ..json_files import cause
 from ..opencv_arrows import OpenCVArrowDetector
-from ..picture_geometry import ImpossibleView, View, correct
-from ..position_utils import region_checked, regions_to_check
+from ..picture_geometry import Geometry, ImpossibleView, View, correct
+from ..position_utils import REGIONS, region_checked, regions_to_check
 from ..recognition import recognize_image
+from ..region_result import carried, compare, summary
+from ..region_search import find_regions
 from ..training_manager import get_training_manager
 from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch, syntax_error
 from ..view_change import (
@@ -33,8 +38,10 @@ from ..view_change import (
     TO_CHECK,
     MarkersChanged,
     NotApplied,
+    Outdated,
     ReferenceReplaced,
     change_view,
+    state_mark,
 )
 from ..view_suggestion import NeedleColour, NoSuggestion, Suggestion, suggest
 from .calibration import calibration_runs
@@ -79,6 +86,46 @@ class RoiBounds(BaseModel):
     y: float
     width: float
     height: float
+
+
+class Region(BaseModel):
+    """A box as shares of the corrected image, as the search offers it."""
+
+    x: float = Field(ge=0, le=1, allow_inf_nan=False)
+    y: float = Field(ge=0, le=1, allow_inf_nan=False)
+    width: float = Field(ge=0.01, le=1, allow_inf_nan=False)
+    height: float = Field(ge=0.01, le=1, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _inside(self) -> "Region":
+        if self.x + self.width > 1.0005 or self.y + self.height > 1.0005:  # both are rounded
+            raise ValueError("a region is not within the image")
+        return self
+
+    def rounded(self) -> dict:
+        return {key: round(value, 4) for key, value in self.model_dump().items()}
+
+
+class SetupSubmission(BaseModel):
+    """What was found and confirmed. Null: not part of it, so the saved ones stay."""
+
+    mark: str
+    view: ViewSubmission | None = None
+    markers: list[Region] | None = Field(None, min_length=2, max_length=2)
+    digits: list[Region] | None = Field(None, min_length=1, max_length=6)
+    analogs: list[Region] | None = Field(None, min_length=1, max_length=6)
+
+
+class RegionsRequest(SuggestionRequest):
+    """``view``: search with this correction, as after a turn by hand, in place of calculating one."""
+
+    view: ViewSubmission | None = None
+
+
+class PreviewRequest(RoiBounds):
+    """``view``: the correction that the region belongs to, if it is not saved yet."""
+
+    view: ViewSubmission | None = None
 
 
 class MarkersSubmission(BaseModel):
@@ -161,9 +208,8 @@ def _reference_info() -> dict | None:
     }
 
 
-
-def _load_corrected_reference():
-    """Load reference image with lens correction, tilt and rotation applied.
+def _load_corrected_reference(view: ViewSubmission | None = None):
+    """Load reference image with lens correction, tilt and rotation applied: the saved ones, or those of ``view``.
 
     Returns (img, height, width).
     Raises FileNotFoundError if the reference image does not exist or cannot be read.
@@ -176,13 +222,34 @@ def _load_corrected_reference():
     if img is None:
         raise FileNotFoundError(f"Reference image could not be read: {reference_path}")
 
-    img = correct(img, View.from_config(watermeter_service.get_service().config))
+    img = correct(img, _view_of(view) if view else View.from_config(watermeter_service.get_service().config))
     height, width = img.shape[:2]
     return img, height, width
 
 
 def _view_of(submission: ViewSubmission) -> View:
     return View(submission.fisheye_correction, submission.tilt_x, submission.tilt_y, submission.rotation)
+
+
+def _view_values(submission: ViewSubmission) -> dict[str, float | None]:
+    """As they are saved. All but the rotation are not written if they are 0."""
+    values = {key: round(getattr(submission, key), 4) or None for key in ("fisheye_correction", "tilt_x", "tilt_y")}
+    return {"rotation": round(submission.rotation, 4), **values}
+
+
+async def _change(values: dict, regions: dict | None = None, mark: str | None = None) -> str | JSONResponse:
+    """change_view(), or the answer for the browser if it failed."""
+    try:
+        return await change_view(values, regions, mark)
+    except ImpossibleView as e:
+        return JSONResponse({"success": False, "message": f"Not saved. {e}"}, status_code=422)
+    except (Outdated, ReferenceReplaced, MarkersChanged, NotApplied) as e:
+        status = 409 if isinstance(e, (Outdated, ReferenceReplaced)) else 500
+        return JSONResponse({"success": False, "message": str(e)}, status_code=status)
+    except Exception as e:
+        reason = config_utils.describe_error(e)
+        logger.error(f"Error saving correction or regions: {reason}")
+        return JSONResponse({"success": False, "message": f"Not saved. Nothing was changed: {reason}"}, status_code=500)
 
 
 def _preview(view: View) -> JSONResponse:
@@ -209,6 +276,95 @@ def _suggest(rotation: float, colour: NeedleColour) -> Suggestion:
     if image is None:
         raise NoSuggestion("No suggestion. The reference image is damaged. Select Reload image.")
     return suggest(image, rotation, colour)
+
+
+def _about(found: Suggestion) -> list[str]:
+    """What the owner has to know about a suggested correction."""
+    message = []
+    if found.tilt_x or found.tilt_y:
+        message.append(f"The camera looks at the meter from the side, by about {found.sideways:.0f}°.")
+    if not found.direction_sure:
+        message.append("The direction is unsure. Turn the image until the digits are upright.")
+    return message
+
+
+def _find_regions(request: RegionsRequest, colour: NeedleColour) -> dict:
+    """The answer of find-regions. Raises like _suggest, and ImpossibleView. Blocks."""
+    config = config_utils.load_config(CONFIG_PATH) if CONFIG_PATH.exists() else {}
+    mark = state_mark(config)  # before the image is read: a change from now on is noticed at the save
+    image = decode_image(REFERENCE_PATH.read_bytes())
+    if image is None:
+        raise NoSuggestion("Nothing was searched. The reference image is damaged. Select Reload image.")
+    height, width = image.shape[:2]
+    try:
+        saved_view = View.from_config(config)
+    except (TypeError, ValueError):  # edited by hand
+        saved_view = View()
+
+    refused, about, sure = "", [], None
+    if request.view:
+        view = _view_of(request.view)
+    else:
+        try:
+            suggested = suggest(image, request.rotation, colour)
+            view = View(suggested.lens, suggested.tilt_x, suggested.tilt_y, suggested.rotation)
+            about, sure = _about(suggested), suggested.direction_sure
+        except NoSuggestion as e:
+            refused, view = str(e).removeprefix("No suggestion. "), saved_view
+
+    geometry = Geometry(view, width, height)
+    before = Geometry(saved_view, width, height) if view != saved_view else None
+    saved = {name: carried(config, name, before, geometry) for name in REGIONS}
+    size = np.array(geometry.size)
+    names = [(np.array([r["x"] + r["width"] / 2, r["y"] + r["height"] / 2]) * size).tolist() for r in saved["analogs"]]
+    found = find_regions(correct(image, view), geometry, colour, with_dials=not refused, earlier_dials=names)
+    if not (found.digits or found.dials):
+        raise NoSuggestion(f"No digits and no dials were found. {refused}".strip())
+
+    message = [summary(found), *about]
+    if refused:
+        message += [f"The correction was not calculated. {refused}"]
+        message += ["The digits were looked for in the image as it is corrected now."]
+    correction = {
+        "rotation": view.rotation,
+        "fisheye_correction": view.lens,
+        "tilt_x": view.tilt_x,
+        "tilt_y": view.tilt_y,
+    }
+    return {
+        "mark": mark,
+        "view": None if refused else correction,
+        "direction_sure": sure,  # null: not known, because the correction was given
+        "message": " ".join(message),
+        "regions": compare(config, found, saved),
+    }
+
+
+async def _search(what: str, search: Callable[..., Any], request: Any) -> Any:
+    """Run a search in the reference image as the only one. Returns its result, or the answer with the refusal."""
+    service = watermeter_service.get_service()
+    if (service.config.get("images") or {}).get("process_separate", False):
+        message = (
+            "The app fetches one image per digit and dial. They are not corrected, so there is nothing to suggest."
+        )
+        return JSONResponse({"success": False, "message": message}, status_code=409)
+    try:
+        if calibration_runs(service):
+            raise JobRefused("The dials are being calibrated. Try again when that is finished", 409)
+        if get_training_manager().busy:
+            raise JobRefused("A training or benchmark is running. Try again when it is finished", 409)
+        with get_job_guard().run(VIEW_SUGGESTION, "A suggestion is being calculated. Wait for it"):
+            return await asyncio.to_thread(search, request, NeedleColour.from_config(service.config))
+    except JobRefused as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=e.status_code, headers=e.headers)
+    except FileNotFoundError:
+        return JSONResponse({"success": False, "message": "There is no reference image yet."}, status_code=404)
+    except (NoSuggestion, ImpossibleView) as e:
+        logger.info(f"No {what} from the reference image: {e}")
+        return JSONResponse({"success": False, "message": str(e)}, status_code=422)
+    except Exception as e:
+        logger.error(f"Error calculating a {what}: {e}", exc_info=True)
+        return JSONResponse({"success": False, "message": f"No {what}. Error: {cause(e)}"}, status_code=500)
 
 
 def _apply_markers(config: dict) -> None:
@@ -413,38 +569,12 @@ async def get_roi_config():
     description="Calculate rotation, lens and tilt from the scale marks in the reference image. Nothing is saved",
 )
 async def suggest_view(request: SuggestionRequest):
-    service = watermeter_service.get_service()
-    if (service.config.get("images") or {}).get("process_separate", False):
-        message = (
-            "The app fetches one image per digit and dial. They are not corrected, so there is nothing to suggest."
-        )
-        return JSONResponse({"success": False, "message": message}, status_code=409)
-    try:
-        if calibration_runs(service):
-            raise JobRefused("The dials are being calibrated. Try again when that is finished", 409)
-        if get_training_manager().busy:
-            raise JobRefused("A training or benchmark is running. Try again when it is finished", 409)
-        with get_job_guard().run(VIEW_SUGGESTION, "A suggestion is being calculated. Wait for it"):
-            found = await asyncio.to_thread(_suggest, request.rotation, NeedleColour.from_config(service.config))
-    except JobRefused as e:
-        return JSONResponse({"success": False, "message": str(e)}, status_code=e.status_code, headers=e.headers)
-    except FileNotFoundError:
-        return JSONResponse({"success": False, "message": "There is no reference image yet."}, status_code=404)
-    except NoSuggestion as e:
-        logger.info(f"Correction: {e}")
-        return JSONResponse({"success": False, "message": str(e)}, status_code=422)
-    except Exception as e:
-        logger.error(f"Error calculating a suggestion: {e}", exc_info=True)
-        return JSONResponse({"success": False, "message": f"No suggestion. Error: {cause(e)}"}, status_code=500)
-
-    message = [f"Calculated from {found.dials} dials."]
-    if found.tilt_x or found.tilt_y:
-        message.append(f"The camera looks at the meter from the side, by about {found.sideways:.0f}°.")
-    message.append(
-        "Check that the digits are upright and level."
-        if found.direction_sure
-        else "The direction is unsure. Turn the image until the digits are upright."
-    )
+    found = await _search("suggestion", _suggest, request.rotation)
+    if isinstance(found, JSONResponse):
+        return found
+    message = [f"Calculated from {found.dials} dials.", *_about(found)]
+    if found.direction_sure:
+        message.append("Check that the digits are upright and level.")
     return JSONResponse(
         {
             "success": True,
@@ -459,36 +589,50 @@ async def suggest_view(request: SuggestionRequest):
 
 
 @router.post(
+    "/api/roi/find-regions",
+    tags=["ROI Setup"],
+    summary="Find digits, dials and markers",
+    description="Calculate the correction and search the reference image with it. Nothing is saved",
+)
+async def find_regions_route(request: RegionsRequest):
+    answer = await _search("result", _find_regions, request)
+    return answer if isinstance(answer, JSONResponse) else JSONResponse({"success": True, **answer})
+
+
+@router.post(
     "/api/roi/view",
     tags=["ROI Setup"],
     summary="Save the correction of the image",
     description="Save rotation, lens and tilt in one step. Saved regions move along or have to be checked",
 )
 async def save_view(submission: ViewSubmission):
-    try:
-        regions = await change_view(
-            {
-                "rotation": round(submission.rotation, 4),
-                **{
-                    key: round(getattr(submission, key), 4) or None  # not written if 0
-                    for key in ("fisheye_correction", "tilt_x", "tilt_y")
-                },
-            }
-        )
-    except ImpossibleView as e:
-        return JSONResponse({"success": False, "message": f"Not saved. {e}"}, status_code=422)
-    except (ReferenceReplaced, MarkersChanged, NotApplied) as e:
-        status = 409 if isinstance(e, ReferenceReplaced) else 500
-        return JSONResponse({"success": False, "message": str(e)}, status_code=status)
-    except Exception as e:
-        reason = config_utils.describe_error(e)
-        logger.error(f"Error saving the correction: {reason}")
-        return JSONResponse({"success": False, "message": f"Not saved. Nothing was changed: {reason}"}, status_code=500)
+    regions = await _change(_view_values(submission))
+    if isinstance(regions, JSONResponse):
+        return regions
     message = {
         MOVED: "Correction saved. The regions were moved along with the image. Check that they fit.",
         TO_CHECK: "Correction saved. Check the regions.",
     }.get(regions, "Correction saved.")
     return JSONResponse({"success": True, "message": message, "regions": regions})
+
+
+@router.post(
+    "/api/roi/setup",
+    tags=["ROI Setup"],
+    summary="Save the correction and the regions together",
+    description="Save what was found by find-regions in one step. What is null stays as it is",
+)
+async def save_setup(submission: SetupSubmission):
+    regions = {name: getattr(submission, name) for name in REGIONS}
+    regions = {name: [region.rounded() for region in found] for name, found in regions.items() if found is not None}
+    if submission.view is None and not regions:
+        return JSONResponse({"success": False, "message": "There is nothing to save."}, status_code=422)
+    values = _view_values(submission.view) if submission.view else {}
+    kept = await _change(values, regions, submission.mark)
+    if isinstance(kept, JSONResponse):
+        return kept
+    message = "Saved. Check the regions that you kept." if kept == TO_CHECK else "Saved."
+    return JSONResponse({"success": True, "message": message, "regions": kept})
 
 
 @router.post(
@@ -816,10 +960,10 @@ async def get_digit_image(digit_id: int):
     summary="Preview digit inference",
     description="Run inference on a single digit ROI and return the prediction for validation",
 )
-async def preview_digit_inference(submission: RoiBounds):
+async def preview_digit_inference(submission: PreviewRequest):
     """Run inference on a single ROI and return the prediction."""
     try:
-        img, height, width = _load_corrected_reference()
+        img, height, width = await asyncio.to_thread(_load_corrected_reference, submission.view)
 
         px_x = int(submission.x * width)
         px_y = int(submission.y * height)
@@ -967,10 +1111,10 @@ async def get_analog_image(analog_id: int):
     summary="Preview analog dial inference",
     description="Run inference on a single analog dial ROI and return the prediction for validation",
 )
-async def preview_analog_inference(submission: RoiBounds):
+async def preview_analog_inference(submission: PreviewRequest):
     """Run inference on a single analog ROI and return the prediction."""
     try:
-        img, height, width = _load_corrected_reference()
+        img, height, width = await asyncio.to_thread(_load_corrected_reference, submission.view)
 
         px_x = int(submission.x * width)
         px_y = int(submission.y * height)

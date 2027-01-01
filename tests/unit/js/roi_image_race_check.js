@@ -122,7 +122,9 @@ async function firstSetup() {
     page.elements['image-source-url'].value = 'http://camera/a.jpg';
     await page.run('testImageSource()');
     page.images[1].load();
-    assert.strictEqual(page.run('activeStep'), 'rotation');
+    assert.strictEqual(page.run('activeStep'), 'find', 'the search comes first');
+    page.run('setUpByHand()');
+    assert.strictEqual(page.run('activeStep'), 'rotation', 'and can be left out');
     await page.run('saveRotation()');
     page.images[page.images.length - 1].load();
     assert.strictEqual(page.run('activeStep'), 'markers');

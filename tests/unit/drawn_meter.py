@@ -9,11 +9,35 @@ import numpy as np
 CENTRES = ((520, 60), (390, 320), (110, 430), (-190, 290))  # of the dials, from the middle of the face
 RED, GREY = (40, 40, 200), (45, 45, 45)
 RADIUS = 110
+WHEEL = (60, 84)  # window of a digit wheel
+INDICATOR = (-20, 130)
+
+
+def wheel_centres(wheels: int) -> np.ndarray:
+    """From the middle of the face."""
+    return np.array([(-300 + 92 * i, -280) for i in range(wheels)], dtype=float)
 
 
 @functools.lru_cache(maxsize=16)
-def face(marks=10, dials=4, needle=RED, jitter=0.0, lines=True, size=2600) -> np.ndarray:
-    """The meter itself, seen straight from the front."""
+def face(
+    marks=10,
+    dials=4,
+    needle=RED,
+    jitter=0.0,
+    lines=True,
+    size=2600,
+    wheels=0,
+    half=False,
+    dark_needle=None,
+    indicator=False,
+) -> np.ndarray:
+    """The meter itself, seen straight from the front.
+
+    Args:
+        wheels: digit wheels in windows, in place of plain figures. ``half``: the last one is between two digits.
+        dark_needle: number of the dial whose needle is partly in the shade.
+        indicator: with a leak indicator, a dark wheel.
+    """
     random = np.random.default_rng(5)
     image = np.full((size, size, 3), 205, np.uint8)
     middle = np.array([size / 2 - 130, size / 2 - 60])
@@ -21,9 +45,22 @@ def face(marks=10, dials=4, needle=RED, jitter=0.0, lines=True, size=2600) -> np
     def point(offset):
         return tuple(int(round(v)) for v in middle + offset)
 
+    if wheels:
+        text = {"fontFace": cv2.FONT_HERSHEY_SIMPLEX, "thickness": 7, "lineType": cv2.LINE_AA}
+        cv2.putText(image, "90817264", point((-330, -400)), fontScale=2.6, color=GREY, **text)
+        for number, centre in enumerate(wheel_centres(wheels)):
+            window = np.full((WHEEL[1], WHEEL[0], 3), 125, np.uint8)
+            turned = WHEEL[1] // 2 if half and number == wheels - 1 else 0
+            for row, digit in ((66 - turned, number % 10), (66 - turned + WHEEL[1], (number + 1) % 10)):
+                cv2.putText(window, str(digit), (9, row), fontScale=2.1, color=(25, 25, 25), **text)
+            x, y = np.array(point(centre)) - (WHEEL[0] // 2, WHEEL[1] // 2)
+            image[y : y + WHEEL[1], x : x + WHEEL[0]] = window
+    if indicator:
+        cv2.circle(image, point(INDICATOR), 80, (35, 35, 35), -1, cv2.LINE_AA)
     if lines:
-        cv2.rectangle(image, point((-330, -340)), point((250, -190)), GREY, 5)
-        for i, digit in enumerate("012345"):
+        if not wheels:
+            cv2.rectangle(image, point((-330, -340)), point((250, -190)), GREY, 5)
+        for i, digit in enumerate("" if wheels else "012345"):
             cv2.putText(image, digit, point((-310 + 92 * i, -215)), cv2.FONT_HERSHEY_SIMPLEX, 3, GREY, 9, cv2.LINE_AA)
         for i, text in enumerate(("WATER METER", "Q3 = 4", "TEST")):
             cv2.putText(image, text, point((-420, -90 + 60 * i)), cv2.FONT_HERSHEY_SIMPLEX, 1.6, GREY, 5, cv2.LINE_AA)
@@ -40,6 +77,8 @@ def face(marks=10, dials=4, needle=RED, jitter=0.0, lines=True, size=2600) -> np
         corners = [centre + way * 75, centre + side * 28 - way * 40, centre - side * 28 - way * 40]
         if needle:
             cv2.fillPoly(image, [np.array([point(c) for c in corners], np.int32)], needle, cv2.LINE_AA)
+        if number == dark_needle:
+            cv2.circle(image, point(centre + way * 12), 24, (30, 30, 45), -1, cv2.LINE_AA)
     return image
 
 
@@ -68,7 +107,7 @@ def photo(lens=-0.15, rotation=0.0, tilt_x=0.0, tilt_y=0.0, size=(1600, 1200), z
 def raw_points(offsets, lens=-0.15, rotation=0.0, tilt_x=0.0, tilt_y=0.0, size=(1600, 1200)) -> np.ndarray:
     """Where points of the face (from its middle) lie in the raw image."""
     width, height = size
-    face_points = (np.float64(offsets).reshape(-1, 2) + (-130, -60)) / 1600
+    face_points = (np.float64(offsets).reshape(-1, 2) + (-130, -60)) / (1600 * width / max(size))
     tilt, _ = cv2.Rodrigues(np.radians([tilt_x, tilt_y, 0.0]))
     c, s = math.cos(math.radians(rotation)), math.sin(math.radians(rotation))
     flat = np.column_stack([face_points, np.ones(len(face_points))]) @ (

@@ -154,6 +154,18 @@ class Geometry:
             raise ImpossibleView
         return np.array([[1, 0, -low[0]], [0, 1, -low[1]], [0, 0, 1]]) @ matrix, (int(size[0]), int(size[1]))
 
+    @property
+    def evening(self) -> np.ndarray:
+        """Leads from the corrected image to equal proportions (2 x 2).
+
+        With a strong lens value OpenCV stretches width and height differently, before the image is turned. Circles on
+        the meter are ellipses then.
+        """
+        turn = math.radians(self.view.rotation)
+        c, s = math.cos(turn), math.sin(turn)
+        rotation = np.array([[c, -s], [s, c]])
+        return rotation @ np.diag([1.0, self._flat[0, 0] / self._flat[1, 1]]) @ rotation.T
+
     def forward(self, points: Sequence | np.ndarray) -> np.ndarray:
         """Where points of the raw image are in the corrected one (n x 2)."""
         flat = np.asarray(points, dtype=np.float64).reshape(-1, 1, 2)
