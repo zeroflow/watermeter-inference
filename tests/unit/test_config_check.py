@@ -187,7 +187,9 @@ class TestWhereTheDigitsAre:
 
 
 @pytest.mark.parametrize("setting", ["detection.tilt_x", "detection.tilt_y"])
-@pytest.mark.parametrize(("value", "usable"), [(0, 0), (-30, -30), ("2.5", 2.5), (80, None), ("no", None), (float("inf"), None)])
+@pytest.mark.parametrize(
+    ("value", "usable"), [(0, 0), (-30, -30), ("2.5", 2.5), (80, None), ("no", None), (float("inf"), None)]
+)
 def test_tilt(setting, value, usable):
     found, named = used(setting, value)
     assert (found, named) == ((usable, []) if usable is not None else ("missing", [setting]))

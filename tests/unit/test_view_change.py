@@ -179,7 +179,9 @@ def test_same_values_and_no_regions_change_nothing_else(setup):
     assert setup.stored()["detection"]["rotation"] == 18 and "regions_to_check" not in setup.stored()["detection"]
 
 
-@pytest.mark.parametrize("values", [{"rotation": 400}, {"tilt_x": 31}, {"fisheye_correction": -1.5}, {"rotation": "left"}])
+@pytest.mark.parametrize(
+    "values", [{"rotation": 400}, {"tilt_x": 31}, {"fisheye_correction": -1.5}, {"rotation": "left"}]
+)
 def test_impossible_values_are_refused(setup, values):
     before = setup.stored()
     assert setup.save(**values).status_code == 422
