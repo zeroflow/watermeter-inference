@@ -921,9 +921,21 @@ CONFIG_SCHEMA = {
             "properties": {
                 "rotation": {"type": "number", "description": "Image rotation in degrees"},
                 "fisheye_correction": {"type": "number", "description": "Lens distortion correction coefficient k1 (-1.0 to +1.0)"},
+                "tilt_x": {
+                    "type": "number",
+                    "minimum": -30,
+                    "maximum": 30,
+                    "description": "Tilt around the horizontal axis in degrees, for a camera that looks from the side",
+                },
+                "tilt_y": {
+                    "type": "number",
+                    "minimum": -30,
+                    "maximum": 30,
+                    "description": "Tilt around the vertical axis in degrees, for a camera that looks from the side",
+                },
                 "regions_to_check": {
                     "type": "array",
-                    "description": "Regions that may not fit since the correction was changed. Set and removed by the app",
+                    "description": "Regions that may not fit since the correction changed. Set and removed by the app",
                     "items": {"type": "string", "enum": ["markers", "digits", "analogs"]},
                 },
                 "digits": {

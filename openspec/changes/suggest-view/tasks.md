@@ -1,6 +1,6 @@
 # Tasks
 
-Work only in the own worktree. The instances on 8001 and 8002, their data and the image tag `watermeter-dashboard` are not touched. Containers get names starting with `sv-` and their own tag. Tests use drawn pictures: no image, value or number of a real meter in files or commits. One pytest process at a time. Groups 1 to 3 work without tilt and can be released alone.
+Work only in the own worktree. The instances on 8001 and 8002, their data and the image tag `watermeter-dashboard` are not touched. Containers get names starting with `sv-` and their own tag. Tests use drawn pictures: no image, value or number of a real meter in files or commits. One pytest process at a time. All groups are released together.
 
 ## 1. Calculation (D1, D2)
 
@@ -17,21 +17,21 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 3. Suggestion on the ROI page (D3, D7, D8, D9)
 
-- [ ] 3.1 `POST /api/roi/suggest-view`, previews in a thread. Verify: the nearer of two angles, needle colour from the config, every refusal with its text and status, second run, run during a training and a calibration, and that the health endpoint answers during a run
-- [ ] 3.2 Page: button, texts, turning by 180 and 36 degrees, one save, "Check" after a reload, message about carried regions. Verify with JavaScript tests: nothing saved before *Save correction*, late answer dropped, Cancel, keyboard and screen reader texts
-- [ ] 3.3 README: setup, what is needed for a suggestion and what it was tested with, regions after a correction, new routes
+- [x] 3.1 `POST /api/roi/suggest-view`, previews in a thread. Verify: the nearer of two angles, needle colour from the config, every refusal with its text and status, second run, run during a training and a calibration, and that the health endpoint answers during a run
+- [x] 3.2 Page: button, texts, turning by 180 and 36 degrees, one save, "Check" after a reload, message about carried regions. Verify with JavaScript tests: nothing saved before *Save correction*, late answer dropped, Cancel, keyboard and screen reader texts
+- [x] 3.3 README: setup, what is needed for a suggestion and what it was tested with, regions after a correction, new routes
 
 ## 4. Tilt (D4, D5)
 
-- [ ] 4.1 Tilt in `picture_geometry.py`, settings with schema and check, comment in `config.yaml`. Verify: absent and 0 give identical pictures, dot test with tilt, no corner cut off, limits, text and infinity as value; reading, calibration, archive labels and one-shot command use it
-- [ ] 4.2 `Picture` with tilt, texts of all pages. Verify: calibration file without the keys stays valid, outdated after a change, valid again when changed back; the same for centres set by hand and the cache of the aligner
-- [ ] 4.3 Suggestion and page with tilt from 2° on, sliders, boxes carried with tilt. Verify with drawn pictures of 0, 1.5, 2.5 and 6 degrees, and the JavaScript tests
-- [ ] 4.4 README: tilt, calibration after a change, going back to an earlier version
+- [x] 4.1 Tilt in `picture_geometry.py`, settings with schema and check, comment in `config.yaml`. Verify: absent and 0 give identical pictures, dot test with tilt, no corner cut off, limits, text and infinity as value; reading, calibration, archive labels and one-shot command use it
+- [x] 4.2 `Picture` with tilt, texts of all pages. Verify: calibration file without the keys stays valid, outdated after a change, valid again when changed back; the same for centres set by hand and the cache of the aligner
+- [x] 4.3 Suggestion and page with tilt from 2° on, sliders, boxes carried with tilt. Verify with drawn pictures of 0, 1.5, 2.5 and 6 degrees, and the JavaScript tests
+- [x] 4.4 README: tilt, calibration after a change, going back to an earlier version
 
 ## 5. Check of the whole
 
 - [ ] 5.1 Outside the repo, with copies of real images and configs: suggestion and saving for the four views; boxes carried for the own view and kept for the others; digits read as before
 - [ ] 5.2 Throwaway container with `debug_clean.sh --image=<own tag>`: first setup with *Suggest*, second suggestion with saved regions, refusal, restart; ROI page and Home at 1280 and 360 px, light and dark. Remove it afterwards
 - [ ] 5.3 Duration and memory of a run in this container with one processor. Correct D8 if needed
-- [ ] 5.4 This change in the order of `openspec/config.yaml`
+- [x] 5.4 This change in the order of `openspec/config.yaml`
 - [ ] 5.5 Unit and regression tests, export tests separately, ruff, `openspec validate --all --strict`

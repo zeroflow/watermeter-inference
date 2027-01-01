@@ -115,6 +115,23 @@ def test_markers_are_cut_from_the_new_picture(setup):
     assert sorted(setup.files()) == ["marker_1.jpg", "marker_2.jpg", "reference_raw.jpg"]  # no temporary file
 
 
+def test_tilt_is_saved_with_the_rest(setup):
+    assert setup.save(tilt_x=3, tilt_y=-2.5).json()["regions"] == "moved"
+    detection = assert_moved(setup, View(-0.15, 3, -2.5, 18))
+    assert (detection["tilt_x"], detection["tilt_y"]) == (3, -2.5)
+    config = setup.client.get("/api/roi/config").json()
+    assert (config["tilt_x"], config["tilt_y"]) == (3, -2.5)
+    assert setup.save().json()["regions"] == "moved"  # without tilt again
+    assert not {"tilt_x", "tilt_y"} & set(assert_moved(setup, View(-0.15, 0, 0, 18)))
+
+
+def test_earlier_routes_keep_the_tilt(setup):
+    setup.save(tilt_x=3)
+    setup.client.post("/api/roi/rotation", json={"rotation": 20})
+    assert setup.stored()["detection"]["tilt_x"] == 3
+    assert_moved(setup, View(-0.15, 3, 0, 20))
+
+
 def test_half_a_turn(setup):
     assert setup.save(rotation=-162).json()["regions"] == "moved"
     assert_moved(setup, View(-0.15, 0, 0, -162))
@@ -162,7 +179,7 @@ def test_same_values_and_no_regions_change_nothing_else(setup):
     assert setup.stored()["detection"]["rotation"] == 18 and "regions_to_check" not in setup.stored()["detection"]
 
 
-@pytest.mark.parametrize("values", [{"rotation": 400}, {"fisheye_correction": -1.5}, {"rotation": "left"}])
+@pytest.mark.parametrize("values", [{"rotation": 400}, {"tilt_x": 31}, {"fisheye_correction": -1.5}, {"rotation": "left"}])
 def test_impossible_values_are_refused(setup, values):
     before = setup.stored()
     assert setup.save(**values).status_code == 422
@@ -227,7 +244,7 @@ def test_failed_save_leaves_everything(setup, monkeypatch):
 
     monkeypatch.setattr(config_utils, "save_config", full)
     answer = setup.save()
-    assert answer.status_code == 500 and answer.json()["message"].startswith("Nothing was changed: ")
+    assert answer.status_code == 500 and answer.json()["message"].startswith("Not saved. Nothing was changed: ")
     assert (setup.folder / "config.yaml").read_bytes() == before and setup.files() == files
     setup.service.reload_config.assert_not_called()
 

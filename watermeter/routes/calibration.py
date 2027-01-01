@@ -103,7 +103,7 @@ async def calibrate_arrows(request: Optional[CalibrateRequest] = None):
                 **only,
             )
             if camera.picture(service.config) != picture:
-                raise CalibrationError("the reference image, the rotation or the lens changed meanwhile")
+                raise CalibrationError("the reference image, rotation, lens or tilt changed meanwhile")
             worse = fits_worse(report)
             if worse:
                 raise CalibrationError(worse)

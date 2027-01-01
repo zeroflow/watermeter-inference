@@ -11,10 +11,11 @@ SYNTHETIC_GENERATION = "synthetic_generation"
 MISLABEL_SCAN = "mislabel_scan"
 TRAINING_START = "training_start"
 ZIP_IMPORT = "zip_import"
+VIEW_SUGGESTION = "view_suggestion"
 
 # Seconds between two starts of the same action. Constants on purpose, not config.
 DEFAULT_COOLDOWN = 10
-COOLDOWNS = {MANUAL_READING: 5, ZIP_IMPORT: 0}  # an import of digits can directly follow one of dials
+COOLDOWNS = {MANUAL_READING: 5, ZIP_IMPORT: 0, VIEW_SUGGESTION: 0}  # an import of digits can directly follow one of dials
 
 
 class JobRefused(Exception):

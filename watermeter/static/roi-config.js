@@ -924,7 +924,7 @@
         let userActed = false;        // the page no longer opens a step by itself
         let arrowsMode = document.getElementById('arrows-mode-select').value;
         const saved = { markers: null, digits: null, analogs: null };  // as in the configuration
-        const outdated = new Set();   // drawn on an image that was corrected differently
+        const outdated = new Set();   // may not fit since the correction was changed; the server remembers it
 
         const bounds = (r) => ({ x: r.x, y: r.y, width: r.width, height: r.height });
         const fromSaved = (r) => ({ ...emptyRegion(), ...bounds(r), defined: true });
@@ -949,7 +949,8 @@
             document.getElementById('rotation-warning').hidden = !hasRegions;
             document.getElementById('camera-result').textContent = document.getElementById('image-source-url').defaultValue;
             document.getElementById('rotation-result').textContent = savedRotation === null ? '' :
-                `Rotation ${savedRotation.toFixed(1)}\u00b0, lens ${(savedFisheye || 0).toFixed(2)}`;
+                `Rotation ${savedRotation.toFixed(1)}\u00b0, lens ${(savedFisheye || 0).toFixed(2)}` +
+                (savedTilt.some(Boolean) ? `, tilt ${savedTilt.map((v) => `${v.toFixed(1)}\u00b0`).join(' and ')}` : '');
             document.getElementById('mqtt-result').textContent = mqttState ? mqttState.text : '';
             document.getElementById('reload-btn').hidden = !cameraReady;
 
@@ -1013,6 +1014,7 @@
             activeStep = null;
             if (step === 'rotation') {
                 clearTimeout(correctionDebounceTimer);
+                dropSuggestion();
                 previewRequest += 1;  // an answer that is still on its way must not replace the saved view
                 overlays.correctionStep = false;
                 overlays.correctionClick = null;
@@ -1121,6 +1123,12 @@
 
         let savedFisheye = null;
 
+        // Tilt around the horizontal and the vertical axis
+        const tiltSliders = ['x', 'y'].map((axis) => document.getElementById(`tilt-${axis}-slider`));
+        const tiltDisplays = ['x', 'y'].map((axis) => document.getElementById(`tilt-${axis}-value`));
+
+        let savedTilt = [0, 0];
+
         function getTotalRotation() {
             const coarse = parseFloat(rotationCoarse.value) || 0;
             const fine = parseFloat(rotationFine.value) || 0;
@@ -1129,16 +1137,17 @@
 
         let correctionDebounceTimer = null;
         let previewRequest = 0;
-        let openedValues = '0,0,0';  // of the sliders, to tell a change
+        let openedValues = '0,0,0,0,0';  // of the sliders, to tell a change
 
         async function fetchCorrectionPreview() {
             const fisheye = parseFloat(fisheyeSlider.value) || 0;
             const rotation = getTotalRotation();
+            const [tiltX, tiltY] = getTilt();
 
             const request = ++previewRequest;  // the sliders move on while the server works
 
-            // Skip server call if both are zero — load raw image directly
-            if (fisheye === 0 && rotation === 0) {
+            // Skip server call if all are zero — load raw image directly
+            if (fisheye === 0 && rotation === 0 && tiltX === 0 && tiltY === 0) {
                 const rawImg = new Image();
                 rawImg.onload = () => {
                     if (request !== previewRequest) return;
@@ -1153,7 +1162,7 @@
                 const response = await fetch('/api/roi/correction-preview', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ fisheye_correction: fisheye, rotation: rotation })
+                    body: JSON.stringify({ fisheye_correction: fisheye, rotation: rotation, tilt_x: tiltX, tilt_y: tiltY })
                 });
                 const data = await response.json();
                 if (data.success && data.image) {
@@ -1177,42 +1186,97 @@
             correctionDebounceTimer = setTimeout(fetchCorrectionPreview, 300);
         }
 
-        function updateFisheyeValue() {
-            const val = parseFloat(fisheyeSlider.value) || 0;
-            fisheyeValueDisplay.textContent = val.toFixed(2);
+        const getTilt = () => tiltSliders.map((slider) => parseFloat(slider.value) || 0);
+
+        /** Put a correction on the sliders. */
+        function setSliders(rotation, fisheye, tilt) {
+            rotationCoarse.value = Math.trunc(rotation);
+            rotationFine.value = ((rotation - Math.trunc(rotation)) * 10).toFixed(0) / 10;
+            fisheyeSlider.value = fisheye;
+            tiltSliders.forEach((slider, i) => { slider.value = tilt[i]; });
+            if (tilt.some(Boolean)) document.getElementById('tilt-details').open = true;
+            showSliderValues();
+        }
+
+        function showSliderValues() {
+            totalRotationDisplay.textContent = getTotalRotation().toFixed(1);
+            fisheyeValueDisplay.textContent = (parseFloat(fisheyeSlider.value) || 0).toFixed(2);
+            getTilt().forEach((value, i) => { tiltDisplays[i].textContent = value.toFixed(1); });
+        }
+
+        /** A slider was moved by hand. */
+        function sliderMoved() {
+            if (suggesting) dropSuggestion();
+            showSliderValues();
             debouncedCorrectionPreview();
         }
 
         function resetStep1() {
-            rotationCoarse.value = 0;
-            rotationFine.value = 0;
-            fisheyeSlider.value = 0;
-            fisheyeValueDisplay.textContent = '0.00';
-            totalRotationDisplay.textContent = '0.0';
-            debouncedCorrectionPreview();
-        }
-
-        function updateTotalRotation() {
-            const total = getTotalRotation();
-            totalRotationDisplay.textContent = total.toFixed(1);
+            dropSuggestion();
+            setSliders(0, 0, [0, 0]);
             debouncedCorrectionPreview();
         }
 
         /** Put the saved correction on the sliders. */
         function showCorrection() {
-            const total = savedRotation || 0;
             overlays.correctionStep = true;
             showStepMessage('rotation-message', '');
-            rotationCoarse.value = Math.trunc(total);
-            rotationFine.value = ((total - Math.trunc(total)) * 10).toFixed(0) / 10;
-            fisheyeSlider.value = savedFisheye || 0;
-            fisheyeValueDisplay.textContent = (savedFisheye || 0).toFixed(2);
-            totalRotationDisplay.textContent = getTotalRotation().toFixed(1);
+            document.getElementById('tilt-details').open = false;
+            setSliders(savedRotation || 0, savedFisheye || 0, savedTilt);
             openedValues = sliderValues();
             setOverlayMode(null);
         }
 
-        const sliderValues = () => [rotationCoarse.value, rotationFine.value, fisheyeSlider.value].map(Number).join();
+        // ----- Suggestion: it only moves the sliders, and nothing is saved -----
+
+        const suggestBtn = document.getElementById('suggest-btn');
+        let suggesting = null;  // the request whose answer is awaited
+
+        /** Forget the last suggestion, also one that is still being calculated. */
+        function dropSuggestion() {
+            suggesting = null;
+            suggestBtn.disabled = false;
+            suggestBtn.textContent = 'Suggest';
+            showStepMessage('suggest-message', '');
+            document.getElementById('turn-36-btn').hidden = true;
+        }
+
+        async function suggestCorrection() {
+            dropSuggestion();
+            const request = suggesting = {};
+            suggestBtn.disabled = true;
+            suggestBtn.textContent = 'Calculating';
+            let data;
+            try {
+                const response = await fetch('/api/roi/suggest-view', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ rotation: getTotalRotation() })
+                });
+                data = await response.json();
+            } catch (error) {
+                data = { success: false, message: 'No suggestion. ' + error.message };
+            }
+            if (request !== suggesting) return;  // closed, moved by hand or a new image meanwhile
+            dropSuggestion();
+            suggestBtn.focus({ preventScroll: true });  // a disabled button loses it
+            showStepMessage('suggest-message', data.message, !data.success);
+            if (!data.success) return;
+            setSliders(data.rotation, data.fisheye_correction, [data.tilt_x, data.tilt_y]);
+            document.getElementById('turn-36-btn').hidden = data.direction_sure;
+            clearTimeout(correctionDebounceTimer);
+            fetchCorrectionPreview();
+        }
+
+        /** Turn the image further; lens and tilt stay as they are. */
+        function turnBy(degrees) {
+            if (suggesting) dropSuggestion();
+            const total = getTotalRotation() + degrees;
+            setSliders(total > 180 ? total - 360 : total, parseFloat(fisheyeSlider.value) || 0, getTilt());
+            debouncedCorrectionPreview();
+        }
+
+        const sliderValues = () => [rotationCoarse, rotationFine, fisheyeSlider, ...tiltSliders].map((slider) => Number(slider.value)).join();
 
         function correctionChanged() {
             return sliderValues() !== openedValues;
@@ -1223,54 +1287,39 @@
             const changed = correctionChanged();
             const total = changed || savedRotation === null ? getTotalRotation() : savedRotation;
             const fisheye = changed || savedFisheye === null ? parseFloat(fisheyeSlider.value) || 0 : savedFisheye;
+            const tilt = changed ? getTilt() : savedTilt;
             const btn = document.getElementById('save-rotation-btn');
             btn.disabled = true;
             btn.textContent = 'Saving';
             showStepMessage('rotation-message', '');
+            let problem = 'It is not known whether the correction was saved.';
 
             try {
-                // Save fisheye if non-zero, or delete any previously stored value
-                if (fisheye !== 0) {
-                    const fisheyeResp = await fetch('/api/roi/fisheye', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ fisheye_correction: fisheye })
-                    });
-                    const fisheyeData = await fisheyeResp.json();
-                    if (!fisheyeData.success) {
-                        showStepMessage('rotation-message', 'Not saved. ' + fisheyeData.message, true);
-                        return;
-                    }
-                } else {
-                    // Remove any previously stored fisheye value
-                    const removed = await (await fetch('/api/roi/fisheye', { method: 'DELETE' })).json();
-                    if (!removed.success) {
-                        showStepMessage('rotation-message', 'Not saved. ' + removed.message, true);
-                        return;
-                    }
-                }
-
-                // Save rotation
-                const response = await fetch('/api/roi/rotation', {
+                const response = await fetch('/api/roi/view', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ rotation: total })
+                    body: JSON.stringify({
+                        rotation: Number(total.toFixed(4)), fisheye_correction: fisheye, tilt_x: tilt[0], tilt_y: tilt[1]
+                    })
                 });
                 const data = await response.json();
-
-                if (data.success) {
-                    savedRotation = total;
-                    savedFisheye = fisheye;
-                    if (changed) {
-                        ['markers', 'digits', 'analogs'].filter((step) => saved[step]).forEach((step) => outdated.add(step));
-                        readAllRegions();
-                    }
-                    stepSaved('rotation');
-                } else {
-                    showStepMessage('rotation-message', 'Not saved. ' + data.message, true);
+                if (!data.success) {
+                    showStepMessage('rotation-message', data.message || 'Not saved.', true);
+                    return;
                 }
+                problem = 'The correction is saved, but the regions cannot be shown.';
+                savedRotation = total;
+                savedFisheye = fisheye;
+                savedTilt = tilt;
+                const moved = data.regions === 'moved';
+                if (moved || data.regions === 'check') {
+                    await loadRegions();
+                    readAllRegions();
+                }
+                stepSaved('rotation');
+                if (moved && !activeStep) showHint('The regions were moved along with the image. Check that they fit.');
             } catch (error) {
-                showStepMessage('rotation-message', 'Not saved. ' + error.message, true);
+                showStepMessage('rotation-message', `${problem} Reload the page. ${error.message}`, true);
             } finally {
                 btn.disabled = false;
                 btn.textContent = 'Save correction';
@@ -1279,10 +1328,9 @@
 
         rotationCoarse.addEventListener('input', () => {
             rotationFine.value = 0;
-            updateTotalRotation();
+            sliderMoved();
         });
-        rotationFine.addEventListener('input', updateTotalRotation);
-        fisheyeSlider.addEventListener('input', updateFisheyeValue);
+        [rotationFine, fisheyeSlider, ...tiltSliders].forEach((slider) => slider.addEventListener('input', sliderMoved));
 
         // ============================================================
         // Image Loading
@@ -1324,6 +1372,7 @@
                 const data = await response.json();
 
                 if (data.success) {
+                    dropSuggestion();  // it was for the earlier image
                     showReference(data.reference_image);
                     window.wmCamera?.refresh();
                     loadImage();
@@ -1366,6 +1415,29 @@
         // ============================================================
         // Config Loading
         // ============================================================
+        /** The saved regions, and which of them may not fit the image since the correction was changed. */
+        function takeRegions(data) {
+            if (data.markers && data.markers.length === 2) {
+                saved.markers = data.markers.map(bounds);
+                overlays.markers = saved.markers.map(fromSaved);
+                showMarkerResults();
+            }
+            ['digits', 'analogs'].forEach((step) => {
+                if (!data[step] || !data[step].rois || !data[step].rois.length) return;
+                saved[step] = data[step].rois.map(bounds);
+                overlays[step] = saved[step].map(fromSaved);
+            });
+            outdated.clear();
+            (data.regions_to_check || []).filter((step) => saved[step]).forEach((step) => outdated.add(step));
+        }
+
+        async function loadRegions() {
+            const response = await fetch('/api/roi/config');
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.message);
+            takeRegions(data);
+        }
+
         async function loadConfig() {
             let data;
             try {
@@ -1382,16 +1454,8 @@
             const isNumber = (value) => value !== null && value !== undefined;
             if (isNumber(data.fisheye_correction)) savedFisheye = data.fisheye_correction;
             if (isNumber(data.rotation)) savedRotation = data.rotation;
-            if (data.markers && data.markers.length === 2) {
-                saved.markers = data.markers.map(bounds);
-                overlays.markers = saved.markers.map(fromSaved);
-                showMarkerResults();
-            }
-            ['digits', 'analogs'].forEach((step) => {
-                if (!data[step] || !data[step].rois || !data[step].rois.length) return;
-                saved[step] = data[step].rois.map(bounds);
-                overlays[step] = saved[step].map(fromSaved);
-            });
+            savedTilt = [data.tilt_x || 0, data.tilt_y || 0];
+            takeRegions(data);
             cameraReady = !!data.reference_image;
             showReference(data.reference_image);
             regionsKnown = true;
@@ -1410,6 +1474,9 @@
         });
         document.getElementById('save-rotation-btn').addEventListener('click', saveRotation);
         document.getElementById('reset-rotation-btn').addEventListener('click', resetStep1);
+        suggestBtn.addEventListener('click', suggestCorrection);
+        document.getElementById('turn-180-btn').addEventListener('click', () => turnBy(180));
+        document.getElementById('turn-36-btn').addEventListener('click', () => turnBy(36));
         document.getElementById('save-markers-btn').addEventListener('click', saveMarkers);
         document.getElementById('save-digits-btn').addEventListener('click', saveDigits);
         document.getElementById('save-analogs-btn').addEventListener('click', saveAnalogs);

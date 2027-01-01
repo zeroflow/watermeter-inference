@@ -37,7 +37,7 @@ _OUTDATED = {
     "question": "it is not clear whether the camera was moved",
     "moved": "the camera was moved",
     "shifted": "the picture has shifted",
-    "settings": "rotation or lens were changed",
+    "settings": "rotation, lens or tilt were changed",
     "changing": "the reference image is not known yet",
 }
 _NAN_RESULT = {"class": "NaN", "confidence": 0.0}

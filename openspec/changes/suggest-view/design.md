@@ -148,7 +148,13 @@ A change without any effect on the picture changes no region. Without dial boxes
 
 `regions_to_check`: list of `markers`, `digits`, `analogs`; default and when absent: nothing to check; schema: array of these three words. It is in `config.yaml` because it has to change together with the boxes. Saving or deleting a region removes its entry, and the list goes when it is empty. The ROI page shows these steps with "Check", also after a reload. Readings go on: the numbers can be right, and stopping would be worse than today. Home gets a note, "The boxes may not fit the image", with a link to the ROI page. The status stays as it is; a wrong box shows itself by rejected readings.
 
-If storing a marker image fails, nothing is saved in the config and the owner gets the reason. The alignment then fails closed until the markers are saved again, as today.
+The search for dials runs before the config is locked. While it is locked, the reference image is compared with the one that was searched (time, size, file), and the boxes are read from the config anew. If the image was replaced, or dial boxes were saved meanwhile, the search is repeated, three times at most; then the save is refused and nothing has changed.
+
+If storing a marker image fails, or the config after it, the earlier marker images are put back, nothing is saved and the owner gets the reason. If even that fails, the message says that the markers have to be saved again. If the config is saved but the service cannot take it over completely, the message says so too.
+
+A reading cuts its regions in another thread. It starts this step again if the config or the markers changed meanwhile, so it never mixes old and new values. Until the new config is applied it uses the marker images it already had.
+
+The editor on the Config page still changes the numbers as they are typed. It moves no region and remembers nothing.
 
 ### D7: The page
 
@@ -171,7 +177,7 @@ The button *Suggest* is the first thing in the step "Lens and rotation". In the 
 
 ### D9: In stages
 
-Rotation and lens come first and can be released without tilt. Until tilt exists, a view of more than 2° gets the best values without it, and the sentence "The camera looks at the meter from the side, by about 5°. This cannot be corrected, so mount it straight if you can." The stage for tilt replaces it.
+Calculation, geometry and saving, then tilt and the page. Everything is released together, so there is no version that finds a tilt but cannot correct it.
 
 ## Risks / Trade-offs
 

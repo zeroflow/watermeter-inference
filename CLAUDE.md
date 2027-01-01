@@ -52,7 +52,7 @@ Running the app:
 **Reading pipeline** (`process_reading`, serialized by an asyncio lock):
 1. Trigger: MQTT `trigger_topic`, the cyclic loop, or `POST /api/trigger`.
 2. Fetch from `images.src`: the whole image, or one image per ROI if `images.process_separate`.
-3. `image_pipeline`: fisheye/rotation, then marker alignment, then ROI crop. Alignment **fails closed**. Consecutive failures move the pipeline status through OK → DEGRADED → FAILED → STALE, with an MQTT notification on STALE.
+3. `image_pipeline`: lens/tilt/rotation (`picture_geometry.py`, the only place that corrects an image), then marker alignment, then ROI crop. Alignment **fails closed**. Consecutive failures move the pipeline status through OK → DEGRADED → FAILED → STALE, with an MQTT notification on STALE.
 4. `inference.py`:
    - Digits: an 11-class classifier (`0`–`9` plus `NAN`; it is `NAN`, never `N`).
    - Arrows: a classifier or a single-output regressor (sigmoid·10; not circular). The mode comes from the model's `metadata.json` `training_mode`. Alternatively, `inference.arrows_mode: opencv` uses a classical detector.

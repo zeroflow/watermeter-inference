@@ -878,7 +878,11 @@ def _outdated(doubts: DialDoubts, unit: str) -> Item:
         "question": ("Was the camera moved?", "The new reference image differs from the earlier one.", "Answer"),
         "moved": ("The camera was moved.", "The dials have to be calibrated again.", "Calibrate the dials again"),
         "shifted": ("The reference image has shifted.", "The dials have to be calibrated again.", "Calibrate the dials again"),
-        "settings": ("Rotation or lens were changed.", "The dials have to be calibrated again.", "Calibrate the dials again"),
+        "settings": (
+            "Rotation, lens or tilt were changed.",
+            "The dials have to be calibrated again.",
+            "Calibrate the dials again",
+        ),
     }.get(doubts.outdated, ("The calibration is not used.", "The reference image is being checked.", "See the calibration"))
     text = f"{step} Until then the value can be wrong by 0.1 {unit} or more, and dials can seem to contradict each other."
     if doubts.outdated == "question":
@@ -927,7 +931,7 @@ def _unchecked_regions(config: dict) -> Item | None:
     if not unchecked or (config.get("images") or {}).get("process_separate", False):
         return None
     listed = " and ".join(filter(None, [", ".join(unchecked[:-1]), unchecked[-1]]))
-    text = f"Rotation or lens were changed. Check the {listed}: readings can be wrong or fail until they fit."
+    text = f"Rotation, lens or tilt were changed. Check the {listed}: readings can be wrong or fail until they fit."
     return Item("The boxes may not fit the image.", text, "Check the boxes")
 
 

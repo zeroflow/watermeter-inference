@@ -332,7 +332,7 @@ class CalibrationSession:
                 previous=load_previous(path) if fits else None,
             )
             if camera.picture(self._get_config()) != picture:
-                raise CalibrationError("the reference image, the rotation or the lens changed meanwhile")
+                raise CalibrationError("the reference image, rotation, lens or tilt changed meanwhile")
             worse = None if decided else fits_worse(report)
             if worse:
                 raise CalibrationError(worse)

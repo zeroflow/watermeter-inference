@@ -144,7 +144,7 @@ def test_changed_rotation_is_named(page):
     doc = json.loads((page.meter.root / "cal.json").read_text())
     assert doc["picture"]["view"] == FIRST and page.camera()["state"] == "ok"
     page.meter.config["detection"]["rotation"] = 0.5
-    assert page.camera()["title"] == "Rotation or lens were changed."
+    assert page.camera()["title"] == "Rotation, lens or tilt were changed."
     page.meter.config["detection"]["rotation"] = 0
     assert page.camera()["state"] == "ok"
 

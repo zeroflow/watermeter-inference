@@ -107,6 +107,8 @@ FINITE = WHOLE | {
 }
 # Outside of these the code fails. The limits of the schema are narrower, and values beyond them work.
 RANGES: dict[str, tuple[float, float]] = {
+    "detection.tilt_x": (-30, 30),
+    "detection.tilt_y": (-30, 30),
     "detection.digits.count": (0, math.inf),
     "detection.analogs.count": (0, math.inf),
     "mqtt.port": (1, 65535),

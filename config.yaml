@@ -23,6 +23,11 @@ detection:
     count: 3
     rois: []
   markers: []
+  # Correction of the image, set in the step "Lens and rotation" of the ROI page; 0 if missing:
+  # rotation: 0            # degrees, clockwise
+  # fisheye_correction: 0  # lens, -1 to 1
+  # tilt_x: 0              # degrees, -30 to 30, for a camera that looks at the meter from the side
+  # tilt_y: 0
 
 # Image alignment against the reference frame (fail-closed)
 alignment:

@@ -20,10 +20,13 @@ from ..config_changes import CONFIG_PATH, update_running_config
 from ..health import format_age
 from ..image_pipeline import BrokenImage, decode_image
 from ..inference import get_inference_service
+from ..job_guard import VIEW_SUGGESTION, JobRefused, get_job_guard
+from ..json_files import cause
 from ..opencv_arrows import OpenCVArrowDetector
 from ..picture_geometry import View, correct
 from ..position_utils import region_checked, regions_to_check
 from ..recognition import recognize_image
+from ..training_manager import get_training_manager
 from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch, syntax_error
 from ..view_change import (
     MOVED,
@@ -33,6 +36,8 @@ from ..view_change import (
     ReferenceReplaced,
     change_view,
 )
+from ..view_suggestion import NeedleColour, NoSuggestion, Suggestion, suggest
+from .calibration import calibration_runs
 
 logger = logging.getLogger(__name__)
 
@@ -57,13 +62,21 @@ class FisheyeSubmission(BaseModel):
 class CorrectionPreviewSubmission(BaseModel):
     fisheye_correction: float = 0
     rotation: float = 0
+    tilt_x: float = Field(0, ge=-30, le=30)
+    tilt_y: float = Field(0, ge=-30, le=30)
 
 
-class ViewSubmission(BaseModel):
+class ViewSubmission(CorrectionPreviewSubmission):
     """The whole correction. 0 is no correction."""
 
     rotation: float = Field(0, ge=-360, le=360)
     fisheye_correction: float = Field(0, ge=-1, le=1)
+
+
+class SuggestionRequest(BaseModel):
+    """The rotation shown at the moment: of two results that differ by half a turn, the nearer one is taken."""
+
+    rotation: float = Field(0, ge=-360, le=360)
 
 
 class RoiBounds(BaseModel):
@@ -131,8 +144,8 @@ async def _replace_reference(data: bytes, broken_status: int) -> JSONResponse | 
     except BrokenImage as e:
         reason, status = str(e), broken_status
     except OSError as e:
-        cause = e.strerror or type(e).__name__
-        reason = f"The image could not be stored: {cause}. An existing reference image was kept."
+        problem = e.strerror or type(e).__name__
+        reason = f"The image could not be stored: {problem}. An existing reference image was kept."
         status = 500
     logger.error(reason)
     return JSONResponse({"success": False, "message": reason}, status_code=status)
@@ -171,6 +184,34 @@ def _load_corrected_reference():
     img = correct(img, View.from_config(watermeter_service.get_service().config))
     height, width = img.shape[:2]
     return img, height, width
+
+
+def _view_of(submission: CorrectionPreviewSubmission) -> View:
+    return View(submission.fisheye_correction, submission.tilt_x, submission.tilt_y, submission.rotation)
+
+
+def _preview(view: View) -> JSONResponse:
+    """The reference image with a correction that is not saved. Blocks."""
+    try:
+        if not REFERENCE_PATH.exists():
+            return JSONResponse({"success": False, "message": "No reference image"}, status_code=404)
+        img = cv2.imread(str(REFERENCE_PATH))
+        if img is None:
+            return JSONResponse({"success": False, "message": "Cannot read reference image"}, status_code=500)
+        _, buffer = cv2.imencode(".jpg", correct(img, view), [cv2.IMWRITE_JPEG_QUALITY, 85])
+        encoded = base64.b64encode(buffer).decode("utf-8")
+        return JSONResponse({"success": True, "image": f"data:image/jpeg;base64,{encoded}"})
+    except Exception as e:
+        logger.error(f"Error generating correction preview: {e}")
+        return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
+
+
+def _suggest(rotation: float, colour: NeedleColour) -> Suggestion:
+    """Raises FileNotFoundError without a reference image. Blocks."""
+    image = decode_image(REFERENCE_PATH.read_bytes())
+    if image is None:
+        raise NoSuggestion("No suggestion. The reference image is damaged. Select Reload image.")
+    return suggest(image, rotation, colour)
 
 
 def _apply_markers(config: dict) -> None:
@@ -305,15 +346,14 @@ async def set_image_source(request: Request):
 
 @router.get("/api/roi/corrected-reference-image", tags=["ROI Setup"], summary="Get corrected reference image")
 async def corrected_reference_image():
-    """Return the reference image with all corrections applied (fisheye + rotation with expanded canvas).
+    """Return the reference image with all corrections applied (lens, tilt and rotation, on an expanded canvas).
 
     This is the authoritative corrected image that the frontend displays for ROI selection.
     Coordinates captured on this image match the backend's _load_corrected_reference() output.
     """
     try:
-        img, height, width = _load_corrected_reference()
-
-        _, buffer = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 92])
+        img, _, _ = await asyncio.to_thread(_load_corrected_reference)
+        _, buffer = await asyncio.to_thread(cv2.imencode, ".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])
         return Response(content=buffer.tobytes(), media_type="image/jpeg")
     except FileNotFoundError:
         return JSONResponse({"error": "No reference image found"}, status_code=404)
@@ -358,6 +398,8 @@ async def get_roi_config():
         {
             "fisheye_correction": detection.get("fisheye_correction"),
             "rotation": detection.get("rotation"),
+            "tilt_x": detection.get("tilt_x"),
+            "tilt_y": detection.get("tilt_y"),
             "markers": detection.get("markers"),
             "digits": detection.get("digits"),
             "analogs": detection.get("analogs"),
@@ -368,17 +410,72 @@ async def get_roi_config():
 
 
 @router.post(
+    "/api/roi/suggest-view",
+    tags=["ROI Setup"],
+    summary="Suggest the correction of the image",
+    description="Calculate rotation, lens and tilt from the scale marks in the reference image. Nothing is saved",
+)
+async def suggest_view(request: SuggestionRequest):
+    service = watermeter_service.get_service()
+    if (service.config.get("images") or {}).get("process_separate", False):
+        message = (
+            "The app fetches one image per digit and dial. They are not corrected, so there is nothing to suggest."
+        )
+        return JSONResponse({"success": False, "message": message}, status_code=409)
+    try:
+        if calibration_runs(service):
+            raise JobRefused("The dials are being calibrated. Try again when that is finished", 409)
+        if get_training_manager().busy:
+            raise JobRefused("A training or benchmark is running. Try again when it is finished", 409)
+        with get_job_guard().run(VIEW_SUGGESTION, "A suggestion is being calculated. Wait for it"):
+            found = await asyncio.to_thread(_suggest, request.rotation, NeedleColour.from_config(service.config))
+    except JobRefused as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=e.status_code, headers=e.headers)
+    except FileNotFoundError:
+        return JSONResponse({"success": False, "message": "There is no reference image yet."}, status_code=404)
+    except NoSuggestion as e:
+        logger.info(f"Correction: {e}")
+        return JSONResponse({"success": False, "message": str(e)}, status_code=422)
+    except Exception as e:
+        logger.error(f"Error calculating a suggestion: {e}", exc_info=True)
+        return JSONResponse({"success": False, "message": f"No suggestion. Error: {cause(e)}"}, status_code=500)
+
+    message = [f"Calculated from {found.dials} dials."]
+    if found.tilt_x or found.tilt_y:
+        message.append(f"The camera looks at the meter from the side, by about {found.sideways:.0f}°.")
+    message.append(
+        "Check that the digits are upright and level."
+        if found.direction_sure
+        else "The direction is unsure. Turn the image until the digits are upright."
+    )
+    return JSONResponse(
+        {
+            "success": True,
+            "rotation": found.rotation,
+            "fisheye_correction": found.lens,
+            "tilt_x": found.tilt_x,
+            "tilt_y": found.tilt_y,
+            "direction_sure": found.direction_sure,
+            "message": " ".join(message),
+        }
+    )
+
+
+@router.post(
     "/api/roi/view",
     tags=["ROI Setup"],
     summary="Save the correction of the image",
-    description="Save rotation and lens in one step. Saved regions move along with the image, or have to be checked",
+    description="Save rotation, lens and tilt in one step. Saved regions move along or have to be checked",
 )
 async def save_view(submission: ViewSubmission):
     try:
         regions = await change_view(
             {
                 "rotation": round(submission.rotation, 4),
-                "fisheye_correction": round(submission.fisheye_correction, 4) or None,
+                **{
+                    key: round(getattr(submission, key), 4) or None  # not written if 0
+                    for key in ("fisheye_correction", "tilt_x", "tilt_y")
+                },
             }
         )
     except (ReferenceReplaced, MarkersChanged, NotApplied) as e:
@@ -387,7 +484,7 @@ async def save_view(submission: ViewSubmission):
     except Exception as e:
         reason = config_utils.describe_error(e)
         logger.error(f"Error saving the correction: {reason}")
-        return JSONResponse({"success": False, "message": f"Nothing was changed: {reason}"}, status_code=500)
+        return JSONResponse({"success": False, "message": f"Not saved. Nothing was changed: {reason}"}, status_code=500)
     message = {
         MOVED: "Correction saved. The regions were moved along with the image. Check that they fit.",
         TO_CHECK: "Correction saved. Check the regions.",
@@ -469,54 +566,20 @@ async def fisheye_preview(submission: FisheyeSubmission):
 
     Applies both fisheye correction and rotation so the preview matches the actual pipeline output.
     """
-    try:
-        reference_path = REFERENCE_PATH
-        if not reference_path.exists():
-            return JSONResponse({"success": False, "message": "No reference image"}, status_code=404)
-
-        img = cv2.imread(str(reference_path))
-        if img is None:
-            return JSONResponse({"success": False, "message": "Cannot read reference image"}, status_code=500)
-
-        rotation = 0.0
-        if submission.include_rotation:  # skipped while the rotation itself is adjusted
-            rotation = View.from_config(watermeter_service.get_service().config).rotation
-        img = correct(img, View(lens=submission.fisheye_correction, rotation=rotation))
-
-        _, buffer = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 85])
-        encoded = base64.b64encode(buffer).decode('utf-8')
-        return JSONResponse({"success": True, "image": f"data:image/jpeg;base64,{encoded}"})
-
-    except Exception as e:
-        logger.error(f"Error generating fisheye preview: {e}")
-        return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
+    rotation = 0.0
+    if submission.include_rotation:  # skipped while the rotation itself is adjusted
+        rotation = (watermeter_service.get_service().config.get("detection") or {}).get("rotation") or 0
+    return await asyncio.to_thread(_preview, View(lens=submission.fisheye_correction, rotation=rotation))
 
 
 @router.post("/api/roi/correction-preview", tags=["ROI Setup"], summary="Preview image corrections")
 async def correction_preview(submission: CorrectionPreviewSubmission):
-    """Return the reference image with fisheye and rotation applied as preview.
+    """Return the reference image with lens correction, tilt and rotation applied as preview.
 
     Uses the provided values directly (not from config) so the frontend can
     preview adjustments before saving.
     """
-    try:
-        reference_path = REFERENCE_PATH
-        if not reference_path.exists():
-            return JSONResponse({"success": False, "message": "No reference image"}, status_code=404)
-
-        img = cv2.imread(str(reference_path))
-        if img is None:
-            return JSONResponse({"success": False, "message": "Cannot read reference image"}, status_code=500)
-
-        img = correct(img, View(lens=submission.fisheye_correction, rotation=submission.rotation))
-
-        _, buffer = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 85])
-        encoded = base64.b64encode(buffer).decode('utf-8')
-        return JSONResponse({"success": True, "image": f"data:image/jpeg;base64,{encoded}"})
-
-    except Exception as e:
-        logger.error(f"Error generating correction preview: {e}")
-        return JSONResponse({"success": False, "message": f"Error: {str(e)}"}, status_code=500)
+    return await asyncio.to_thread(_preview, _view_of(submission))
 
 
 @router.post(

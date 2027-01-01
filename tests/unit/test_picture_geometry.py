@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
-from tests.unit.drawn_meter import CENTRES, photo, raw_points
+from tests.unit.drawn_meter import CENTRES, jpeg, photo, raw_points
 from watermeter.image_pipeline import ImagePipeline
 from watermeter.picture_geometry import (
     Geometry,
@@ -79,6 +79,20 @@ def test_tilt_makes_a_side_view_straight():
     ways, true = centres - centres[0], np.array(CENTRES) - CENTRES[0]
     factor = np.hypot(*ways[3]) / np.hypot(*true[3])
     assert np.allclose(ways / factor, true, atol=0.5)
+
+
+def test_the_pipeline_and_its_reference_use_the_tilt(tmp_path):
+    """Readings, calibration, labelling of the archive and the one-shot command all go through the pipeline."""
+    image, view = photo(size=(800, 600)), View(-0.15, 4, -3, 10)
+    detection = {"fisheye_correction": view.lens, "tilt_x": view.tilt_x, "tilt_y": view.tilt_y, "rotation": 10}
+    pipeline = ImagePipeline({"detection": detection, "alignment": {"method": "features"}})
+    assert np.array_equal(pipeline._apply_geometry(image), correct(image, view))
+    pipeline.REFERENCE_PATH = tmp_path / "reference_raw.jpg"
+    pipeline.REFERENCE_PATH.write_bytes(jpeg(image))
+    before = pipeline._get_feature_aligner()
+    assert pipeline._get_feature_aligner() is before
+    pipeline.config = {**pipeline.config, "detection": {**detection, "tilt_x": 5}}
+    assert pipeline._get_feature_aligner() is not before
 
 
 def box(x, y, width=0.15, height=0.2):
