@@ -122,6 +122,7 @@ _HA_ENTITIES = [
         "icon": "mdi:information-outline",
         "entity_category": "diagnostic",
         "device_class": "enum",
+        "state_topic_key": "health",  # the main topic is silent while no image can be read
         "options": [
             "idle",
             "ok",
@@ -133,6 +134,8 @@ _HA_ENTITIES = [
             "timeout",
             "rejected",
             "waiting",
+            "alignment_failed",
+            "inference_failed",
         ],
     },
     {
@@ -161,6 +164,7 @@ _HA_ENTITIES = [
         "icon": "mdi:image-broken-variant",
         "state_class": "measurement",
         "entity_category": "diagnostic",
+        "state_topic_key": "health",
     },
     {
         "object_id": "unlabeled_digits",
@@ -350,6 +354,7 @@ class MqttPublisher:
         self.loop = None
         self._subscriptions: Dict[str, int] = {}  # topic -> QoS on the current connection
         self._subscription_lock = threading.Lock()  # on_connect runs in paho's thread, config changes do not
+        self._last_status: Optional[str] = None  # result of the last finished reading, for the health message
         self._last_state: Optional[Dict] = None  # last state message, also if it could not be sent
         # Availability topic of the current connection. None while publishing is off: such an instance must not
         # mark a publishing instance with the same topics as offline.
@@ -457,8 +462,14 @@ class MqttPublisher:
 
         state = self._meter_state.current_state
         stage = state.get("failure_stage")
+        status = state.get("status", "idle")
+        if status == "processing":  # the timer fell into a reading: the result of the last one still stands
+            status = self._last_status or status
+        self._last_status = status
         payload = {
             **health.as_dict(),
+            "status": status,
+            "consecutive_alignment_failures": state.get("consecutive_alignment_failures", 0),
             "pipeline_status": state.get("pipeline_status", "OK"),
             "last_error": (state.get("failure_detail") or stage) if stage else None,
         }

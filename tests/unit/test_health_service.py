@@ -116,6 +116,22 @@ def test_missing_reference_is_shown_everywhere(service, tmp_path):
     assert sent["problem"] is True and hint in sent["hint"]
 
 
+def test_home_assistant_sees_failed_alignments_and_the_recovery(service):
+    publisher = make_publisher()
+    publisher.start()
+    client = paho.mqtt.client.Client.return_value
+    for _ in range(3):
+        read(service)
+    publisher._meter_state.current_state = service.current_state
+    publisher.publish_health(service.refresh_health())
+    make_succeeding(service)
+    read(service)
+    publisher.publish_health(service.refresh_health())
+    sent = [json.loads(c.args[1]) for c in client.publish.call_args_list if c.args[0] == f"{TOPIC}/health"]
+    assert (sent[0]["status"], sent[0]["consecutive_alignment_failures"]) == ("alignment_failed", 3)
+    assert sent[1]["status"] in ("ok", "warning") and sent[1]["consecutive_alignment_failures"] == 0
+
+
 def test_health_does_not_flap_while_the_next_reading_runs(service):
     """During a reading the status of the previous one stands."""
     service.fetch_whole_image = AsyncMock(return_value=None)

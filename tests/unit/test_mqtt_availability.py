@@ -1,6 +1,8 @@
 """Availability, health messages and identity in Home Assistant (call order; the broker side is checked by a script)."""
 
 import json
+import re
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import paho.mqtt.client
@@ -10,6 +12,7 @@ from watermeter.health import HealthResult
 from watermeter.meter_state import MeterState
 from watermeter.mqtt_publisher import _HA_ENTITIES, MqttPublisher
 
+PACKAGE = Path(__file__).parents[2] / "watermeter"
 TOPIC = "homeassistant/sensor/watermeter/state"
 HEALTH = HealthResult(True, "pipeline_failed", "The camera.", "Check it.", "2026-11-05T12:00:00+01:00", 60)
 
@@ -129,7 +132,7 @@ def test_health_entities(client):
     publisher.publish_discovery()
     configs = {t.split("/")[-2]: p for t, p in discovery(client).items()}
     assert configs["problem"]["expire_after"] == 300
-    for object_id in ("problem", "last_good_reading", "pipeline_status"):
+    for object_id in ("problem", "last_good_reading", "pipeline_status", "status", "consecutive_alignment_failures"):
         assert configs[object_id]["state_topic"] == f"{TOPIC}/health"
     assert "value_json.reason" in configs["problem"]["json_attributes_template"]
     assert "value_json.last_error" in configs["pipeline_status"]["json_attributes_template"]
@@ -146,6 +149,30 @@ def test_health_payload(client):
     assert payload["problem"] is True and payload["reason"] == "pipeline_failed"
     assert payload["last_good_reading"] == HEALTH.last_good_reading
     assert payload["pipeline_status"] == "FAILED" and payload["last_error"] == "low_confidence"
+
+
+def health_sent(client):
+    return [json.loads(p) for t, p, _ in published(client) if t == f"{TOPIC}/health"]
+
+
+def test_status_follows_the_reading_and_keeps_the_last_result_during_the_next(client):
+    publisher = make_publisher()
+    publisher.start()
+    state = publisher._meter_state.current_state
+    for status, failures in (("ok", 0), ("alignment_failed", 7), ("processing", 7), ("ok", 0)):
+        state.update(status=status, consecutive_alignment_failures=failures)
+        publisher.publish_health(HEALTH)
+    sent = [(p["status"], p["consecutive_alignment_failures"]) for p in health_sent(client)]
+    assert sent == [("ok", 0), ("alignment_failed", 7), ("alignment_failed", 7), ("ok", 0)]
+
+
+def test_every_status_is_an_option_of_the_sensor():
+    """Home Assistant refuses a value that is not in the list."""
+    source = "".join((PACKAGE / f).read_text() for f in ("watermeter_service.py", "confirmation.py", "meter_state.py"))
+    lines = re.findall(r'(?:current_state\["status"\] = |"status": )("[a-z_]+".*)', source)
+    used = {word for line in lines for word in re.findall(r'"([a-z_]+)"', line)}
+    options = next(e["options"] for e in _HA_ENTITIES if e["object_id"] == "status")
+    assert {"alignment_failed", "inference_failed", "ok", "warning", "waiting"} <= used <= set(options)
 
 
 # Ids of existing installs: changing one orphans the entity and its history.

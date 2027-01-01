@@ -187,6 +187,7 @@ The app decides once a minute, and after every reading, whether the displayed va
 | Problem | On while the reading cannot be trusted. Attributes: `reason`, `message`, `last_good_reading` |
 | Last Good Reading | When a reading was last accepted (not when the last message was sent) |
 | Pipeline Status | `OK`, `DEGRADED`, `REJECTED`, `FAILED` or `STALE`, with `last_error` as an attribute |
+| Status, Consecutive Alignment Failures | Result of the last reading, for example `ok`, `rejected` or `alignment_failed`, and how many images in a row could not be aligned |
 | MQTT Connected | Disconnected while the service is stopped, crashed or cut off from the broker. All other entities are *unavailable* during that time |
 
 | `reason` | When | Setting |
@@ -229,6 +230,26 @@ A single failed reading already turns the problem sensor on, so let automations 
         title: "Water meter"
         message: "The water meter service has not reported for 10 minutes."
 ```
+
+**A message on your phone.** The app only turns the sensor on, and the meter value simply stays the same, so without an automation a failure is easy to miss. The examples above only show a notification inside Home Assistant. With the Home Assistant app on your phone, one automation covers both cases (replace `your_phone`):
+
+```yaml
+- alias: "Water meter: message on the phone"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.diy_ai_water_meter_problem
+      to: ["on", "unavailable"]
+      for: "00:15:00"
+  actions:
+    - action: notify.mobile_app_your_phone
+      data:
+        title: "Water meter"
+        message: >-
+          {{ state_attr('binary_sensor.diy_ai_water_meter_problem', 'message')
+             or 'The water meter service does not report any more.' }}
+```
+
+**Upgrading.** Earlier versions updated *Status* and *Consecutive Alignment Failures* only when a value was sent, so they still showed `ok` and 0 while no image could be aligned. Ids and history stay. *Status* can now also be `alignment_failed` or `inference_failed`.
 
 For automations on raw MQTT, `<publish_topic>/event` carries one `pipeline_stale` event when the alignment keeps failing and one `pipeline_recovered` event when readings work again.
 

@@ -42,6 +42,17 @@ The system SHALL provide a sensor with the pipeline status and the last error as
 - **WHEN** the pipeline status changes and no reading is accepted
 - **THEN** the sensor changes within about a minute
 
+### Requirement: Result of the last reading
+The sensors for the status and for the alignment failures in a row SHALL follow every reading, also if no value is accepted. Every status the service can have SHALL be one of the options of the status sensor.
+
+#### Scenario: Camera out of place
+- **WHEN** the images can no longer be aligned
+- **THEN** the status sensor shows "alignment_failed" and the other sensor counts the failures, within about a minute
+
+#### Scenario: Health message during a reading
+- **WHEN** the health message is repeated while a reading runs
+- **THEN** the status sensor keeps the result of the last reading
+
 ### Requirement: A hung service is noticed
 The health message SHALL be repeated at least every minute, and the problem sensor SHALL expire if it is not repeated for 5 minutes.
 
