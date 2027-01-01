@@ -16,6 +16,7 @@ The finished code, with the method of D1 and the limits of D2:
 | archive, only the housing visible | 40 | all refused |
 | turned by 10 angles, border black, grey or smeared | 180 | all solved; the right angle in 155, in 25 the direction was unsure and the page says so (24 of them with a smeared border); never a wrong angle that seemed sure |
 | reduced to 1280, 1024, 800, 640 and 320 pixels | 30 | all solved |
+| 45 more images of 1 January, reduced to 640 and 320 pixels | 90 | all solved at 640; 4 of 45 refused at 320 |
 | strong JPEG compression, blur of 3 px, 1.8 times as bright | 24 | all solved |
 | only 2 or 3 of the 4 dials visible | 12 | all solved, two dials less exactly |
 | only 1 dial visible | 6 | all refused |
