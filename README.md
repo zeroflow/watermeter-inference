@@ -546,6 +546,8 @@ GET  /api/status                          Current reading and system state (full
 GET  /api/accepted-reading                Value the next reading is checked against, one decimal per dial, and the suggestion for a correction
 POST /api/trigger                         Trigger an immediate reading cycle
 POST /api/roi/suggest-view                Calculate lens, rotation and tilt from the reference image; saves nothing
+POST /api/roi/find-regions                Calculate the correction and find digits, dials and markers; saves nothing
+POST /api/roi/setup                       Save the correction, markers, digits and dials in one step; what is null stays
 POST /api/roi/view                        Save lens, rotation and tilt in one step, and move the regions along
 POST /api/arrows/calibrate                Calibrate the arrow dials from the raw-image archive
 GET  /api/arrows/calibration              Current arrow calibration and its report

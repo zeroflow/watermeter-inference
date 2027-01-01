@@ -264,6 +264,6 @@ def test_roi_page_is_told_that_the_needle_is_missing(cv2, ca, test_client, monke
         (object(), without_needle(cv2), None),
     ):
         service.get_classifier.return_value = reader
-        monkeypatch.setattr(roi, "_load_corrected_reference", lambda image=image: (image, *image.shape[:2]))
+        monkeypatch.setattr(roi, "_load_corrected_reference", lambda _view, image=image: (image, *image.shape[:2]))
         answer = test_client.post("/api/roi/analog-preview", json=everything).json()
         assert answer.get("no_needle") is expected and base64.b64decode(answer["image_base64"])

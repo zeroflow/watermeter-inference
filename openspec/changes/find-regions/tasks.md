@@ -17,9 +17,9 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 3. Search on the server (D8, D10)
 
-- [ ] 3.1 `POST /api/roi/find-regions`. Verify: full result, every row of the table in D8 with its text, given correction, every refusal of `suggest-view`, and that the health page answers during a run
-- [ ] 3.2 The two previews accept a correction. Verify: same values as after saving, and unchanged without it
-- [ ] 3.3 README: routes
+- [x] 3.1 `POST /api/roi/find-regions`. Verify: full result, every row of the table in D8 with its text, given correction, every refusal of `suggest-view`, and that the health page answers during a run
+- [x] 3.2 The two previews accept a correction. Verify: same values as after saving, and unchanged without it
+- [x] 3.3 README: routes
 
 ## 4. Page (D6)
 
