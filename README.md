@@ -88,9 +88,22 @@ Home, the last page of the setup and the model list on the Training page say whe
 - **What stays uncertain.** If at least 1 m³ flowed while the app was off, a digit that is one too low can fit the last value exactly. So compare the value with the meter until your own model is active.
 - **A meter without dials** counts in whole units. There, one unit up counts as use, although it can be a misread digit.
 
+### Finding the Regions
+
+In the setup, the step *Find regions* comes after the camera. *Find regions* corrects the image and looks for the digits, the dials and two markers. The page then shows every box with its name. Nothing is saved, and no reading changes, before you select *Save all*.
+
+- **Compare with your meter.** The page says how many digits and dials it found. It cannot know whether one is missing.
+- **Digits.** *Start here* and *End here* choose the first and the last digit that is read. Take all whole cubic metres; leading zeros do no harm.
+- **Dials.** A1 is the dial marked x0.1, A2 the one marked x0.01, and so on. The app suggests an order but cannot read the print. If the names are wrong, select *This is A1* at the right dial, or *Number them myself*. A wrong order gives a wrong value that looks right.
+- **Something missing or wrong?** Every box can be removed, added or drawn. If only a part was found, *Save these* saves it, and the other steps stay open.
+- **By hand.** *Set up by hand* goes through the steps without the search. After saving, every box can still be moved by single pixels in its own step.
+- **Later, for example after moving the camera:** open *Find regions* on the ROI page, select *Reload image* there, then *Find regions*. For each kind, the page says whether your saved boxes fit this image. If they fit, they are kept unless you choose otherwise. New dial boxes, and a changed correction, need a [new calibration](#calibrating-the-dials). A running collection goes on.
+- **What it needs.** For the dials the same as [*Suggest*](#lens-rotation-and-tilt). For the digits: each one in a window of its own that is darker than the face around it, at least three in a row. A meter whose digits share one long window is not recognised; draw the boxes then. Without dials the correction is not calculated, so the digits have to be level in the image already.
+- **What it was tested with.** One type of meter with five digits and four dials, in five camera views, and drawn meters. With other meters, look closely.
+
 ### Lens, Rotation and Tilt
 
-The digits have to stand upright and level in the image before the regions are drawn. In the step *Lens and rotation* of the ROI page, *Suggest* calculates the correction from the scale marks of the dials. It works before any region is drawn. The result is only shown on the sliders and in the image. Nothing is saved before you select *Save correction*, and every value can still be changed by hand.
+The digits have to stand upright and level in the image before the regions are drawn. [*Find regions*](#finding-the-regions) does this by itself. To change only the correction: in the step *Lens and rotation* of the ROI page, *Suggest* calculates the correction from the scale marks of the dials. It works before any region is drawn. The result is only shown on the sliders and in the image. Nothing is saved before you select *Save correction*, and every value can still be changed by hand.
 
 - **What it needs.** At least two dials with ten marks from 0 to 9, visible, lit and sharp, with needles in the colour that is set for them (red unless you changed `inference.opencv_arrows`). If the marks do not give a clear result, nothing is suggested and the page says what is missing. Set the values by hand then. A meter without dials gets no suggestion.
 - **What it was tested with.** One type of meter in five camera views, and drawn dials. With other meters, look closely at the preview.
@@ -351,7 +364,7 @@ If the stored value is wrong, right readings are rejected. Home then says "The c
 
 With `alignment.method: features`, the setting of new installs, every camera image is aligned with the reference image, the picture on which the regions were drawn. It is stored as `reference_raw.jpg` in the data directory. If it is missing, damaged or shows too little detail, no value is accepted, because the digits could be cut out at the wrong place. The last accepted value stays. If two markers with their images exist, they are used instead.
 
-- **Repair.** Open the ROI page, click *Reload image*, and check that every region still fits. Draw the regions again if the camera has moved since they were set. The next reading then works without a restart. While the reference image is missing, Home opens the ROI page.
+- **Repair.** Open the ROI page, click *Reload image*, and check that every region still fits. If the camera has moved since they were set, [find them again](#finding-the-regions). The next reading then works without a restart. While the reference image is missing, Home opens the ROI page.
 - **Reading without alignment.** Set `alignment.method: template` and remove the markers under `detection.markers`. The regions then only fit as long as the camera does not move at all.
 - **A new reference image** replaces the old one only if the camera sent a complete image and it could be stored.
 
@@ -687,7 +700,9 @@ watermeter/
 ├── image_pipeline.py         # Image preprocessing pipeline
 ├── picture_geometry.py       # Correction of the image (lens, tilt, rotation), and where a point goes
 ├── view_suggestion.py        # Calculates the correction from the scale marks of the dials
-├── view_change.py            # Saves a correction and moves the regions along
+├── view_change.py            # Saves a correction, new regions or both, and moves kept regions along
+├── region_search.py          # Finds digits, dials and markers in the corrected reference image
+├── region_result.py          # Compares them with the saved regions, and the texts about it
 ├── rate_tracker.py           # Flow rate tracking
 ├── leak_detector.py          # Leak detection logic
 ├── meter_state.py            # Meter state dataclass

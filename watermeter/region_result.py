@@ -95,7 +95,7 @@ def _dials(found: list[dict], saved: list[dict], fits: bool, check: bool) -> Kin
     elif saved:
         text = _misfit_text("dials")
     else:
-        text = "A1 is the dial marked x0.1."
+        text = "Compare the names with the print on the meter."
     return Kind(found, saved, bool(saved) and (len(found) < len(saved) or (fits and not check)), text)
 
 

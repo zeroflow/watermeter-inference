@@ -77,7 +77,7 @@
         }
 
         const overlays = {
-            mode: null,  // 'marker_select', 'digit_select', 'analog_select', null
+            mode: null,  // 'marker_select', 'digit_select', 'analog_select', 'find_select' (find-regions.js), null
             correctionStep: false,
             correctionClick: null,  // {x, y} in canvas pixels when user clicks during correctionStep
             mouse: { x: null, y: null, active: false },
@@ -112,6 +112,7 @@
                 button.setAttribute('aria-pressed', String(drawing));
             });
             if (!mode) showHint('');
+            window.wmFind?.modeChanged(mode);
             render();
         }
 
@@ -162,7 +163,7 @@
             overlays.mouse.active = true;
 
             // Update drag end if dragging
-            if ((overlays.mode === 'marker_select' || overlays.mode === 'digit_select' || overlays.mode === 'analog_select') && overlays.dragStart) {
+            if (overlays.mode && overlays.dragStart) {
                 overlays.dragEnd = { x: coords.x, y: coords.y };
             }
 
@@ -175,7 +176,7 @@
         });
 
         canvas.addEventListener('pointerdown', function(event) {
-            if (overlays.mode !== 'marker_select' && overlays.mode !== 'digit_select' && overlays.mode !== 'analog_select') return;
+            if (!overlays.mode) return;
             if (!imageLoaded || !event.isPrimary || event.button !== 0) return;
             canvas.setPointerCapture(event.pointerId);  // the drag may end outside the image
             const coords = getCanvasCoordinates(event);
@@ -195,8 +196,7 @@
         });
 
         canvas.addEventListener('pointerup', function(event) {
-            if (!overlays.dragStart) return;
-            if (overlays.mode !== 'marker_select' && overlays.mode !== 'digit_select' && overlays.mode !== 'analog_select') return;
+            if (!overlays.dragStart || !overlays.mode) return;
 
             overlays.dragEnd = getCanvasCoordinates(event);
 
@@ -229,6 +229,10 @@
             const normW = pixelToShare(Math.round(width), canvas.width);
             const normH = pixelToShare(Math.round(height), canvas.height);
 
+            if (overlays.mode === 'find_select') {
+                window.wmFind.drawn({ x: normX, y: normY, width: normW, height: normH });
+                return;
+            }
             if (overlays.mode === 'marker_select') {
                 currentIdx = overlays.selectingMarkerIndex;
                 overlays.markers[currentIdx] = {
@@ -353,8 +357,8 @@
             ctx.restore();
         }
 
-        /** Outline and name of a region; the regions of the open step are filled too. */
-        function drawBox(region, label, active, drawAlignmentHelpers = false) {
+        /** Outline and name of a region; the regions of the open step are filled too. Dashed: it is not used. */
+        function drawBox(region, label, active, drawAlignmentHelpers = false, dashed = false) {
             const x = region.x * canvas.width;
             const y = region.y * canvas.height;
             const w = region.width * canvas.width;
@@ -368,7 +372,7 @@
                 ctx.fillStyle = OVERLAY_FILL;
                 ctx.fill();
             }
-            strokeOutlined(2, false);
+            strokeOutlined(dashed ? 1 : 2, dashed);
 
             // Circle and cross for the alignment of a dial
             if (drawAlignmentHelpers) {
@@ -381,6 +385,11 @@
                 ctx.moveTo(cx, y + 2);
                 ctx.lineTo(cx, y + h - 2);
                 strokeOutlined(1, true);
+            }
+
+            if (!label) {
+                ctx.restore();
+                return;
             }
 
             // The name stands above the region, or below it at the upper edge, so that it covers nothing inside
@@ -413,7 +422,8 @@
                 ['digits', overlays.digits, 'D', false],
                 ['analogs', overlays.analogs, 'A', true]
             ].sort((a, b) => (a[0] === activeStep) - (b[0] === activeStep));
-            layers.forEach(([step, regions, letter, dial]) => {
+            if (window.wmFind?.reviewing) window.wmFind.paint();
+            else layers.forEach(([step, regions, letter, dial]) => {
                 const active = step === activeStep;
                 regions.forEach((region, i) => {
                     if (region.defined) drawBox(region, `${letter}${i + 1}`, active, dial && active);
@@ -677,7 +687,7 @@
         }
 
         /** Ask the server what it reads in a region. An answer to an older drawing is dropped. */
-        async function readRegion(regions, index, url, show) {
+        async function readRegion(regions, index, url, show, extra = {}) {
             const region = regions[index];
             if (!region || !region.defined) return;
             const request = region.request = {};
@@ -689,7 +699,7 @@
                 const response = await fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(bounds(region))
+                    body: JSON.stringify({ ...bounds(region), ...extra })
                 });
                 const data = await response.json();
                 if (!current()) return;
@@ -908,6 +918,7 @@
         // ============================================================
         const STEPS = [
             ['camera', 'step-image-source', 'Camera'],
+            ['find', 'step-find', 'Find regions'],  // find-regions.js
             ['rotation', 'step-rotation', 'Lens and rotation'],
             ['markers', 'step-markers', 'Markers'],
             ['digits', 'step-digits', 'Digits'],
@@ -921,6 +932,7 @@
         let cameraReady = false;      // there is a reference image
         let regionsKnown = false;     // the saved regions have arrived
         let mqttState = null;         // from mqtt-config.js
+        let byHand = false;           // the owner goes through the steps without the search
         let userActed = false;        // the page no longer opens a step by itself
         let arrowsMode = document.getElementById('arrows-mode-select').value;
         const saved = { markers: null, digits: null, analogs: null };  // as in the configuration
@@ -931,6 +943,7 @@
 
         function isSaved(step) {
             if (step === 'camera') return cameraReady;
+            if (step === 'find') return byHand || !!(saved.markers || saved.digits || saved.analogs);
             if (step === 'rotation') return savedRotation !== null;
             if (step === 'mqtt') return !mqttState || mqttState.done;
             return saved[step] !== null;
@@ -938,10 +951,11 @@
 
         const isDone = (step) => isSaved(step) && !outdated.has(step);
 
-        /** The unfinished step that has to come first, or null. MQTT and the camera never wait. */
+        /** The unfinished step that has to come first, or null. MQTT and the camera never wait, and none for the search. */
         function waitsFor(step) {
+            if (step === 'find') return cameraReady ? null : 'camera';
             if (step === 'camera' || step === 'mqtt' || isDone(step)) return null;
-            return ORDER.slice(0, ORDER.indexOf(step)).find((earlier) => !isDone(earlier)) || null;
+            return ORDER.slice(0, ORDER.indexOf(step)).find((earlier) => earlier !== 'find' && !isDone(earlier)) || null;
         }
 
         function updateSteps() {
@@ -960,15 +974,15 @@
                 const waiting = waitsFor(step);
                 const locked = !active && (blocked || waiting !== null);
                 const item = document.getElementById(section);
-                item.dataset.state = active ? 'active' : locked ? 'locked' : isDone(step) ? 'done' : 'open';
+                item.dataset.state = active ? 'active' : locked ? 'locked' : isDone(step) && step !== 'find' ? 'done' : 'open';
                 if (active) item.setAttribute('aria-current', 'step');
                 else item.removeAttribute('aria-current');
 
                 document.getElementById(`${step}-edit`).hidden = !active;
-                document.getElementById(`${step}-result`).hidden = active || locked || !isSaved(step);
+                document.getElementById(`${step}-result`).hidden = active || locked || !isSaved(step) || step === 'find';
                 const change = document.getElementById(`${step}-change`);
                 change.hidden = active || locked;
-                change.textContent = outdated.has(step) ? 'Check' : isSaved(step) ? 'Change' : 'Start';
+                change.textContent = outdated.has(step) ? 'Check' : isSaved(step) && step !== 'find' ? 'Change' : 'Start';
                 document.querySelector(`[data-cancel="${step}"]`).hidden = !isDone(step);
 
                 const note = document.getElementById(`${step}-note`);
@@ -988,6 +1002,7 @@
             }
             if (step === 'rotation') return correctionChanged();
             if (step === 'mqtt') return MqttConfig.hasDraft();
+            if (step === 'find') return !!window.wmFind?.reviewing;
             const drawn = overlays[step].filter((r) => r.defined).map(bounds);
             return JSON.stringify(drawn) !== JSON.stringify((saved[step] || []).map(bounds));
         }
@@ -999,7 +1014,7 @@
                 showStepMessage('image-source-status', '');
             } else if (step === 'mqtt') {
                 MqttConfig.discard();
-            } else if (step !== 'rotation') {  // the sliders are set when the step opens
+            } else if (step !== 'rotation' && step !== 'find') {  // they are set when the step opens
                 showStepMessage(`${step}-message`, '');
                 overlays[step] = (saved[step] || []).map(fromSaved);
                 while (step === 'markers' && overlays.markers.length < 2) overlays.markers.push(emptyRegion());
@@ -1012,6 +1027,7 @@
         function leaveStep() {
             const step = activeStep;
             activeStep = null;
+            if (step === 'find') window.wmFind?.close();
             if (step === 'rotation') {
                 clearTimeout(correctionDebounceTimer);
                 dropSuggestion();
@@ -1026,6 +1042,7 @@
         function enterStep(step, moveFocus) {
             activeStep = step;
             if (step === 'rotation') showCorrection();
+            if (step === 'find') window.wmFind?.open();
             updateSteps();
             if (moveFocus) document.getElementById(`${step}-title`).focus({ preventScroll: false });
             if (step === 'markers') {
@@ -1043,6 +1060,13 @@
                 else updateAnalogBoxes();
             }
             render();
+        }
+
+        /** Leave the search for the first unfinished step. */
+        function setUpByHand() {
+            byHand = true;
+            leaveStep();
+            enterStep(ORDER.find((step) => !isDone(step) && !waitsFor(step)) || 'rotation', true);
         }
 
         /** The buttons Change, Start and Check. */
@@ -1363,13 +1387,14 @@
             const time = document.getElementById('reference-time');
             time.setAttribute('datetime', info.taken_at);
             time.textContent = window.wmTime.format(info.taken_at) || info.taken_at;
-            document.getElementById('reference-age-text').textContent = info.age;
+            ['reference-age-text', 'find-age'].forEach((id) => { document.getElementById(id).textContent = info.age; });
         }
 
         async function fetchAndReload() {
-            const label = reloadBtn.querySelector('span');
-            reloadBtn.disabled = true;
-            label.textContent = 'Loading';
+            const buttons = [reloadBtn, document.getElementById('find-reload-btn')];
+            const label = (text) => buttons.forEach((button) => { button.querySelector('span').textContent = text; });
+            buttons.forEach((button) => { button.disabled = true; });
+            label('Loading');
             showLoading('Fetching a new image from the camera');
 
             try {
@@ -1378,6 +1403,7 @@
 
                 if (data.success) {
                     dropSuggestion();  // it was for the earlier image
+                    window.wmFind?.imageReplaced();
                     showReference(data.reference_image);
                     window.wmCamera?.refresh();
                     loadImage();
@@ -1388,8 +1414,8 @@
             } catch (error) {
                 showLoading('The image could not be loaded: ' + error.message, true);
             } finally {
-                reloadBtn.disabled = false;
-                label.textContent = 'Reload image';
+                buttons.forEach((button) => { button.disabled = false; });
+                label('Reload image');
             }
         }
 

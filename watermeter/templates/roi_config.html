@@ -97,6 +97,71 @@
                     </div>
                 </li>
 
+                <li id="step-find" class="roi-step">
+                    {{ step_head('find', 'Find regions') }}
+                    <div id="find-result" hidden></div>
+                    <div id="find-edit" class="step-edit" hidden>
+                        <div id="find-start" class="step-fields">
+                            <p id="find-hint" class="wm-muted">The app corrects the image and looks for digits, dials and markers. Nothing is saved before you confirm.</p>
+                            <div id="find-moved" class="step-fields" hidden>
+                                <p>The image is <span id="find-age"></span> old. Was the camera moved since? Reload the image first.</p>
+                                <div class="step-actions">
+                                    <button type="button" id="find-reload-btn" class="wm-btn">{{ icons.icon('refresh-cw') }} <span>Reload image</span></button>
+                                </div>
+                            </div>
+                            <p id="find-message" role="status"></p>
+                            <div class="step-actions">
+                                <button type="button" id="find-btn" class="wm-btn primary" aria-describedby="find-hint">Find regions</button>
+                                <button type="button" id="find-hand-btn" class="wm-btn">Set up by hand</button>
+                                <button type="button" class="wm-btn" data-cancel="find">Cancel</button>
+                            </div>
+                        </div>
+                        <div id="find-review" class="step-fields" hidden>
+                            <p id="find-summary" role="status" tabindex="-1"></p>
+                            <div class="step-actions">
+                                <button type="button" id="find-turn-180-btn" class="wm-btn">Turn by 180&deg;</button>
+                                <button type="button" id="find-turn-36-btn" class="wm-btn" hidden>Turn by 36&deg;</button>
+                            </div>
+                            <p id="find-news" role="status"></p>
+                            {% for kind, title in (('digits', 'Digits'), ('analogs', 'Dials'), ('markers', 'Markers')) %}
+                            <section class="step-fields" aria-labelledby="find-{{ kind }}-title">
+                                <h3 id="find-{{ kind }}-title" tabindex="-1">{{ title }}</h3>
+                                <p id="find-{{ kind }}-text"></p>
+                                <div id="find-{{ kind }}-choice" class="wm-choices" role="radiogroup" aria-labelledby="find-{{ kind }}-title" hidden>
+                                    <label class="wm-check"><input type="radio" name="find-{{ kind }}" id="find-{{ kind }}-mine"> Keep mine</label>
+                                    <label class="wm-check"><input type="radio" name="find-{{ kind }}" id="find-{{ kind }}-found"> Use the found ones</label>
+                                </div>
+                                {% if kind == 'analogs' %}
+                                <p id="find-analogs-help" class="wm-muted" hidden>A1 is the dial marked x0.1, A2 the one marked x0.01, and so on.</p>
+                                {% endif %}
+                                <ol id="find-{{ kind }}-list" class="find-list"></ol>
+                                <div id="find-{{ kind }}-actions" class="step-actions">
+                                    {% if kind == 'digits' %}
+                                    <button type="button" id="find-add-left-btn" class="wm-btn small">Add on the left</button>
+                                    <button type="button" id="find-add-right-btn" class="wm-btn small">Add on the right</button>
+                                    <button type="button" id="find-draw-digits-btn" class="wm-btn small">Draw a digit</button>
+                                    {% elif kind == 'analogs' %}
+                                    <button type="button" id="find-number-btn" class="wm-btn small">Number them myself</button>
+                                    <button type="button" id="find-draw-analogs-btn" class="wm-btn small">Draw a dial</button>
+                                    {% else %}
+                                    <button type="button" id="find-draw-m1-btn" class="wm-btn small">Draw M1</button>
+                                    <button type="button" id="find-draw-m2-btn" class="wm-btn small">Draw M2</button>
+                                    {% endif %}
+                                </div>
+                            </section>
+                            {% endfor %}
+                            <p id="find-calibrate" class="wm-muted" hidden>After saving, the dials have to be calibrated again.</p>
+                            <p class="wm-muted">You can move each box by single pixels afterwards, in the steps below.</p>
+                            <p id="find-why" role="status"></p>
+                            <p id="find-save-message" role="status"></p>
+                            <div class="step-actions">
+                                <button type="button" id="find-save-btn" class="wm-btn primary" aria-describedby="find-why">Save all</button>
+                                <button type="button" id="find-cancel-btn" class="wm-btn">Cancel</button>
+                            </div>
+                        </div>
+                    </div>
+                </li>
+
                 <li id="step-rotation" class="roi-step">
                     {{ step_head('rotation', 'Lens and rotation') }}
                     <p id="rotation-result" class="step-result wm-num" hidden></p>
@@ -336,6 +401,7 @@
 
     <script src="/static/camera-position.js?v={{ build_id() }}"></script>
     <script src="/static/roi-config.js?v={{ build_id() }}"></script>
+    <script src="/static/find-regions.js?v={{ build_id() }}"></script>
     <script src="/static/mqtt-config.js?v={{ build_id() }}"></script>
 </body>
 </html>

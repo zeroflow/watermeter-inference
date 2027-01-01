@@ -23,9 +23,9 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 4. Page (D6)
 
-- [ ] 4.1 Step, search, check list and save in `static/find-regions.js`, with the choice between saved and found. Verify with JavaScript tests: nothing saved before *Save all*, no kind saved that was not in the list, *Reload image* in the step does what the other one does, fewer dials than saved, first and last digit, A1, own numbering, remove, add, draw, late answer dropped, Cancel, next step, *Set up by hand*
+- [x] 4.1 Step, search, check list and save in `static/find-regions.js`, with the choice between saved and found. Verify with JavaScript tests: nothing saved before *Save all*, no kind saved that was not in the list, *Reload image* in the step does what the other one does, fewer dials than saved, first and last digit, A1, own numbering, remove, add, draw, late answer dropped, Cancel, next step, *Set up by hand*
 - [ ] 4.2 Look and access. Verify: keyboard only, announcements, no inline script or style, 1280 and 360 px in light and dark
-- [ ] 4.3 README: setup, after moving the camera, what it was tested with
+- [x] 4.3 README: setup, after moving the camera, what it was tested with
 
 ## 5. Check of the whole
 

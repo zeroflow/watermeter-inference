@@ -315,7 +315,7 @@ def test_nothing_saved(wheels, expected):
     kinds = compare({}, found(digits=row), nothing)
     assert (kinds["digits"]["first"], kinds["digits"]["last"]) == expected
     assert not any(kind["keep"] for kind in kinds.values())
-    assert kinds["analogs"]["text"] == "A1 is the dial marked x0.1."
+    assert kinds["analogs"]["text"] == "Compare the names with the print on the meter."
     assert "Draw them" in compare({}, Regions(), nothing)["digits"]["text"]
 
 

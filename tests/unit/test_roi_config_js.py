@@ -21,3 +21,13 @@ def test_overlapping_image_loads_keep_the_saved_view():
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "roi image loads: all checks passed" in result.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_find_regions():
+    """The step "Find regions": what is shown, named, drawn and saved, and what is not."""
+    result = subprocess.run(
+        ["node", "tests/unit/js/find_regions_check.js"], cwd=ROOT, capture_output=True, text=True, timeout=30
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "find regions: all checks passed" in result.stdout
