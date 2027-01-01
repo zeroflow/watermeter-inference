@@ -106,7 +106,7 @@ Above 0.25 % the calibration no longer matches the picture, whether the camera w
 
 The cost: after a shift of 8 px the dials are read without calibration for some minutes, although the calibration would have been only 0.1 off. Uncalibrated dials of this meter contradict each other by 0.2 on average. But that state is flagged, and the other is not. The alternative, to go on with the calibration until the answer, would leave 0.3 or more at 16 px.
 
-If no calibration and no collected images exist, nothing depends on the answer. Then nothing is asked, and "unclear" counts as moved.
+The app asks only about a position that the calibration or the collected images belong to. Otherwise nothing depends on the answer, and "unclear" counts as moved. This is also so after a move that was noticed: a dark image then raises no question about the earlier position.
 
 ### D4: What is stored where
 
@@ -126,7 +126,7 @@ If no calibration and no collected images exist, nothing depends on the answer. 
 The other files only name the view they belong to, and keep their one writer:
 
 - `arrow_calibration.json`: `picture` with `view`, `rotation` and `fisheye`.
-- `calibration_collection.json`: `view` for the collected images, and `view` in each entry of `pending_overrides`.
+- `calibration_collection.json`: `view` for the collected images, and `picture` in each entry of `pending_overrides`, because a centre depends on rotation and lens too.
 
 A missing name means the view `first`, which is the reference at the time of the update. A missing `rotation` or `fisheye` is not checked.
 
@@ -144,9 +144,10 @@ Archive names carry the local time of the container. `since` is stored with its 
 
 1. Without a reference image: nothing. The first one becomes the view `first`.
 2. Otherwise the present reference becomes `first`, and everything stored belongs to it. So every calibration that works today goes on, whatever was done before.
-3. Three collected images (first, middle, last) are compared with the reference. If every comparison that gives a result says "moved", the collected images count as outdated. The same with three archived images from before the reference: then `since` is the time of the reference. "Unclear" changes nothing here, and nothing is asked.
+3. Three collected images (first, middle, last) are compared with the reference. If every comparison that gives a result says "moved", the collected images count as outdated. This is left out while a collection is running: it goes on, and its images belong to `first`.
+4. Up to nine archived images from before the reference, spread over the whole time, are compared with it. If any of them says "moved", `since` is the time of the reference. One is enough: the archive can also hold images of the housing, and the last ones before the reference can already show the present position, as they do in the install of the report. "Unclear" changes nothing here, and nothing is asked.
 
-Step 3 gives the install of the report the right message after the update. It takes about 3 s once, in a thread and before the first reading. If it fails, step 2 holds.
+Steps 3 and 4 give the install of the report the right message after the update. They take about 5 s once, in a thread and before the first reading. If they fail, step 2 holds.
 
 If `/data` cannot be written, everything counts as `first`, and the log says so.
 

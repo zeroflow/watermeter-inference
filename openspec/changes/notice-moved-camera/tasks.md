@@ -4,8 +4,8 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 1. Comparison (D1)
 
-- [ ] 1.1 `feature_alignment.py`: estimate without the limits of `align()`, whose results stay the same. Verify with the present tests of the alignment
-- [ ] 1.2 `camera_position.py`: shift of two raw images and the three results. Verify with synthetic pictures: same picture with noise and other light, 0.2 %, 0.5 %, 1.9 %, 2.2 %, turned by 137 and 180 degrees, mirrored, other size, upright format, black, broken, too few features
+- [x] 1.1 `feature_alignment.py`: estimate without the limits of `align()`, whose results stay the same. Verify with the present tests of the alignment
+- [x] 1.2 `camera_position.py`: shift of two raw images and the three results. Verify with synthetic pictures: same picture with noise and other light, 0.2 %, 0.5 %, 1.9 %, 2.2 %, turned by 137 and 180 degrees, mirrored, other size, upright format, black, broken, too few features
 
 ## 2. State (D2, D4, D5, D6)
 
