@@ -61,7 +61,7 @@ class Picture(NamedTuple):
         return cls(str(raw.get("view") or FIRST), raw.get("rotation"), raw.get("fisheye"))
 
 
-# A reading during which the picture changed: no calibration fits it
+# While a reference image is replaced, or if the stored state is lost: no calibration fits
 CHANGING = Picture("changing")
 
 
@@ -135,6 +135,7 @@ class CameraPosition:
         self._lock = threading.RLock()  # held while a reference is compared and stored
         self._loaded: dict | None = None  # replaced as a whole, so it can be read without the lock
         self._damaged = False
+        self._storing = False
 
     # ----- State -----
 
@@ -188,11 +189,18 @@ class CameraPosition:
 
     def picture(self, config: dict) -> Picture:
         """What a calibration has to be made for so that it fits now."""
+        if self._storing:
+            return CHANGING
         detection = config.get("detection") or {}
         return Picture(self.view, float(detection.get("rotation") or 0), float(detection.get("fisheye_correction") or 0))
 
     def mismatch(self, made_for: Picture, now: Picture) -> str:
-        """Why a calibration does not fit: "question", "moved", "shifted", "settings", or nothing if it does."""
+        """Why a calibration does not fit: "question", "moved", "shifted", "settings", or nothing if it does.
+
+        "changing" while nobody knows, see CHANGING.
+        """
+        if now.view == CHANGING.view:
+            return "changing"
         if made_for.view != now.view:
             if self._state["question"]:
                 return "question"
@@ -313,8 +321,9 @@ class CameraPosition:
             damaged = self._damaged
             taken = self._clock()
             state = self._rebuilt(data, taken) if self._is_lost() else self._judge(data, in_use, taken)
-            self._save(state)
+            self._storing = True  # a reading in between could be aligned with the old image
             try:
+                self._save(state)
                 store()
             except BaseException:
                 self._loaded, self._damaged = before, damaged
@@ -323,6 +332,8 @@ class CameraPosition:
                         self._save(before)
                 self._clean_up()
                 raise
+            finally:
+                self._storing = False
             self._clean_up()
 
     def answer(self, moved: bool, about: str | None = None) -> bool:

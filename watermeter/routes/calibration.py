@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .. import config_utils, watermeter_service
-from ..archive_labels import get_archive_labels
+from ..archive_labels import frames_since_move, get_archive_labels
 from ..arrow_calibration import (
     CalibrationError,
     _same_roi,
@@ -20,6 +20,7 @@ from ..arrow_calibration import (
     decode_image,
     encode_jpeg,
     fits_worse,
+    load_picture,
     load_pivot_overrides,
     load_previous,
     render_overlay,
@@ -31,8 +32,10 @@ from ..calibrated_arrows import (
     compare_readings,
     dial_doubts,
     matching_dial,
+    outdated_because,
 )
 from ..calibration_session import ROI_ID_RE, SessionBusy, SessionError
+from ..camera_position import QUESTION_OPEN, get_camera_position
 from ..inference import get_inference_service
 from ..job_guard import JobRefused
 from ..recognition import RecognitionHangs
@@ -69,8 +72,12 @@ async def calibrate_arrows(request: Optional[CalibrateRequest] = None):
         get_archive_labels().refuse_others()
     except JobRefused as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=e.status_code)
+    camera = get_camera_position()
+    if camera.question:
+        return JSONResponse({"success": False, "message": QUESTION_OPEN}, status_code=409)
     async with _calibration_lock:
-        config = watermeter_service.get_service().config
+        service = watermeter_service.get_service()
+        config, picture = service.config, camera.picture(service.config)
         try:
             path = calibration_path(config)
         except ValueError as e:
@@ -78,11 +85,24 @@ async def calibrate_arrows(request: Optional[CalibrateRequest] = None):
         archive_dir = Path(config.get("alignment", {}).get("archive_dir", "/data/raw_archive"))
         max_frames = (request or CalibrateRequest()).max_frames
         try:
-            overrides = load_pivot_overrides(path)  # manual pivots set in the calibration tab survive
-            previous = load_previous(path)
+            made_for = load_picture(path)
+            fits = made_for is not None and not camera.mismatch(made_for, picture)
+            overrides = load_pivot_overrides(path) if fits else {}  # manual pivots of this picture survive
+            previous = load_previous(path) if fits else None
+            only = {}
+            if camera.since:
+                only["files"] = (await asyncio.to_thread(frames_since_move, config))[0]
             dials, report = await asyncio.to_thread(
-                calibrate_from_archive, config, archive_dir, max_frames, pivot_overrides=overrides, previous=previous
+                calibrate_from_archive,
+                config,
+                archive_dir,
+                max_frames,
+                pivot_overrides=overrides,
+                previous=previous,
+                **only,
             )
+            if camera.picture(service.config) != picture:
+                raise CalibrationError("the reference image, the rotation or the lens changed meanwhile")
             worse = fits_worse(report)
             if worse:
                 raise CalibrationError(worse)
@@ -93,7 +113,7 @@ async def calibrate_arrows(request: Optional[CalibrateRequest] = None):
             logger.error(f"Arrow calibration error: {e}")
             return JSONResponse({"success": False, "message": f"Error: {e}"}, status_code=500)
 
-        save_calibration(path, dials, report, pivot_overrides=overrides)
+        save_calibration(path, dials, report, pivot_overrides=overrides, picture=picture)
         reloaded = config.get("inference", {}).get("arrows_mode") == "calibrated"
         if reloaded:
             try:
@@ -181,10 +201,15 @@ def _load_calibration_doc(config: dict):
         return None
 
 
+def _fitting_dials(doc: dict | None, config: dict) -> dict:
+    """The stored dials, or none if they were calibrated for another picture."""
+    return {} if outdated_because(doc, config) else (doc or {}).get("dials") or {}
+
+
 def _compare_readings(service, config: dict, doc: dict | None) -> dict:
     """Per dial of the last reading: value and angle without and with the calibration."""
     rois = analog_rois_from_config(config) or {}
-    stored = (doc or {}).get("dials") or {}
+    stored = _fitting_dials(doc, config)
     result = {}
     for rid, roi in rois.items():
         crop = _current_crop(service, rid)
@@ -213,6 +238,7 @@ async def calibration_status():
         return JSONResponse({"success": False, "message": str(e)}, status_code=500)
     doc = _load_calibration_doc(config)
     summary = None
+    outdated = outdated_because(doc, config) if doc else ""
     if doc:
         rois = analog_rois_from_config(config) or {}
         dials = {}
@@ -223,7 +249,7 @@ async def calibration_status():
                 "ticks": d.get("n_ticks"),
                 "offset": d.get("offset"),
                 "crop_size": d.get("crop_size"),
-                "stale": rid in rois and not _same_roi(d.get("roi", {}), rois[rid]),
+                "stale": bool(outdated) or rid in rois and not _same_roi(d.get("roi", {}), rois[rid]),
                 "value": _current_class(service, rid),
             }
         summary = {
@@ -231,6 +257,7 @@ async def calibration_status():
             "report": doc.get("report"),
             "dials": dials,
             "pivot_overrides": doc.get("pivot_overrides") or {},
+            "outdated": outdated,
         }
     try:
         readings = await asyncio.to_thread(_compare_readings, service, config, doc)
@@ -280,8 +307,8 @@ async def calibration_preview(roi_id: str):
     if crop is None:
         return JSONResponse({"success": False, "message": "no reading for this dial yet"}, status_code=404)
     config = service.config
-    doc = _load_calibration_doc(config) or {}
-    dial = matching_dial((doc.get("dials") or {}).get(roi_id), crop, (analog_rois_from_config(config) or {}).get(roi_id))
+    stored = _fitting_dials(_load_calibration_doc(config), config)
+    dial = matching_dial(stored.get(roi_id), crop, (analog_rois_from_config(config) or {}).get(roi_id))
     inf = config.get("inference", {})
     color = inf.get("opencv_arrows", {}) or {}
     out = render_overlay(

@@ -9,6 +9,7 @@ import numpy as np
 import openvino as ov
 
 from watermeter.calibrated_arrows import CalibratedArrowDetector
+from watermeter.camera_position import Picture
 from watermeter.dial_confidence import shift_confidence, shifted_copies
 from watermeter.model_outputs import model_classes
 from watermeter.opencv_arrows import OpenCVArrowDetector
@@ -436,11 +437,12 @@ class InferenceService:
             else:
                 raise ValueError(f"Unknown model type: {model_type}")
 
-    def update_arrow_rois(self, rois: dict | None) -> None:
-        """Hand the current analog ROIs to a calibrated arrow backend (stale-calibration check); else no-op."""
+    def update_arrow_rois(self, rois: dict | None, picture: Picture | None = None) -> None:
+        """Hand the current analog ROIs and picture to a calibrated arrow backend (stale check); else no-op."""
         with self.lock.models():
             if isinstance(self._arrows_classifier, CalibratedArrowDetector):
                 self._arrows_classifier.set_rois(rois)
+                self._arrows_classifier.set_picture(picture)
 
     def get_classifier(self, model_type: str) -> Classifier:
         """Get classifier (for backward compatibility)."""

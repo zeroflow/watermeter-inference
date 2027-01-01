@@ -2,7 +2,7 @@
 
 A session collects raw whole images into its own directory until a target (hours or aligned frames)
 is reached, then runs the arrow calibration in a background thread. Raw frames (not crops) are kept,
-so a ROI edit does not invalidate the collection. State survives restarts via a JSON file.
+so a ROI edit does not invalidate the collection; a move of the camera does (camera_position.py). State survives restarts via a JSON file.
 """
 
 from __future__ import annotations
@@ -21,11 +21,13 @@ from watermeter.arrow_calibration import (
     CalibrationError,
     calibrate_from_archive,
     fits_worse,
+    load_picture,
     load_pivot_overrides,
     load_previous,
     save_calibration,
 )
 from watermeter.calibrated_arrows import analog_rois_from_config, calibration_path
+from watermeter.camera_position import EARLIER, FIRST, QUESTION_OPEN, Picture, get_camera_position
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +59,7 @@ def _initial_state() -> dict:
         "stored": 0,
         "stop_reason": None,
         "last_frame_at": None,
+        "view": FIRST,  # of the camera, that the images belong to
         "job": _idle_job(),
         "pending_overrides": {},
     }
@@ -139,8 +142,11 @@ class CalibrationSession:
             if self.frames_dir.exists():
                 for f in self.frames_dir.glob("*.jpg"):
                     f.unlink()
+            camera = get_camera_position()
+            camera.answer(True)  # whoever starts again gives up the earlier images
             self._state.update(
                 collecting=True,
+                view=camera.view,
                 started_at=self._now_iso(),
                 target={"type": target_type, "value": value},
                 frames=0,
@@ -160,6 +166,37 @@ class CalibrationSession:
             self._state["stop_reason"] = "stopped by user"
             self._save()
         logger.info("Calibration collection stopped")
+
+    @property
+    def view(self) -> str:
+        with self._lock:
+            return str(self._state["view"])
+
+    @property
+    def frames_usable(self) -> bool:
+        """Whether the images show the present camera position. Not while it is unclear whether the camera was moved."""
+        return get_camera_position().same_position(self.view)
+
+    def frames_to_check(self) -> list[Path]:
+        """The images to be compared at the update. None while collecting, which goes on."""
+        with self._lock:
+            return [] if self._state["collecting"] else self._frames()
+
+    def mark_earlier(self) -> None:
+        """The images were found to show an earlier camera position."""
+        with self._lock:
+            self._state["view"] = EARLIER
+            self._save()
+
+    def camera_changed(self) -> None:
+        """A new reference image or an answer of the owner: end a collection whose camera position is gone."""
+        with self._lock:
+            if not self._state["collecting"] or self.frames_usable or get_camera_position().question:
+                return
+            self._state["collecting"] = False
+            self._state["stop_reason"] = "the camera was moved"
+            self._save()
+        logger.info("Calibration collection ended: the camera was moved")
 
     def _elapsed(self) -> timedelta:
         started = datetime.fromisoformat(self._state["started_at"])
@@ -184,6 +221,9 @@ class CalibrationSession:
         """Store one raw whole image while collecting; unaligned frames are kept but not counted."""
         with self._lock:
             if not self._state["collecting"]:
+                return
+            if not self.frames_usable:  # waits for the answer, or ends
+                self.camera_changed()
                 return
             self.frames_dir.mkdir(parents=True, exist_ok=True)
             stem = self._now().strftime("%Y%m%d-%H%M%S-%f")
@@ -222,8 +262,11 @@ class CalibrationSession:
 
     # --- calibration job --------------------------------------------------------------------------
 
+    def _frames(self) -> list[Path]:
+        return sorted(self.frames_dir.glob("*.jpg")) if self.frames_dir.exists() else []
+
     def frames_on_disk(self) -> int:
-        return len(list(self.frames_dir.glob("*.jpg"))) if self.frames_dir.exists() else 0
+        return len(self._frames())
 
     def _check_can_run(self) -> None:
         if self._state["job"]["state"] == "running":
@@ -231,6 +274,10 @@ class CalibrationSession:
         n = self.frames_on_disk()
         if n < MIN_FRAMES:
             raise SessionError(f"need at least {MIN_FRAMES} collected frames, have {n}")
+        if get_camera_position().question:
+            raise SessionBusy(QUESTION_OPEN)
+        if not self.frames_usable:
+            raise SessionError("The collected images belong to an earlier camera position. Collect new images")
 
     def run(self) -> None:
         """Start the calibration job (background thread unless start_thread=False)."""
@@ -247,34 +294,50 @@ class CalibrationSession:
         with self._lock:  # in memory only; persisted at the next state change
             self._state["job"]["progress"] = {"stage": stage, "done": done, "total": total}
 
-    def _merged_overrides(self, path: Path) -> dict:
-        merged = load_pivot_overrides(path)
+    def _merged_overrides(self, path: Path, picture: Picture) -> tuple[dict, list[str]]:
+        """Centres set by hand in this picture, and the dials whose centre was set in another one."""
+        camera = get_camera_position()
+        merged, dropped = load_pivot_overrides(path), set()
+        if merged and camera.mismatch(load_picture(path) or Picture(), picture):
+            merged, dropped = {}, set(merged)
         for rid, ov in self._state["pending_overrides"].items():
+            dropped.discard(rid)
+            merged.pop(rid, None)
             if ov is None:
-                merged.pop(rid, None)
+                continue
+            if camera.mismatch(Picture.from_dict(ov.get("picture")), picture):
+                dropped.add(rid)
             else:
-                merged[rid] = ov
-        return merged
+                merged[rid] = {k: v for k, v in ov.items() if k != "picture"}  # the calibration has its own
+        return merged, sorted(dropped)
 
     def _job(self) -> None:
         config = self._get_config()
+        camera = get_camera_position()
         try:
             path = calibration_path(config)
+            picture = camera.picture(config)
             with self._lock:
-                overrides = self._merged_overrides(path)
+                overrides, dropped = self._merged_overrides(path, picture)
                 decided = bool(self._state["pending_overrides"])  # the owner set or released a centre
+            made_for = load_picture(path)
+            fits = made_for is not None and not camera.mismatch(made_for, picture)
             dials, report = self._calibrate(
                 config,
                 self.frames_dir,
                 max_frames=MAX_CALIBRATION_FRAMES,
                 pivot_overrides=overrides,
                 progress=self._progress,
-                previous=load_previous(path),
+                previous=load_previous(path) if fits else None,
             )
+            if camera.picture(self._get_config()) != picture:
+                raise CalibrationError("the reference image, the rotation or the lens changed meanwhile")
             worse = None if decided else fits_worse(report)
             if worse:
                 raise CalibrationError(worse)
-            save_calibration(path, dials, report, pivot_overrides=overrides)
+            if dropped:
+                report["dropped_centres"] = dropped
+            save_calibration(path, dials, report, pivot_overrides=overrides, picture=picture)
         except Exception as e:  # CalibrationError, ValueError (path), I/O: the old calibration stays
             logger.warning(f"Arrow calibration failed: {e}")
             with self._lock:
@@ -305,7 +368,11 @@ class CalibrationSession:
         roi = self._check_roi_id(roi_id)
         with self._lock:
             self._check_can_run()
-            self._state["pending_overrides"][roi_id] = {"pivot": [float(x), float(y)], "roi": dict(roi)}
+            self._state["pending_overrides"][roi_id] = {
+                "pivot": [float(x), float(y)],
+                "roi": dict(roi),
+                "picture": get_camera_position().picture(self._get_config())._asdict(),
+            }
             self._save()
         self.run()
 
@@ -331,4 +398,5 @@ class CalibrationSession:
             st["elapsed_seconds"] = max(0, int(self._elapsed().total_seconds())) if running else None
         st["frames_on_disk"] = self.frames_on_disk()
         st["min_frames"] = MIN_FRAMES
+        st["frames_usable"] = self.frames_usable
         return st

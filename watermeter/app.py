@@ -98,6 +98,8 @@ async def lifespan(app: FastAPI):
     logger.info("Starting Water Meter Dashboard...")
     await _auth_startup()
     service = _start_service()
+    # Before the first reading: it must not use a calibration of an earlier camera position
+    await asyncio.to_thread(service.start_camera_position)
 
     # Initialize inference service (tolerates missing models)
     from .inference import get_inference_service

@@ -146,7 +146,7 @@ def test_small_steps_add_up(camera):
     assert views[0] == FIRST and views[1] != FIRST and camera.position.question
 
 
-def test_moved(camera):
+def test_after_a_move(camera):
     view = camera.take(turned(137))
     assert view != FIRST and camera.position.question is None and not camera.usable()
     assert camera.position.since == camera.now
@@ -321,6 +321,22 @@ def test_damaged_file(camera, content, image, known):
     camera.start()
     assert camera.usable() is known and camera.position.since is not None
     assert (camera.data / "camera_position.json.damaged").exists() and FIRST in camera.images()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+def test_file_that_cannot_be_read(camera):
+    (camera.data / "camera_position.json").chmod(0)
+    camera.restart()
+    assert not camera.usable()
+    camera.start()
+    assert camera.usable() and FIRST in camera.images()
+
+
+def test_read_only_disk_at_the_update(old_install, monkeypatch):
+    monkeypatch.setattr(camera_position, "write_json", lambda *a: _full())
+    with pytest.raises(OSError):
+        old_install.start()
+    assert old_install.position.view == FIRST and old_install.usable()
 
 
 def test_state_file_gone_but_images_known(camera):

@@ -200,7 +200,7 @@ def test_calibrate_from_archive_spreads_frames(ac, tmp_path, monkeypatch):
             return None, type("A", (), {"success": False})()
 
     monkeypatch.setattr(ac, "ImagePipeline", StubPipeline)
-    with pytest.raises(ac.CalibrationError, match="no aligned frames"):
+    with pytest.raises(ac.CalibrationError, match="none of the 4 images fits the reference image"):
         ac.calibrate_from_archive({"detection": {"analogs": {"rois": []}}}, tmp_path, max_frames=4)
     # evenly spread over the whole archive (more needle rotation -> better pivot fit), oldest + newest included
     assert seen == ["2026-10-01-0", "2026-10-01-3", "2026-10-02-1", "2026-10-02-4"]

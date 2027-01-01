@@ -22,6 +22,7 @@ import cv2
 import numpy as np
 
 from .calibrated_arrows import CalibratedArrowDetector, analog_rois_from_config, calibration_path
+from .camera_position import QUESTION_OPEN, CameraPosition, get_camera_position
 from .data_collector import MIN_FREE_BYTES, lacks_space
 from .image_filter import SeenImages, dial_class, picture
 from .image_pipeline import ImagePipeline
@@ -116,6 +117,20 @@ def archived_frames(config: dict) -> list[Path]:
     return frames
 
 
+def archive_time(frame: Path) -> datetime:
+    """When an archived image was taken. Its name carries the local time."""
+    return datetime.strptime(f"{frame.parent.name} {frame.stem}", "%Y-%m-%d %H%M%S_%f").astimezone()
+
+
+def frames_since_move(config: dict, camera: CameraPosition | None = None) -> tuple[list[Path], int]:
+    """Archived images that show the present camera position, and the number of earlier ones."""
+    frames, since = archived_frames(config), (camera or get_camera_position()).since
+    if since is None:
+        return frames, 0
+    usable = [frame for frame in frames if archive_time(frame) >= since]
+    return usable, len(frames) - len(usable)
+
+
 def spread(frames: list[Path], limit: int = MAX_FRAMES) -> list[Path]:
     """At most ``limit`` frames, evenly over the whole time."""
     if len(frames) <= limit:
@@ -159,6 +174,13 @@ def judge(values: dict[str, float | None], dials: list[str]) -> tuple[dict[str, 
     return good, compared
 
 
+_OUTDATED_TEXTS = {
+    "moved": "The camera was moved after the calibration. Calibrate the dials again first",
+    "shifted": "The picture has shifted since the calibration. Calibrate the dials again first",
+    "settings": "Rotation or lens were changed after the calibration. Calibrate the dials again first",
+}
+
+
 class DialReader:
     """Reads the dials of archived frames with one state of the config and the calibration."""
 
@@ -168,6 +190,10 @@ class DialReader:
             raise JobRefused(
                 "The images are fetched one by one. Archived images and a calibration need whole images", 409
             )
+        camera = get_camera_position()
+        self.picture = camera.picture(config)
+        if camera.question:
+            raise NotCalibrated(QUESTION_OPEN, 409)
         self.time = calibration_time(config)
         self._detector = CalibratedArrowDetector.from_config(config) if self.time else None
         self.dials = get_position_ids(config)[1]
@@ -176,7 +202,8 @@ class DialReader:
             [d for d in self.dials if d in known and d in self._detector.calibrated_ids] if self.time else []
         )
         if not self.calibrated:
-            raise NotCalibrated("The dials are not calibrated. Calibrate them first", 409)
+            outdated = self.time and self._detector.has_dials and self._detector.outdated_for(self.picture)
+            raise NotCalibrated(_OUTDATED_TEXTS.get(outdated, "The dials are not calibrated. Calibrate them first"), 409)
         self._needed = config["inference"]["confidence_threshold"]
         detection = {**config["detection"], "digits": {"count": 0, "rois": []}}
         self._pipeline = ImagePipeline({**config, "detection": detection})
@@ -268,7 +295,10 @@ class ArchiveLabels:
         try:
             config = copy.deepcopy(config)
             reader = DialReader(config)
-            frames = spread(archived_frames(config))
+            usable, earlier = frames_since_move(config)
+            frames = spread(usable)
+            if not frames and earlier:
+                raise JobRefused("All archived images are from before the camera was moved", 409)
             if not frames:
                 raise JobRefused("There are no archived images", 409)
             if lacks_space(training):
@@ -323,6 +353,8 @@ class ArchiveLabels:
                 return
             if calibration_time(config) != reader.time:
                 raise RuntimeError("The dials were calibrated again in the meantime. Start again")
+            if get_camera_position().picture(config) != reader.picture:
+                raise RuntimeError("The reference image shows another view now. Check the dials, then start again")
             started = time.monotonic()
             try:
                 read = reader.read(frame.read_bytes())

@@ -21,7 +21,16 @@ from fastapi.templating import Jinja2Templates
 import watermeter.app as app_module
 import watermeter.routes.auth as auth_routes
 import watermeter.routes.pages as pages_module
-from watermeter import auth, camera_position, config_changes, inference, job_guard, recognition, url_guard, watermeter_service
+from watermeter import (
+    auth,
+    camera_position,
+    config_changes,
+    inference,
+    job_guard,
+    recognition,
+    url_guard,
+    watermeter_service,
+)
 from watermeter.ratelimit import FailureLimiter
 
 

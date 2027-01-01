@@ -5,6 +5,7 @@ Combines image fetching, OpenVINO inference, consistency checks, and MQTT publis
 
 import asyncio
 import base64
+import contextlib
 import json
 import logging
 import shutil
@@ -14,8 +15,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from .calibrated_arrows import analog_rois_from_config, dial_doubts
+from .archive_labels import archive_time, archived_frames
+from .arrow_calibration import load_picture
+from .calibrated_arrows import analog_rois_from_config, calibration_path, dial_doubts
 from .calibration_session import CalibrationSession
+from .camera_position import CHANGING, Picture, get_camera_position
 from .config_utils import load_runtime_config
 from .confirmation import ConfirmationManager
 from .correction import CorrectionEngine
@@ -24,6 +28,7 @@ from .findings import note, set_warnings
 from .health import HealthResult, HealthSnapshot, evaluate, limits_from_config
 from .image_pipeline import AlignmentResult, BrokenImage, ImagePipeline
 from .inference import get_inference_service
+from .json_files import cause
 from .leak_detector import LeakDetector
 from .log_file import add_log_file
 from .meter_state import MeterState
@@ -58,6 +63,7 @@ class WatermeterService:
     # Merging of triggers; only used on the event loop
     _reading_active = False  # a reading runs or waits for the lock
     _reading_due = False  # triggered during the running reading: one more follows
+    _picture: Picture | None = None  # what the images of the running reading show; None for separate images
 
     def __init__(self, config_path: str = "config.yaml"):
         """Initialize the watermeter service."""
@@ -394,7 +400,7 @@ class WatermeterService:
     async def run_inference(self, images: Dict[str, Tuple[bytes, str]]) -> Dict[str, Dict]:
         """Predictions by position, see recognition.py. ``images`` are (image_bytes, image_class) by position."""
         return await recognize_reading(
-            get_inference_service(), self.config, images, analog_rois_from_config(self.config)
+            get_inference_service(), self.config, images, analog_rois_from_config(self.config), self._picture
         )
 
     def calculate_total(self, predictions: Dict[str, Dict]) -> Tuple[Optional[float], Dict]:
@@ -632,6 +638,30 @@ class WatermeterService:
             logger.warning(f"The dial detector cannot be watched: {e}")
             return None
 
+    def views_in_use(self) -> set[str]:
+        """Views of the camera that the calibration and the collected images belong to."""
+        views = set()
+        with contextlib.suppress(ValueError):
+            if made_for := load_picture(calibration_path(self.config)):
+                views.add(made_for.view)
+        if self.calibration_session.frames_on_disk():
+            views.add(self.calibration_session.view)
+        return views
+
+    def start_camera_position(self) -> None:
+        """Compare the reference image if it is not known yet. Blocks; never raises, readings go on without it."""
+        try:
+            session = self.calibration_session
+            get_camera_position().start(
+                self.views_in_use(),
+                collected=session.frames_to_check,
+                archived=lambda before: [f for f in archived_frames(self.config) if archive_time(f) < before],
+                on_outdated=session.mark_earlier,
+            )
+            session.camera_changed()
+        except Exception as e:
+            logger.error(f"The position of the camera could not be checked: {cause(e)}")
+
     def _dial_doubts(self) -> DialDoubts:
         detector = self._calibrated_detector()
         if detector is None:
@@ -807,6 +837,7 @@ class WatermeterService:
                 # 1. Fetch images (separate or whole image mode)
                 process_separate = self.config["images"].get("process_separate", False)
 
+                self._picture = None
                 if process_separate:
                     # Fetch individual images from AI-on-the-edge
                     images = await self.fetch_images()
@@ -827,9 +858,12 @@ class WatermeterService:
                     alignment_cfg = self.config.get("alignment", {})
                     if alignment_cfg.get("archive_raw_images", False):
                         await asyncio.get_running_loop().run_in_executor(None, self._archive_raw_image, whole_image)
+                    picture = get_camera_position().picture(self.config)
                     images, alignment = await asyncio.get_running_loop().run_in_executor(
                         None, self.process_whole_image, whole_image
                     )
+                    # A new reference image during the alignment: nobody knows which one was used
+                    self._picture = picture if picture == get_camera_position().picture(self.config) else CHANGING
                     self._state.images.arrived({"": whole_image})  # not before: a broken answer is a failed fetch
                     await self._feed_calibration_session(whole_image, alignment.success)
                     if alignment.success:

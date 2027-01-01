@@ -22,6 +22,7 @@ class DialDoubts(NamedTuple):
     no_needle: tuple[str, ...] = ()  # hardly any needle colour in the last reading
     progress: str = ""  # of the calibration: "collecting", "running", "failed" or nothing
     misfit: tuple[tuple[str, float], ...] = ()  # calibrated, but keeps contradicting the next dial (dial_fit.py)
+    outdated: str = ""  # why the calibration does not belong to the picture, see CameraPosition.mismatch
 
 
 def get_position_ids(config: Dict) -> Tuple[List[str], List[str]]:
