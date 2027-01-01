@@ -10,10 +10,10 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 2. One geometry and one save (D4 without tilt, D6)
 
-- [ ] 2.1 `picture_geometry.py`: `View`, `correct`, the way of a point there and back; pipeline, reference and previews use it. Verify that the pictures are identical to those of the present functions for six settings, and that a drawn dot lands within 0.1 px of the calculated point
-- [ ] 2.2 Carrying of boxes and the check with the dials. Verify: same view, turn by 90 and 180 degrees, boxes of another camera position, two boxes at one dial, no dials, nothing saved
-- [ ] 2.3 `POST /api/roi/view`, the four old routes through the same function, marker images, `regions_to_check` with its schema. Verify: one change of the config, numbers kept in the second case, entry removed by saving and deleting, fault while storing a marker, reference replaced meanwhile, login needed, route inventory
-- [ ] 2.4 Note on Home. Verify text and link, and that status, health and MQTT are unchanged
+- [x] 2.1 `picture_geometry.py`: `View`, `correct`, the way of a point there and back; pipeline, reference and previews use it. Verify that the pictures are identical to those of the present functions for six settings, and that a drawn dot lands within 0.1 px of the calculated point
+- [x] 2.2 Carrying of boxes and the check with the dials. Verify: same view, turn by 90 and 180 degrees, boxes of another camera position, two boxes at one dial, no dials, nothing saved
+- [x] 2.3 `POST /api/roi/view`, the four old routes through the same function, marker images, `regions_to_check` with its schema. Verify: one change of the config, numbers kept in the second case, entry removed by saving and deleting, fault while storing a marker, reference replaced meanwhile, login needed, route inventory
+- [x] 2.4 Note on Home. Verify text and link, and that status, health and MQTT are unchanged
 
 ## 3. Suggestion on the ROI page (D3, D7, D8, D9)
 

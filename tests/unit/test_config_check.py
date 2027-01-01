@@ -186,6 +186,11 @@ class TestWhereTheDigitsAre:
         assert not unusable and len(get_position_ids(config)[1]) == 4
 
 
+@pytest.mark.parametrize("value", [["digits"], ["houses"], "digits", 7, None])
+def test_regions_to_check_never_stop_the_readings(value):
+    assert check({"detection": {"regions_to_check": value}})[1] == []
+
+
 @pytest.fixture
 def path(test_client, tmp_path):
     path = tmp_path / "config.yaml"

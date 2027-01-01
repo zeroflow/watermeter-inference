@@ -921,6 +921,11 @@ CONFIG_SCHEMA = {
             "properties": {
                 "rotation": {"type": "number", "description": "Image rotation in degrees"},
                 "fisheye_correction": {"type": "number", "description": "Lens distortion correction coefficient k1 (-1.0 to +1.0)"},
+                "regions_to_check": {
+                    "type": "array",
+                    "description": "Regions that may not fit since the correction was changed. Set and removed by the app",
+                    "items": {"type": "string", "enum": ["markers", "digits", "analogs"]},
+                },
                 "digits": {
                     "type": "object",
                     "properties": {

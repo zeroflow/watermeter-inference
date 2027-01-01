@@ -96,6 +96,12 @@ col{{ ' dec' if column.decimal }}{{ ' lead' if column.leading }}{{ ' unit' if co
     <p>{% if view.value_text %}Next: {% else %}After you have entered the value of the meter: {% endif %}<a href="/label">label images</a>, then <a href="/training">train and activate your own model</a>.</p>
 </aside>
 {% endif %}
+{% if view.regions %}
+<aside class="start-models" aria-label="Boxes">
+    <p><b>{{ view.regions.title }}</b> {{ view.regions.text }}</p>
+    <p><a href="/roi-config">{{ view.regions.action }}</a></p>
+</aside>
+{% endif %}
 {% if view.dials %}
 <aside class="start-models" aria-label="Dials">
     <p><b>{{ view.dials.title }}</b> {{ view.dials.text }}</p>

@@ -54,6 +54,7 @@ SEPARATE_IMAGES = {
 
 # The code handles every value of these itself, or does not use them any more
 NOT_JUDGED = {
+    "detection.regions_to_check",
     "dashboard.auto_refresh_interval",
     "security.frame_ancestors",
     "inference.data_collection.quota_per_class",

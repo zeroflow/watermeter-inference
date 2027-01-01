@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from .health import MISREAD, HealthResult
-from .position_utils import DialDoubts, get_position_ids
+from .position_utils import DialDoubts, get_position_ids, regions_to_check
 from .published_value import excess, is_held
 
 FAULT, CHECK, READING, ACCEPTED = "fault", "check", "reading", "accepted"
@@ -95,6 +95,7 @@ class ReadingView:
     status: Status
     start_models: str = ""  # what a start model reads, in words; a note and not a finding
     dials: Item | None = None  # the dials are not calibrated or show no needle; a note as well
+    regions: Item | None = None  # the boxes may not fit since the correction of the image was changed
     suggested: str = ""  # what the field for the value starts with
     suggested_from: str = ""  # "reading": the last one, which was rejected; "value": the current value
 
@@ -919,6 +920,17 @@ def _dials(doubts: DialDoubts, labels: dict[str, str], dials: list[str], unit: s
     return Item(title, f"{text} It takes about a day of normal water use and runs by itself.", "Calibrate the dials")
 
 
+def _unchecked_regions(config: dict) -> Item | None:
+    """The boxes kept their numbers when the correction of the image was changed, and nobody has checked them since."""
+    names = {"markers": "markers", "digits": "digits", "analogs": "dials"}
+    unchecked = [names[name] for name in regions_to_check(config)]
+    if not unchecked or (config.get("images") or {}).get("process_separate", False):
+        return None
+    listed = " and ".join(filter(None, [", ".join(unchecked[:-1]), unchecked[-1]]))
+    text = f"Rotation or lens were changed. Check the {listed}: readings can be wrong or fail until they fit."
+    return Item("The boxes may not fit the image.", text, "Check the boxes")
+
+
 def _positions(config: dict) -> tuple[list[str], list[str]]:
     try:
         digits, dials = get_position_ids(config)
@@ -1056,6 +1068,7 @@ def build_view(
         status=status,
         start_models=_START_MODELS.get(start_models, ""),
         dials=_dials(dial_doubts, labels, dial_ids, unit),
+        regions=_unchecked_regions(config),
         suggested=suggested,
         suggested_from=suggested_from,
     )

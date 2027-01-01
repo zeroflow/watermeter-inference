@@ -7,12 +7,15 @@ that was previously spread across multiple methods in WatermeterService.
 
 import logging
 import math
+from collections.abc import Mapping
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from .findings import note, to_finding
 from .whole_number import find_whole_number, to_digits
 
 logger = logging.getLogger(__name__)
+
+REGIONS = ("markers", "digits", "analogs")  # kinds of saved regions, by their key under detection
 
 
 class DialDoubts(NamedTuple):
@@ -23,6 +26,33 @@ class DialDoubts(NamedTuple):
     progress: str = ""  # of the calibration: "collecting", "running", "failed" or nothing
     misfit: tuple[tuple[str, float], ...] = ()  # calibrated, but keeps contradicting the next dial (dial_fit.py)
     outdated: str = ""  # why the calibration does not belong to the picture, see CameraPosition.mismatch
+
+
+def saved_regions(detection: Mapping, name: str) -> list:
+    """The saved regions of a kind (one of REGIONS), or an empty list."""
+    section = detection.get(name)
+    found = section if name == "markers" else section.get("rois") if isinstance(section, Mapping) else None
+    return found if isinstance(found, list) else []
+
+
+def regions_to_check(config: Mapping) -> list[str]:
+    """The saved regions that the owner has to check after a changed correction."""
+    detection = config.get("detection") or {}
+    named = detection.get("regions_to_check")
+    return [name for name in REGIONS if isinstance(named, list) and name in named and saved_regions(detection, name)]
+
+
+def region_checked(config: dict, name: str) -> None:
+    """Note in a config that is about to be saved that a kind of regions was saved anew or deleted."""
+    detection = config.get("detection") or {}
+    named = detection.get("regions_to_check")
+    if named is None:
+        return
+    rest = [other for other in named if other in REGIONS and other != name] if isinstance(named, list) else []
+    if rest:
+        detection["regions_to_check"] = rest
+    else:
+        del detection["regions_to_check"]
 
 
 def get_position_ids(config: Dict) -> Tuple[List[str], List[str]]:

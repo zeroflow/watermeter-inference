@@ -325,6 +325,14 @@ def test_routes_print_the_view(test_client, mock_service, templates, monkeypatch
     assert 'data-state="accepted"' in test_client.get("/api/status/html").text
 
 
+def test_note_about_the_boxes_leads_to_the_roi_page(show):
+    region = {"x": 0.1, "y": 0.1, "width": 0.1, "height": 0.1}
+    detection = {"digits": {"count": 3, "rois": [region]}, "regions_to_check": ["digits"]}
+    html = show(make_state(), config={**CONFIG, "detection": detection})
+    (note,) = [n for n in html.all("start-models") if "The boxes may not fit the image." in n.text]
+    assert note.all(tag="a")[0].attrs["href"] == "/roi-config"
+
+
 @pytest.fixture
 def config_file(test_client, tmp_path):
     return tmp_path / "config.yaml"

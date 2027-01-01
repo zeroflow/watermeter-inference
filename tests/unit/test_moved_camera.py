@@ -253,6 +253,21 @@ def test_turned_back_the_images_count_again(meter, camera):
     assert session.status()["job"]["state"] == "done"
 
 
+def test_correction_saved_during_the_collection(meter, camera):
+    """The images are raw: collecting goes on, and the calibration uses all of them with the new values."""
+    session = collect(session_of(meter))
+    detection = {**meter.config["detection"], "rotation": 18.5, "fisheye_correction": -0.15}
+    meter.config = {**meter.config, "detection": detection}
+    session.camera_changed()
+    session.on_frame(b"jpg", True)
+    status = session.status()
+    assert status["collecting"] and status["frames_usable"] and files(session) == 26
+    session.stop()
+    session.run()
+    assert session.status()["job"]["state"] == "done" and files(session) == 26
+    assert load_picture(meter.root / "cal.json") == camera.picture(meter.config) == Picture(FIRST, 18.5, -0.15)
+
+
 # ----- Calibration job -----
 
 

@@ -814,3 +814,41 @@ def test_view_module_is_pure():
     assert imported == {"re", "collections.abc", "dataclasses", "health", "position_utils", "published_value"}
     # That module has a clock too, for a new meter cycle; the view takes only its two pure functions
     assert "import excess, is_held\n" in source
+
+
+# ----- Boxes that may not fit -----
+
+
+def with_regions(*names, **images):
+    region = {"x": 0.1, "y": 0.1, "width": 0.1, "height": 0.1}
+    detection = {
+        **CONFIG["detection"],
+        "markers": [region, region],
+        "digits": {**CONFIG["detection"]["digits"], "rois": [region]},
+        "analogs": {**CONFIG["detection"]["analogs"], "rois": [region]},
+        "regions_to_check": list(names),
+    }
+    return {**CONFIG, "detection": detection, "images": images}
+
+
+@pytest.mark.parametrize(
+    ("names", "listed"),
+    [
+        (["digits"], "Check the digits:"),
+        (["markers", "analogs"], "Check the markers and dials:"),
+        (["markers", "digits", "analogs"], "Check the markers, digits and dials:"),
+    ],
+)
+def test_regions_to_check_are_a_note_and_nothing_else(names, listed):
+    for state in (make_state(), rejected()):
+        before = view(state)
+        after = view(state, config=with_regions(*names))
+        assert listed in after.regions.text
+        assert dataclasses.replace(after, regions=None) == before
+
+
+@pytest.mark.parametrize("names", [[], ["houses"], [["digits"]]])
+def test_no_note_without_regions_to_check(names):
+    assert view(make_state(), config=with_regions(*names)).regions is None
+    assert view(make_state(), config={**CONFIG, "detection": {"regions_to_check": ["digits"]}}).regions is None
+    assert view(make_state(), config=with_regions("digits", process_separate=True)).regions is None

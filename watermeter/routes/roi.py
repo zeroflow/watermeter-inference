@@ -11,18 +11,28 @@ from pathlib import Path
 import cv2
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import config_utils, watermeter_service
 from ..calibrated_arrows import CalibratedArrowDetector, lacks_needle
 from ..camera_position import get_camera_position
 from ..config_changes import CONFIG_PATH, update_running_config
 from ..health import format_age
-from ..image_pipeline import BrokenImage, apply_fisheye_correction, decode_image, rotate_image_full
+from ..image_pipeline import BrokenImage, decode_image
 from ..inference import get_inference_service
 from ..opencv_arrows import OpenCVArrowDetector
+from ..picture_geometry import View, correct
+from ..position_utils import region_checked, regions_to_check
 from ..recognition import recognize_image
 from ..url_guard import FETCH_ERRORS, UrlRefused, describe_fetch_error, fetch, syntax_error
+from ..view_change import (
+    MOVED,
+    TO_CHECK,
+    MarkersChanged,
+    NotApplied,
+    ReferenceReplaced,
+    change_view,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +57,13 @@ class FisheyeSubmission(BaseModel):
 class CorrectionPreviewSubmission(BaseModel):
     fisheye_correction: float = 0
     rotation: float = 0
+
+
+class ViewSubmission(BaseModel):
+    """The whole correction. 0 is no correction."""
+
+    rotation: float = Field(0, ge=-360, le=360)
+    fisheye_correction: float = Field(0, ge=-1, le=1)
 
 
 class RoiBounds(BaseModel):
@@ -138,7 +155,7 @@ def _reference_info() -> dict | None:
 
 
 def _load_corrected_reference():
-    """Load reference image with fisheye correction and rotation applied.
+    """Load reference image with lens correction, tilt and rotation applied.
 
     Returns (img, height, width).
     Raises FileNotFoundError if the reference image does not exist or cannot be read.
@@ -151,22 +168,8 @@ def _load_corrected_reference():
     if img is None:
         raise FileNotFoundError(f"Reference image could not be read: {reference_path}")
 
+    img = correct(img, View.from_config(watermeter_service.get_service().config))
     height, width = img.shape[:2]
-
-    service = watermeter_service.get_service()
-    detection = service.config.get("detection", {})
-
-    # 1. Fisheye correction (before rotation)
-    fisheye_k1 = detection.get("fisheye_correction", 0)
-    if fisheye_k1 != 0:
-        img = apply_fisheye_correction(img, fisheye_k1)
-
-    # 2. Rotation (expand canvas to avoid cropping corners)
-    rotation = detection.get("rotation", 0)
-    if rotation != 0:
-        img = rotate_image_full(img, rotation)
-        height, width = img.shape[:2]
-
     return img, height, width
 
 
@@ -358,9 +361,38 @@ async def get_roi_config():
             "markers": detection.get("markers"),
             "digits": detection.get("digits"),
             "analogs": detection.get("analogs"),
+            "regions_to_check": regions_to_check(service.config),
             "reference_image": _reference_info(),
         }
     )
+
+
+@router.post(
+    "/api/roi/view",
+    tags=["ROI Setup"],
+    summary="Save the correction of the image",
+    description="Save rotation and lens in one step. Saved regions move along with the image, or have to be checked",
+)
+async def save_view(submission: ViewSubmission):
+    try:
+        regions = await change_view(
+            {
+                "rotation": round(submission.rotation, 4),
+                "fisheye_correction": round(submission.fisheye_correction, 4) or None,
+            }
+        )
+    except (ReferenceReplaced, MarkersChanged, NotApplied) as e:
+        status = 409 if isinstance(e, ReferenceReplaced) else 500
+        return JSONResponse({"success": False, "message": str(e)}, status_code=status)
+    except Exception as e:
+        reason = config_utils.describe_error(e)
+        logger.error(f"Error saving the correction: {reason}")
+        return JSONResponse({"success": False, "message": f"Nothing was changed: {reason}"}, status_code=500)
+    message = {
+        MOVED: "Correction saved. The regions were moved along with the image. Check that they fit.",
+        TO_CHECK: "Correction saved. Check the regions.",
+    }.get(regions, "Correction saved.")
+    return JSONResponse({"success": True, "message": message, "regions": regions})
 
 
 @router.post(
@@ -372,12 +404,7 @@ async def get_roi_config():
 async def save_rotation(submission: RotationSubmission):
     """Save rotation value to config."""
     try:
-        def _update(config):
-            if "detection" not in config:
-                config["detection"] = {}
-            config["detection"]["rotation"] = round(submission.rotation, 4)
-
-        await update_running_config(_update)
+        await change_view({"rotation": round(submission.rotation, 4)})
 
         logger.info(f"Rotation saved: {submission.rotation}")
 
@@ -397,13 +424,7 @@ async def save_rotation(submission: RotationSubmission):
 async def delete_rotation():
     """Delete rotation value from config."""
     try:
-        def _update(config):
-            if "detection" in config and "rotation" in config["detection"]:
-                del config["detection"]["rotation"]
-                if not config["detection"]:
-                    del config["detection"]
-
-        await update_running_config(_update)
+        await change_view({"rotation": None})
 
         logger.info("Rotation deleted")
 
@@ -418,12 +439,7 @@ async def delete_rotation():
 async def save_fisheye(submission: FisheyeSubmission):
     """Save fisheye correction coefficient to config."""
     try:
-        def _update(config):
-            if "detection" not in config:
-                config["detection"] = {}
-            config["detection"]["fisheye_correction"] = round(submission.fisheye_correction, 4)
-
-        await update_running_config(_update)
+        await change_view({"fisheye_correction": round(submission.fisheye_correction, 4)})
 
         logger.info(f"Fisheye correction saved: {submission.fisheye_correction}")
         return JSONResponse({"success": True, "message": f"Fisheye correction saved: {submission.fisheye_correction}"})
@@ -437,13 +453,7 @@ async def save_fisheye(submission: FisheyeSubmission):
 async def delete_fisheye():
     """Remove fisheye correction from config."""
     try:
-        def _update(config):
-            if "detection" in config and "fisheye_correction" in config["detection"]:
-                del config["detection"]["fisheye_correction"]
-                if not config["detection"]:
-                    del config["detection"]
-
-        await update_running_config(_update)
+        await change_view({"fisheye_correction": None})
 
         logger.info("Fisheye correction deleted")
         return JSONResponse({"success": True, "message": "Fisheye correction deleted"})
@@ -468,17 +478,10 @@ async def fisheye_preview(submission: FisheyeSubmission):
         if img is None:
             return JSONResponse({"success": False, "message": "Cannot read reference image"}, status_code=500)
 
-        # Apply fisheye correction
-        if submission.fisheye_correction != 0:
-            img = apply_fisheye_correction(img, submission.fisheye_correction)
-
-        # Apply rotation if requested (skip during live rotation adjustment to avoid double-rotation)
-        if submission.include_rotation:
-            service = watermeter_service.get_service()
-            detection = service.config.get("detection", {})
-            rotation = detection.get("rotation", 0)
-            if rotation != 0:
-                img = rotate_image_full(img, rotation)
+        rotation = 0.0
+        if submission.include_rotation:  # skipped while the rotation itself is adjusted
+            rotation = View.from_config(watermeter_service.get_service().config).rotation
+        img = correct(img, View(lens=submission.fisheye_correction, rotation=rotation))
 
         _, buffer = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 85])
         encoded = base64.b64encode(buffer).decode('utf-8')
@@ -505,13 +508,7 @@ async def correction_preview(submission: CorrectionPreviewSubmission):
         if img is None:
             return JSONResponse({"success": False, "message": "Cannot read reference image"}, status_code=500)
 
-        # Apply fisheye correction
-        if submission.fisheye_correction != 0:
-            img = apply_fisheye_correction(img, submission.fisheye_correction)
-
-        # Apply rotation with expanded canvas
-        if submission.rotation != 0:
-            img = rotate_image_full(img, submission.rotation)
+        img = correct(img, View(lens=submission.fisheye_correction, rotation=submission.rotation))
 
         _, buffer = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 85])
         encoded = base64.b64encode(buffer).decode('utf-8')
@@ -571,6 +568,7 @@ async def save_markers(submission: MarkersSubmission):
             if "detection" not in config:
                 config["detection"] = {}
             config["detection"]["markers"] = markers_data
+            region_checked(config, "markers")
 
         await update_running_config(_update, _apply_markers)
 
@@ -599,6 +597,7 @@ async def delete_markers():
             marker_count = len(config.get("detection", {}).get("markers") or [])
             if "detection" in config and "markers" in config["detection"]:
                 del config["detection"]["markers"]
+                region_checked(config, "markers")
 
         await update_running_config(_update, _apply_markers)
 
@@ -678,6 +677,7 @@ async def save_digits(submission: DigitsSubmission):
             if "detection" not in config:
                 config["detection"] = {}
             config["detection"]["digits"] = {"count": submission.count, "rois": rois_data}
+            region_checked(config, "digits")
 
         await update_running_config(_update)
 
@@ -706,6 +706,7 @@ async def delete_digits():
             if "detection" in config and "digits" in config["detection"]:
                 count = config["detection"]["digits"].get("count", 0)
                 del config["detection"]["digits"]
+                region_checked(config, "digits")
 
         await update_running_config(_update)
 
@@ -827,6 +828,7 @@ async def save_analogs(submission: AnalogsSubmission):
             if "detection" not in config:
                 config["detection"] = {}
             config["detection"]["analogs"] = {"count": submission.count, "rois": rois_data}
+            region_checked(config, "analogs")
 
         await update_running_config(_update)
 
@@ -855,6 +857,7 @@ async def delete_analogs():
             if "detection" in config and "analogs" in config["detection"]:
                 count = config["detection"]["analogs"].get("count", 0)
                 del config["detection"]["analogs"]
+                region_checked(config, "analogs")
 
         await update_running_config(_update)
 
