@@ -2,7 +2,8 @@
 
 A session collects raw whole images into its own directory until a target (hours or aligned frames)
 is reached, then runs the arrow calibration in a background thread. Raw frames (not crops) are kept,
-so a ROI edit does not invalidate the collection; a move of the camera does (camera_position.py). State survives restarts via a JSON file.
+so a ROI edit does not invalidate the collection; a move of the camera does (camera_position.py).
+State survives restarts via a JSON file.
 """
 
 from __future__ import annotations

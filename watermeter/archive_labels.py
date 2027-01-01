@@ -13,6 +13,7 @@ import os
 import re
 import threading
 import time
+from bisect import bisect_left
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -127,8 +128,8 @@ def frames_since_move(config: dict, camera: CameraPosition | None = None) -> tup
     frames, since = archived_frames(config), (camera or get_camera_position()).since
     if since is None:
         return frames, 0
-    usable = [frame for frame in frames if archive_time(frame) >= since]
-    return usable, len(frames) - len(usable)
+    earlier = bisect_left(frames, since, key=archive_time)  # oldest first; an archive can hold 100000 and more
+    return frames[earlier:], earlier
 
 
 def spread(frames: list[Path], limit: int = MAX_FRAMES) -> list[Path]:

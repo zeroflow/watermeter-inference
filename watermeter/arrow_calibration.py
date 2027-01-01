@@ -687,7 +687,8 @@ def calibrate_from_archive(
 ):
     """Calibrate from archived whole images, cropped exactly like production does.
 
-    ``files`` are the images to use if not all in ``archive_dir`` are wanted. Frames are spread evenly over the whole archive (more needle rotation -> better pivot fit).
+    ``files`` are the images to use if not all in ``archive_dir`` are wanted. Frames are spread evenly over all of
+    them (more needle rotation -> better pivot fit).
     """
     if config.get("images", {}).get("process_separate", False):
         raise CalibrationError("calibration needs whole-image mode (images.process_separate: false)")
