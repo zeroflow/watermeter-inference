@@ -77,12 +77,20 @@ If regions are saved, the page SHALL say for each kind whether they fit the imag
 - **WHEN** the saved regions belong to an earlier camera position and a new reference image was loaded
 - **THEN** the found ones are chosen, and as many digits are suggested as were saved
 
+#### Scenario: Fewer dials than saved
+- **WHEN** four dials are saved and three were found
+- **THEN** the page names both numbers, the saved dials are the default, and no name is changed by itself
+
+#### Scenario: Reload after a camera move
+- **WHEN** the owner selects "Reload image" in the step "Find regions"
+- **THEN** the same happens as with "Reload image" above the image, including the question whether the camera was moved
+
 #### Scenario: Kind not found
 - **WHEN** digits are saved and none were found
 - **THEN** the saved digits are not deleted
 
 ### Requirement: Everything is saved together
-The correction and all chosen regions SHALL be saved in one change. A reading SHALL use either all old or all new values. If a part cannot be saved, or the reference image or the saved regions changed since the search, nothing SHALL be changed, and the page SHALL say why.
+The correction and all chosen regions SHALL be saved in one change. A reading SHALL use either all old or all new values. A kind that the page did not show in its list SHALL NOT be stored. If a part cannot be saved, or the reference image or the saved regions changed since the search, nothing SHALL be changed, and the page SHALL say why.
 
 #### Scenario: Saved
 - **WHEN** the owner selects "Save all"
@@ -94,7 +102,7 @@ The correction and all chosen regions SHALL be saved in one change. A reading SH
 
 #### Scenario: Collection is running
 - **WHEN** images are being collected for the calibration and new dial boxes are saved
-- **THEN** the collection goes on with all its images
+- **THEN** the collection goes on, and the calibration at its end uses the new boxes and all collected images
 
 ### Requirement: The search does not disturb the app
 While regions are searched, readings and pages SHALL keep working. A second search or suggestion, and one during a training, benchmark or calibration, SHALL be refused with the reason.

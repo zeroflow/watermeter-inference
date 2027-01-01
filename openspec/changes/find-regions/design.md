@@ -6,22 +6,25 @@ See `proposal.md` for the motivation. All pictures show one type of meter, in fo
 
 ### Measured
 
-Two groups of archived images, all corrected with the values that the app suggests, compared with the owner's own boxes:
+Archived images, all corrected with the values that the app suggests, compared with the owner's own boxes. These are the results of the finished code:
 
 - **Development:** 221 images. Limits and box sizes were read off these.
-- **Check:** 202 other images, drawn at random after everything was fixed, and 50 that show only the housing. They come from the same four views, so they show that the method is stable, not that it works for other meters.
+- **First check:** 220 other images, drawn at random, and 50 that show only the housing. The correction refused one of the 220. In another one a dial was missing at first: its first centre was too far off for the search for further dials. That was changed, and the group then was no longer independent.
+- **Second check:** 186 images that were used for nothing before, and 50 more of the housing. Nothing was changed after it.
 
-| | Development | Check |
-|---|---|---|
-| all five digit wheels at the right place | 221 of 221 | 202 of 202 |
-| all four dials at the right place | 221 of 221 | 202 of 202 |
-| suggested order A1 to A4 right | 221 of 221 | 202 of 202 |
-| two markers chosen | 221 of 221 | 202 of 202 |
-| only the housing visible: refused | 19 of 19 | 50 of 50 |
+All come from the same four views, so they show that the method is stable, not that it works for other meters.
 
-The test picture of this repo (640 x 480, strong lens distortion, a highlight, last wheel half turned): all five wheels and four dials.
+| | Development | First check | Second check |
+|---|---|---|---|
+| all five digit wheels at the right place | 221 of 221 | 219 of 219 | 186 of 186 |
+| all four dials at the right place | 221 of 221 | 219 of 219 | 186 of 186 |
+| suggested order A1 to A4 right | 221 of 221 | 219 of 219 | 186 of 186 |
+| two markers chosen | 221 of 221 | 219 of 219 | 186 of 186 |
+| only the housing visible: refused | 19 of 19 | 50 of 50 | 50 of 50 |
 
-12 images of the four views, altered: all found at 1024, 640 and 480 pixels, with a blur of 3 px and with strong JPEG compression. At 800 pixels 11 of 12 and at 1.8 times the brightness 10 of 12 were complete, the others refused by the correction. Light from one side: all wheels, dials complete in 10 of 12. At 0.6 times the brightness, and with strong noise, the correction refuses (12 and 11 of 12). Never a wrong place.
+The test picture of this repo (640 x 480, strong lens distortion, a highlight, last wheel half turned): all five wheels, four dials and two markers.
+
+12 images of the four views, altered (with the prototype, before the last changes to dials and markers): all found at 1024, 640 and 480 pixels, with a blur of 3 px and with strong JPEG compression. At 800 pixels 11 of 12 and at 1.8 times the brightness 10 of 12 were complete, the others refused by the correction. Light from one side: all wheels, dials complete in 10 of 12. At 0.6 times the brightness, and with strong noise, the correction refuses (12 and 11 of 12). Never a wrong place.
 
 ### The first method was worse than it looked
 
@@ -67,7 +70,7 @@ Ruled out: the digit model as the judge. With an own model it is perfect (the fi
 
 1. As for the correction: a needle with at least five marks around it.
 2. Then the other spots of the needle colour are tried with what is now known: the marks stand at R and at multiples of 36°. At least six of the ten places must have a mark. This found the dial that was missing in 33 of 40 images of one view. Its marks were all visible; a part of its needle was too dark to count as one. Right ones had 8 to 10 marks, others at most 2.
-3. Centre and radius are fitted to the marks at their ten angles. The four radii then agree within 3 %, also in the test picture (before: 35 to 47 px there).
+3. Centre and radius are fitted to the marks at their ten angles, for the dials of step 1 before step 2 uses their size. The four radii then agree within 3 %, also in the test picture (before: 35 to 47 px there).
 
 **Order:** clockwise, starting after the largest gap. If dials were saved before and the same number is found, their arrangement decides instead, after shift and scale are removed. Dials that stand in a line are counted from left to right. It is always a suggestion: one image does not tell the order (the spike: right in at most 15 %), and if a dial is missing, every name behind it is wrong. So the page explains A1 by the print: "A1 is the dial marked x0.1."
 
@@ -78,7 +81,18 @@ Ruled out: the digit model as the judge. With an own model it is perfect (the fi
 | digit | 1.15 x 1.10 of the window | 1.10 to 1.30 x 1.04 to 1.30 |
 | dial | 2.2 R, square | 2.16 to 2.36 R |
 
-**Digits**, read by the owner's model in the 202 check images, three digits each: right 604 of 606 with the owner's boxes, 606 of 606 with the found ones; lowest confidence 0.49 and 0.99. All five wheels were right in all 221 development images. The start model reads found boxes *less* often right than the owner's: 276 against 332 of 606. It is made for collecting images only and is not a reason for another size: with larger boxes (1.3 x 1.3) it was right in only 220.
+**Digits**, read by the owner's model in 202 check images, three digits each: right 604 of 606 with the owner's boxes, 606 of 606 with the found ones; lowest confidence 0.49 and 0.99. All five wheels were right in all 221 development images. The start model reads found boxes *less* often right than the owner's: 276 against 332 of 606. It is made for collecting images only and is not a reason for another size: with larger boxes (1.3 x 1.3) it was right in only 220.
+
+Sizes in between, on the 221 development images (663 digits). Another size would have been taken only if the own model stays as good and the start model gets clearly better. It gets worse, so 1.15 x 1.10 stays:
+
+| Box | Own model right | Lowest confidence | Start model right |
+|---|---|---|---|
+| owner's | 660 | 0.51 | 372 |
+| 1.15 x 1.10 | 663 | 1.00 | 295 |
+| 1.20 x 1.15 | 663 | 0.99 | 264 |
+| 1.25 x 1.20 | 663 | 1.00 | 276 |
+| 1.20 x 1.25 | 663 | 0.99 | 285 |
+| 1.25 x 1.10 | 663 | 1.00 | 282 |
 
 **Dials**: mean contradiction between neighbouring dials, in turns; smaller is better. Two reference images per view, 40 to 60 images each:
 
@@ -93,7 +107,7 @@ So calibrated reading, the setting of new installs, is as good. Before a calibra
 
 ### D5: Markers
 
-Two patches of 130 x 95 px with much texture, far apart, each clearly different from every other place in the image. Left out: dials, the row of digits with one wheel distance around it, highlights, needle colour, the black border, everything further than 2.2 R outside the area of dials and digits, and large solid dark areas with their surroundings. The last one is the leak indicator: a single image cannot show that it turns, but it is the only solid dark area of that size on the face.
+Two patches of 130 x 95 px with much texture, far apart, each clearly different from every other place in the image. Left out: dials, the row of digits with one wheel distance around it, highlights, needle colour, the black border, everything further than 2.2 R outside the area of dials and digits, and large solid dark areas with their surroundings. The last one is the leak indicator: a single image cannot show that it turns, but it is the only solid dark area of that size on the face. A patch must also hold real print: between its 10 % darkest and its 10 % brightest pixels at least 0.3 of the brightness of the face. Without this rule an empty place with a few specks was chosen in one view, because it differs from all others, too. Specks of colour from the compression do not count as needle colour; they had ruled out all print of the test picture.
 
 12 reference images with 10 others each: found again with a confidence of 0.95 to 1.00 and at most 1 px off. In all 221 development images the markers stayed at least 1.3 R from the centre of the indicator, whose radius is about 1 R. The spike had 0.87 as its lowest confidence.
 
@@ -103,7 +117,7 @@ They stay needed: as the only alignment with `template`, as the second one with 
 
 A step "Find regions" between "Camera" and "Lens and rotation". It is not part of the chain of steps that wait for each other. In the setup it opens after the camera; on an install that is set up it is closed and has the button *Start*. *Suggest* stays in the step for the correction, because tuning only the correction is a job of its own. The button is called *Find regions*, not "calibrate": that is what the Calibration page does with the needles.
 
-**1. Start.** "The app corrects the image and looks for digits, dials and markers. Nothing is saved before you confirm." The age of the reference image, and with saved regions: "Was the camera moved? Select Reload image first." Buttons *Find regions* and *Set up by hand*, which opens the first unfinished step of today.
+**1. Start.** "The app corrects the image and looks for digits, dials and markers. Nothing is saved before you confirm." The age of the reference image, and with saved regions: "Was the camera moved? Reload the image first." The button *Reload image* stands beside this sentence and does exactly what the one above the image does, including the question about the camera. Buttons *Find regions* and *Set up by hand*, which opens the first unfinished step of today.
 
 **2. Search.** Button off, "Looking". A late answer is dropped if the step was closed or the image reloaded.
 
@@ -120,6 +134,8 @@ Choosing in the image and in the list does the same, so everything works with th
 
 **Which digits are suggested.** At the first setup all of them, six at most, as the page allows today, counted from the right. Later as many as were saved, ending at the last wheel, unless the saved boxes fit: then the same wheels. Leading zeros do no harm, so "all" is the safe start.
 
+*Save all* stores a kind only if its boxes, or the choice to keep the saved ones, were shown in this list. A kind that the page did not show is sent as null.
+
 **4. After saving.** All four steps are done, and the next open one follows, which is MQTT in the setup. If dials were saved: the existing message that they have to be calibrated. If the number of digits changed: "The number of digits changed. Enter the value of your meter on Home."
 
 Ruled out: to fill the existing steps one after the other. That would be four saves, with readings in between that use half of them.
@@ -134,6 +150,8 @@ Each kind then has the choice *Keep mine* or *Use the found ones*:
 - It does not fit, or has to be checked: the found ones are chosen. "Your dials do not fit this image. They were set for another one."
 - Nothing found of this kind: the saved ones stay, and the existing rule applies, so they may have to be checked. "No digits found. Your boxes stay as they are."
 
+- Fewer dials found than saved: *Keep mine* is chosen, also if they do not fit, and no name changes by itself. "3 dials found, 4 are saved." With a dial missing, every name behind it would be wrong.
+
 The saved boxes are drawn thin and dashed beside the chosen ones. For dials the choice says: "With new boxes, the dials have to be calibrated again."
 
 ### D8: Partial results
@@ -142,7 +160,8 @@ The saved boxes are drawn thin and dashed beside the chosen ones. For dials the 
 |---|---|
 | dials and digits, no markers | Shows both. "No good markers found. Draw them in the step Markers." |
 | dials only | "No digits found. They have to stand in windows of their own. Draw them." *Draw a digit* is there |
-| fewer dials than the meter has | The app cannot know this. It states the number, asks to compare and has *Draw a dial* |
+| fewer dials than were saved | Both numbers, and *Keep mine* is chosen (D7) |
+| fewer dials than the meter has, nothing saved | The app cannot know this. It states the number, asks to compare and has *Draw a dial* |
 | digits only, because the correction was refused | The reason of the refusal, then: "The digits were looked for in the image as it is corrected now." The correction is not changed by saving |
 | nothing | Both reasons and *Set up by hand* |
 
