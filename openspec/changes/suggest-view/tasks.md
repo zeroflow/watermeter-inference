@@ -4,9 +4,9 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 1. Calculation (D1, D2)
 
-- [ ] 1.1 `view_suggestion.py`: needles, marks, fit, angle from the lines, limits with their reasons; `scipy` in `requirements.txt`. Verify with drawn meters of known lens, rotation and tilt: found within 0.2°, 0.02 and 1°; ten rotations; four sizes; upright format; black and smeared border; two and three dials
-- [ ] 1.2 What must fail. Verify each row of the table in D2 with drawn pictures: empty, dark, one dial, other needle colour (and solved with that colour set), 8, 12 and 20 marks, marks out of place, half a picture; no lines gives "unsure"
-- [ ] 1.3 The finished code against the archive, outside the repo. Verify the numbers of the first table in the design, and correct the table if they differ
+- [x] 1.1 `view_suggestion.py`: needles, marks, fit, angle from the lines, limits with their reasons; `scipy` in `requirements.txt`. Verify with drawn meters of known lens, rotation and tilt: found within 0.2°, 0.02 and 1°; ten rotations; four sizes; upright format; black and smeared border; two and three dials
+- [x] 1.2 What must fail. Verify each row of the table in D2 with drawn pictures: empty, dark, one dial, other needle colour (and solved with that colour set), 8, 12 and 20 marks, marks out of place; no lines gives "unsure"
+- [x] 1.3 The finished code against the archive, outside the repo. Verify the numbers of the first table in the design, and correct the table if they differ
 
 ## 2. One geometry and one save (D4 without tilt, D6)
 

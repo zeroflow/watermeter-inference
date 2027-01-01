@@ -25,6 +25,7 @@ ruamel.yaml>=0.18.0,<1.0.0
 # Training dependencies (torch/torchvision installed separately for CPU-only)
 timm>=1.0.0,<2.0.0
 scikit-learn>=1.3.0,<2.0.0
+scipy>=1.11.0,<2.0.0  # Comes with scikit-learn; named because the suggestion on the ROI page needs it too
 matplotlib>=3.7.0,<4.0.0
 numpy>=1.24.0,<2.6.0  # Upper limit of OpenVINO 2026.5; pip does not see the OpenVINO of the base image
 Pillow>=13.0.0,<14.0.0  # 13.0.0 fixes vulnerabilities in the decoders of image files

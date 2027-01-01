@@ -8,20 +8,20 @@ The app corrects the lens first, with one coefficient and a focal length of one 
 
 ### What the calculation finds
 
-A prototype with the method of D1 and the limits of D2:
+The finished code, with the method of D1 and the limits of D2:
 
 | Pictures | Number | Result |
 |---|---|---|
-| archive, meter visible | 307 | all solved; angle at most 0.07° from the usual one of its view where the camera stood still |
+| archive, meter visible | 297 | all solved, direction always sure; angle at most 0.1° from the usual one of its view where the camera stood still |
 | archive, only the housing visible | 40 | all refused |
-| turned by 10 angles, border black, grey or smeared | 180 | all solved with the right angle |
+| turned by 10 angles, border black, grey or smeared | 180 | all solved; the right angle in 155, in 25 the direction was unsure and the page says so (24 of them with a smeared border); never a wrong angle that seemed sure |
 | reduced to 1280, 1024, 800, 640 and 320 pixels | 30 | all solved |
 | strong JPEG compression, blur of 3 px, 1.8 times as bright | 24 | all solved |
 | only 2 or 3 of the 4 dials visible | 12 | all solved, two dials less exactly |
 | only 1 dial visible | 6 | all refused |
 | half as bright or darker, no colour, strong noise, blue or black needles | 48 | all refused: no needles |
 | blur of 6 px or more | 12 | 9 refused; 3 gave lens and tilt, but had no lines for the angle |
-| upper half cut off, so that the centre of the picture is wrong | 6 | all refused |
+| upper half cut off, so that the centre of the picture is wrong | 6 | all refused (a drawn one was solved with a wrong lens value) |
 | drawn dials with 8, 9, 11, 12, 16, 20 or 24 marks, or with marks out of place | 11 | all refused |
 | red spots with random marks | 30 | all refused |
 | photos without a meter | 3 | all refused |
@@ -65,9 +65,9 @@ The images of October have unclear digits (lowest confidence 0.52 before and aft
 2. Needles: spots of the needle colour with the shape of a needle. The colour comes from `inference.opencv_arrows`, as for reading.
 3. Marks: small dark strokes around a needle that point to a common centre and have the same distance to it. At least 5 make a dial.
 4. One least-squares fit over all dials: lens, two tilt angles, rotation, and centre and radius of each dial. Every mark has to lie at a multiple of 36°, and every zero points up. It starts at three angles, because the marks fix the rotation only modulo 36°.
-5. Lines: straight edges near the dials, up to five radii away, corrected by the result of step 4. Of the five angles that the marks allow within 180°, the one is taken where most lines are level or upright. Long lines are cut to 1.2 radii and count by their length.
+5. Lines: straight edges near the dials, from 1.25 to 5 radii away from a centre, corrected by the result of step 4. Marks and needles themselves are left out: in a drawn meter without any print they seemed to give a direction, and it was wrong. Of the five angles that the marks allow within 180°, the one is taken where most lines are level or upright. Long lines are cut to 1.2 radii and count by their length.
 
-Step 5 differs from the spike, which searched the angle with the lines first. Long edges outside the meter misled that: with a smeared border around a turned picture, 24 of 60 were off by 72° although the marks fitted perfectly. With the short lines near the dials it was none of 246 altered pictures.
+Step 5 differs from the spike, which searched the angle with the lines first. Long edges outside the meter misled that: with a smeared border around a turned picture, 24 of 60 were off by 72° although the marks fitted perfectly. With the short lines near the dials it was none of 255 altered pictures; where edges outside the meter have too much weight, the result is "unsure".
 
 The fit uses `scipy.optimize.least_squares`. An own solver would save no dependency, because scipy is in the image, and would have to be tested. `requirements.txt` names it, so that it does not vanish with a later scikit-learn.
 
@@ -87,7 +87,7 @@ Dials and boxes of the config are not used. So it works before anything was draw
 
 A picture is refused if any row applies. No single one is enough: in a photo of a building all marks "fitted", with a lens value of 6175. The error is always judged with tilt in the fit, because a tilted view is no bad picture.
 
-The angle is **unsure** if fewer than three lines were found, or if the best angle has less than 1.5 times the support of the next one. In the archive it had at least 3.1 times. Then the values are suggested, the angle next to the present one is taken, and the page says: "The direction is unsure. Turn the image until the digits are upright." with a second button *Turn by 36°*.
+The angle is **unsure** if fewer than three lines were found, or if the best angle has less than 1.5 times the support of the next one. In the archive every direction was sure. Then the values are suggested, the angle next to the present one is taken, and the page says: "The direction is unsure. Turn the image until the digits are upright." with a second button *Turn by 36°*.
 
 A mirrored picture is not noticed: lens, tilt and rotation are right for it, and the preview shows mirrored digits. A scale with 20 marks is refused, although the fit would be right.
 
@@ -162,7 +162,7 @@ The button *Suggest* is the first thing in the step "Lens and rotation". In the 
 
 ### D8: Limits of a run
 
-- One calculation takes 0.5 s in the median and 2 s at most in one thread, on the server of the measurement. On small computers it is slower; unmeasured.
+- One calculation takes 0.4 s in the median and 1.1 s at most in one thread, on the server of the measurement. On small computers it is slower; unmeasured.
 - It runs in a worker thread. The previews move there too: they block the event loop today.
 - `JobGuard.run` allows one at a time. During a training, a benchmark or a calibration it is refused with 409 and the text of the other pages. A reading is not touched and not waited for. Saving is not refused: it needs only the search for dials, a part of the time.
 - Without a reference image: 404, "There is no reference image yet." The step is locked then anyway. If the camera cannot be reached, the stored image is used; its age is below the picture.
