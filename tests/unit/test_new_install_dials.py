@@ -193,7 +193,7 @@ def test_progress_of_the_calibration(tmp_path, job, expected):
         (DialDoubts(DIALS, (), "collecting", outdated="moved"), "The camera was moved.", "being collected"),
         (DialDoubts(DIALS, (), "running", outdated="moved"), "The camera was moved.", "is running"),
         (DialDoubts(DIALS, (), "failed", outdated="moved"), "The camera was moved.", "Calibrate the dials again"),
-        (DialDoubts(DIALS, (), "collecting", outdated="question"), "Was the camera moved?", "Answer"),
+        (DialDoubts(DIALS, (), "collecting", outdated="question"), "Was the camera moved?", "Until you answer"),
         (DialDoubts(DIALS, outdated="shifted"), "The reference image has shifted.", "wrong by 0.1 m³ or more"),
         (DialDoubts(DIALS, outdated="settings"), "Rotation or lens were changed.", "Calibrate the dials again"),
         (DialDoubts(DIALS, outdated="changing"), "The calibration is not used.", "being checked"),

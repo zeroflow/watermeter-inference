@@ -881,6 +881,10 @@ def _outdated(doubts: DialDoubts, unit: str) -> Item:
     }.get(doubts.outdated, ("The calibration is not used.", "The reference image is being checked.", "See the calibration"))
     text = f"{step} Until then the value can be wrong by 0.1 {unit} or more, and dials can seem to contradict each other."
     if doubts.outdated == "question":
+        text = (
+            f"{step} Until you answer and calibrate again, the dials are read without the calibration. The value can be "
+            f"wrong by 0.1 {unit} or more, and dials can seem to contradict each other."
+        )
         return Item(title, text, action)
     if doubts.progress == "collecting":
         return Item(title, f"{text} Images for the calibration are being collected.", "See the progress")

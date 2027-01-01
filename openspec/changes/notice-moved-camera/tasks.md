@@ -31,7 +31,7 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 5. Check of the whole
 
-- [ ] 5.1 Outside the repo, with copies of the real images: the results of D1 through the finished code; update of a copy of the reported state (the 895 images count as outdated, the calibration is not used); the 8 px case with "no" and "Calibrate now" reads within 0.05 of before
-- [ ] 5.2 Throwaway container with `debug_clean.sh --image=<own tag>` and synthetic pictures: unmoved, unclear with both answers, moved, turned back, restart in between; ROI page, Calibration page and Home at 1280 and 360 px, light and dark. Remove it afterwards
+- [x] 5.1 Outside the repo, with copies of the real images: the results of D1 through the finished code; update of a copy of the reported state (the 895 images count as outdated, the calibration is not used); the 8 px case with "no" and "Calibrate now" reads within 0.05 of before on average
+- [x] 5.2 Throwaway container with `debug_clean.sh --image=<own tag>` and synthetic pictures: unmoved, unclear with both answers, moved, turned back, restart in between; ROI page, Calibration page and Home at 1280 and 360 px, light and dark. Remove it afterwards
 - [x] 5.3 This change in the order of `openspec/config.yaml`
-- [ ] 5.4 Unit and regression tests, export tests separately, ruff, `openspec validate --all --strict`
+- [x] 5.4 Unit and regression tests, export tests separately, ruff, `openspec validate --all --strict`

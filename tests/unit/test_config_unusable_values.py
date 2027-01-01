@@ -127,7 +127,7 @@ class Models:
     def get_classifier(self, model_type):
         return self.detector
 
-    def update_arrow_rois(self, rois):
+    def update_arrow_rois(self, rois, picture=None):
         pass
 
     def predict_from_bytes(self, model_type, image_bytes, image_id=None):

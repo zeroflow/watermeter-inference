@@ -147,7 +147,7 @@ Archive names carry the local time of the container. `since` is stored with its 
 3. Three collected images (first, middle, last) are compared with the reference. If every comparison that gives a result says "moved", the collected images count as outdated. This is left out while a collection is running: it goes on, and its images belong to `first`.
 4. Up to nine archived images from before the reference, spread over the whole time, are compared with it. If any of them says "moved", `since` is the time of the reference. One is enough: the archive can also hold images of the housing, and the last ones before the reference can already show the present position, as they do in the install of the report. "Unclear" changes nothing here, and nothing is asked.
 
-Steps 3 and 4 give the install of the report the right message after the update. They take about 5 s once, in a thread and before the first reading. If they fail, step 2 holds.
+Steps 3 and 4 give the install of the report the right message after the update. They take 1 to 5 s once, in a thread and before the first reading. If they fail, step 2 holds.
 
 If `/data` cannot be written, everything counts as `first`, and the log says so.
 
@@ -178,7 +178,7 @@ The one-shot command reads the state file and writes nothing. Without a file the
 
 - **ROI page**, below the camera image: the question with two buttons, or one sentence with a link to the Calibration page. The page asks for it after every new image, every saved step and a reload.
 - **Calibration page**: the same question; outdated images and calibration as problems; "Start collecting" as the main button after a move, "Calibrate now" after "no". Outdated images are not "ready", and "Calibrate now" is off.
-- **Home**: the existing note with another title and text.
+- **Home**: the existing note with another title and text. While the question is open it says that the dials are read without the calibration until it is answered and they are calibrated again.
 - With dials that are read by a model or only by the needle colour, the ROI page still asks, because the archive can be labelled by the calibration. It says nothing else then.
 - **Training page**: how many archived images are left out because of the move.
 - `GET /api/camera-position` and `POST /api/camera-position/answer` with `moved` and the view the question was about. An answer to a question that has changed is refused with 409.
