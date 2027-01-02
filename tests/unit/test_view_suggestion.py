@@ -105,7 +105,7 @@ def test_no_suggestion(image, reason):
 def test_needle_colour_of_the_config():
     config = {"inference": {"opencv_arrows": {"hue_ranges": [[100, 130]], "saturation_min": 60}}}
     colour = NeedleColour.from_config(config)
-    assert colour == NeedleColour([[100, 130]], 60, 50) and NeedleColour.from_config({}) == RED
+    assert colour == NeedleColour([[100, 130]], 60) and NeedleColour.from_config({}) == RED
     assert suggest(photo(needle=BLUE, rotation=4), 0, colour).rotation == pytest.approx(4, abs=0.2)
     assert refusal(photo(), colour) == NO_NEEDLES
 
@@ -132,3 +132,55 @@ def test_centres_are_points_of_the_raw_image(size):
     assert len(found) == 4
     assert all(np.hypot(*(found - centre).T).min() < size[0] / 100 for centre in true)
     assert dial_centres(np.zeros((120, 160, 3), np.uint8), RED).shape == (0, 2)
+
+
+# ----- Dark pictures -----
+
+
+def dark(image, light=0.22):
+    """The needles get a brightness of 44, darker than the usual limit of 50."""
+    return (image * light).astype(np.uint8)
+
+
+def test_dark_picture():
+    image = dark(photo(rotation=8))
+    found = suggest(image, 0, RED)
+    assert found.rotation == pytest.approx(8, abs=0.2) and found.lens == pytest.approx(-0.15, abs=0.02)
+    assert found.dials == 4 and len(dial_centres(image, RED)) == 4
+    usual = NeedleColour(value_min=50)  # set by the owner, so there is no second try
+    assert refusal(image, usual) == NO_NEEDLES and len(dial_centres(image, usual)) == 0
+
+
+@pytest.mark.parametrize(
+    ("image", "reason"),
+    [
+        (lambda: dark(photo(needle=None)), NO_NEEDLES),
+        (lambda: dark(photo(needle=BLUE)), NO_NEEDLES),
+        (lambda: dark(photo(dials=1)), NO_NEEDLES),
+        (lambda: dark(photo(marks=4)), NO_SCALE),
+        (lambda: dark(photo(marks=12)), NOT_CLEAR),
+        (lambda: dark(np.full((1200, 1600, 3), 205, np.uint8)), NO_NEEDLES),
+    ],
+    ids=["no needles", "blue", "one dial", "four marks", "12", "housing"],
+)
+def test_no_suggestion_for_a_dark_picture(image, reason):
+    assert refusal(image()) == reason
+
+
+@pytest.mark.parametrize(
+    ("image", "colour", "limits"),
+    [
+        (photo, RED, [50]),
+        (lambda: dark(photo()), RED, [50, 25]),
+        (lambda: dark(photo()), NeedleColour(value_min=40), [40]),
+    ],
+    ids=["light", "dark", "set"],
+)
+def test_the_usual_limit_comes_first(monkeypatch, image, colour, limits):
+    """A light picture must give exactly what it gave before the limit could adapt."""
+    used = []
+    needles = view_suggestion._needles
+    monkeypatch.setattr(view_suggestion, "_needles", lambda i, c: used.append(c.value_min) or needles(i, c))
+    found = suggest(image(), 0, colour)
+    assert used == limits
+    assert found == suggest(image(), 0, colour._replace(value_min=limits[-1]))

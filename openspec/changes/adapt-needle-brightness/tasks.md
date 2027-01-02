@@ -18,8 +18,8 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 3. ROI page (D6)
 
-- [ ] 3.1 `view_suggestion.py`: 50, then the adapting limit; `dial_centres` with the adapting one. Verify with drawn meters: same suggestion as before in a light picture, suggestion at 0.6 times the brightness, every refusal with its present text, set limit tried once, saved regions carried in a dark picture
-- [ ] 3.2 `region_search.py`. Verify with drawn meters: dials at 0.6 times the brightness, dark housing and plain red spots give none
+- [x] 3.1 `view_suggestion.py`: 50, then the adapting limit; `dial_centres` with the adapting one. Verify with drawn meters: same suggestion as before in a light picture, suggestion at 0.6 times the brightness, every refusal with its present text, set limit tried once, saved regions carried in a dark picture
+- [x] 3.2 `region_search.py`. Verify with drawn meters: dials at 0.6 times the brightness, dark housing and plain red spots give none
 
 ## 4. Check of the whole
 

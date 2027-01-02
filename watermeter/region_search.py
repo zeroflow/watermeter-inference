@@ -291,6 +291,7 @@ def _windows_elsewhere(windows: np.ndarray, wheels: Wheels) -> int:
 
 def find_dials(image: np.ndarray, colour: NeedleColour) -> list[Dial]:
     """Dials in a corrected image of ``SIZE``. The marks of each stand at multiples of 36 degrees."""
+    colour = colour.for_picture(image)
     strokes = _strokes(image, colour)
     dials = _dials(image, _needles(image, colour), colour)
     usual = float(np.median([dial.radius for dial in dials])) if dials else 0.0

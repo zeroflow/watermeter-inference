@@ -102,6 +102,12 @@ def test_regions_of_this_picture_move_along(setup):
     setup.service.invalidate_marker_cache.assert_called_once()
 
 
+def test_regions_move_along_in_a_dark_picture(setup):
+    setup.reference((photo(**TRUE) * 0.22).astype(np.uint8))  # needles darker than the usual limit
+    assert setup.save().json()["regions"] == "moved"
+    assert_moved(setup, View(-0.15, 0, 0, 18))
+
+
 def test_markers_are_cut_from_the_new_picture(setup):
     setup.save()
     picture = correct(photo(**TRUE), View(-0.15, 0, 0, 18))
