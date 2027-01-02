@@ -30,6 +30,7 @@ from ..calibrated_arrows import (
     analog_rois_from_config,
     calibration_path,
     compare_readings,
+    cuts_off_needle,
     dial_doubts,
     matching_dial,
     outdated_because,
@@ -38,6 +39,7 @@ from ..calibration_session import ROI_ID_RE, SessionBusy, SessionError
 from ..camera_position import QUESTION_OPEN, get_camera_position
 from ..inference import get_inference_service
 from ..job_guard import JobRefused
+from ..opencv_arrows import colour_settings
 from ..recognition import RecognitionHangs
 from .camera_position import camera_summary
 
@@ -207,16 +209,23 @@ def _fitting_dials(doc: dict | None, config: dict) -> dict:
     return {} if outdated_because(doc, config) else (doc or {}).get("dials") or {}
 
 
-def _compare_readings(service, config: dict, doc: dict | None) -> dict:
-    """Per dial of the last reading: value and angle without and with the calibration."""
+def _compare_readings(service, config: dict, doc: dict | None) -> tuple[dict, list[str]]:
+    """Per dial of the last reading: value and angle without and with the calibration.
+
+    Also the dials whose calibration has a fixed brightness limit that removes a good part of their needle.
+    """
     rois = analog_rois_from_config(config) or {}
     stored = _fitting_dials(doc, config)
-    result = {}
+    inference = config.get("inference", {})
+    result, cut_off = {}, []
     for rid, roi in rois.items():
         crop = _current_crop(service, rid)
         if crop is not None:
-            result[rid] = compare_readings(crop, matching_dial(stored.get(rid), crop, roi), config.get("inference", {}))
-    return result
+            dial = matching_dial(stored.get(rid), crop, roi)
+            result[rid] = compare_readings(crop, dial, inference)
+            if dial is not None and cuts_off_needle(crop, dial, inference):
+                cut_off.append(rid)
+    return result, cut_off
 
 
 def _bad_roi_id(roi_id: str):
@@ -261,10 +270,10 @@ async def calibration_status():
             "outdated": outdated,
         }
     try:
-        readings = await asyncio.to_thread(_compare_readings, service, config, doc)
+        readings, cut_off = await asyncio.to_thread(_compare_readings, service, config, doc)
     except Exception as e:  # broken geometry in the file: the page still has to offer a new calibration
         logger.warning(f"Calibration cannot be compared: {e}")
-        readings = {}
+        readings, cut_off = {}, []
     return JSONResponse(
         {
             "success": True,
@@ -273,6 +282,7 @@ async def calibration_status():
             "session": service.calibration_session.status(),
             "calibration": summary,
             "readings": readings,
+            "needle_cut_off": cut_off,
             "camera": await asyncio.to_thread(camera_summary, service),
             "no_needle": list(dial_doubts(config, get_inference_service().get_classifier("arrows")).no_needle),
         }
@@ -312,13 +322,10 @@ async def calibration_preview(roi_id: str):
     stored = _fitting_dials(_load_calibration_doc(config), config)
     dial = matching_dial(stored.get(roi_id), crop, (analog_rois_from_config(config) or {}).get(roi_id))
     inf = config.get("inference", {})
-    color = inf.get("opencv_arrows", {}) or {}
     out = render_overlay(
         crop,
         dial,
-        hue_ranges=color.get("hue_ranges"),
-        saturation_min=color.get("saturation_min", 50),
-        value_min=color.get("value_min", 50),
+        **colour_settings(inf),
         tip_percentile=(inf.get("calibrated_arrows", {}) or {}).get("tip_percentile", 95.0),
     )
     return Response(content=encode_jpeg(out), media_type="image/jpeg", headers={"Cache-Control": "no-cache"})

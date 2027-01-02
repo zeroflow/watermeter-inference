@@ -103,5 +103,12 @@ const status = (camera, sessionValues, calibrationValues) => ({ success: true, a
     const fine = await calibrationPage(OK, { job: { state: 'done' } }, { report: { dropped_centres: ['analog_2'] } });
     assert.deepStrictEqual([fine.main, fine.title], [[], 'Calibrated']);
     assert.ok(fine.status.includes('The centre of A2 set by hand belonged to an earlier picture and was dropped.'));
+    assert.ok(!fine.status.includes('dark image'));
+    const darkPage = makePage(['camera-position.js', 'calibration.js'],
+        () => [200, { ...status(OK), needle_cut_off: ['analog_1', 'analog_4'] }]);
+    await settle();
+    const note = darkPage.element('cal-status-text').textContent;
+    assert.ok(note.includes('a part of the needle of A1, A4 is not recognised') && note.includes('Calibrate again'));
+    assert.strictEqual(darkPage.element('cal-status-title').textContent, 'Calibrated', 'a note, no problem');
     console.log('camera position: all checks passed');
 })().catch((error) => { console.error(error); process.exit(1); });

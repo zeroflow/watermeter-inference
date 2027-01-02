@@ -11,10 +11,10 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 2. Calibration (D3, D4)
 
-- [ ] 2.1 `value_min` per dial in `DialCalibration`; calibration, reading, overlay and comparison of angles use the limit from the table in D3. Verify every row of the table; a file without the key gives the same values as the present code for drawn light and dark dials; save and load; `CALIBRATION_VERSION` is still 1; labelling of the archive and the one-shot command follow
-- [ ] 2.2 Comparison with the present calibration, each with its own limit, also in `scripts/calibrate_arrows.py`. Verify: an earlier calibration gets the contradiction of its readings
-- [ ] 2.3 Hint on the Calibration page. Verify: 29 % and 10 % removed, `value_min` set, dial calibrated by this version, outdated calibration, no image yet; the sequence calibrated by an earlier version with 30, updated, setting removed: nothing with the setting, hint and limit 50 after it, no hint after a new calibration; text with Python and JavaScript tests; status, health and MQTT unchanged
-- [ ] 2.4 README: calibrate again in a dark picture, going back to an earlier version
+- [x] 2.1 `value_min` per dial in `DialCalibration`; calibration, reading, overlay and comparison of angles use the limit from the table in D3. Verify every row of the table; a file without the key gives the same values as the present code for drawn light and dark dials; save and load; `CALIBRATION_VERSION` is still 1; labelling of the archive and the one-shot command follow
+- [x] 2.2 Comparison with the present calibration, each with its own limit, also in `scripts/calibrate_arrows.py`. Verify: an earlier calibration gets the contradiction of its readings
+- [x] 2.3 Hint on the Calibration page. Verify: 29 % and 10 % removed, `value_min` set, dial calibrated by this version, outdated calibration, no image yet; the sequence calibrated by an earlier version with 30, updated, setting removed: nothing with the setting, hint and limit 50 after it, no hint after a new calibration; text with Python and JavaScript tests; status, health and MQTT unchanged
+- [x] 2.4 README: calibrate again in a dark picture, going back to an earlier version
 
 ## 3. ROI page (D6)
 
