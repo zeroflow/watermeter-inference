@@ -23,13 +23,13 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 4. Check of the whole
 
-- [ ] 4.1 The finished code against the archive, outside the repo, both halves as in the design, with images that were not used for it where there are enough. Correct the design if the numbers differ. Required:
+- [x] 4.1 The finished code against the archive, outside the repo, both halves as in the design, with images that were not used for it where there are enough. Correct the design if the numbers differ. Required:
   - current view: no dial worse than with fixed 30 by more than 0.002
   - October, December, 1 January: average of the three dials no worse than with fixed 50 by more than 0.002, no single dial by more than 0.01
   - calibrations made with the present code: every value identical before and after, both without `value_min` and with `value_min: 30` in the config
   - 90 images in a row at night: 95th percentile of the change no more than 0.005 above fixed 30
-- [ ] 4.2 The same for the ROI page. Required: suggestions in at least as many October, December and current images as with the present code, four dials in each of them, no suggestion and no dial in any of at least 40 pictures of the housing; no crop of the housing passes for a dial with a needle
-- [ ] 4.3 Duration of a reading before and after. Required: at most 10 ms more for four dials
-- [ ] 4.4 Throwaway container with `debug_clean.sh --image=<own tag>`: first setup, a calibration file of the present version, hint and new calibration, restart; Calibration page at 1280 and 360 px, light and dark. Remove it afterwards
-- [ ] 4.5 This change in the order of `openspec/config.yaml`
-- [ ] 4.6 Unit and regression tests, export tests separately, ruff, `openspec validate --all --strict`
+- [x] 4.2 The same for the ROI page. Required: suggestions in at least as many October, December and current images as with the present code, four dials in each of them, no suggestion and no dial in any of at least 40 pictures of the housing; no crop of the housing passes for a dial with a needle
+- [x] 4.3 Duration of a reading before and after. Required: at most 10 ms more for four dials
+- [x] 4.4 Throwaway container with `debug_clean.sh --image=<own tag>`: first setup, a calibration file of the present version, hint and new calibration, restart; Calibration page at 1280 and 360 px, light and dark. Remove it afterwards
+- [x] 4.5 This change in the order of `openspec/config.yaml`
+- [x] 4.6 Unit and regression tests, export tests separately, ruff, `openspec validate --all --strict`

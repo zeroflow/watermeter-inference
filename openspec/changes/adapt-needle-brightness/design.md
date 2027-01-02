@@ -37,6 +37,21 @@ On these images a fixed 30 is almost as good. The difference shows in darker one
 | 50 % | fixed 30 | 0.291 / 0.267 / 0.215 | 0.042 / 0.025 / 0.028 |
 | 50 % | 45 % of the needle | 0.048 / 0.097 / 0.060 | 0.020 / 0.015 / 0.025 |
 
+### The finished code
+
+The tables above come from the prototype. The finished code was checked with 160 other images of each view; for 1 January there are no others, so those are the same. Both halves, average:
+
+| Mean contradiction A1 / A2 / A3 | Current | December | October | 1 January |
+|---|---|---|---|---|
+| fixed 50 | 0.030 / 0.106 / 0.075 | 0.023 / 0.016 / 0.044 | 0.024 / 0.015 / 0.048 | 0.282 / 0.042 / 0.054 |
+| fixed 30 | 0.011 / 0.020 / 0.034 | 0.024 / 0.009 / 0.058 | 0.014 / 0.019 / 0.048 | 0.022 / 0.033 / 0.049 |
+| adapts | 0.012 / 0.019 / 0.034 | 0.024 / 0.011 / 0.052 | 0.014 / 0.015 / 0.046 | 0.022 / 0.033 / 0.050 |
+
+- Calibrations made with the code before, read by both: 4720 readings, without `value_min` and with 30, none different.
+- 90 other images in a row at night, 95th percentile of the change for A1 to A4: 0.014 / 0.015 / 0.020 / 0.032, the same as with fixed 30.
+- 800 crops of the housing: none passes for a dial with a needle.
+- Suggestion and search, 24 images each of October, December and the current view: a suggestion, four dials and five digits in all 72, as before. `dial_centres` found all four dials in 71, before in 64. 60 pictures of the housing, and 20 darkened to 60 %: nothing. Current view darkened to 60 %: 10 of 10, before none.
+
 ## Goals / Non-Goals
 
 **Goals:** a dark picture is read as well as a light one without a setting; nobody's readings get worse through the update; calibration and reading never use different rules unnoticed.
@@ -100,7 +115,7 @@ Otherwise the owner of a dark picture never learns that one click helps. For a d
 
 Largest loss of a dial: current view 29 %, 1 January 26 %, December 12 %, October 10 %. The same hint covers a calibration that an earlier version made with a lower `value_min` that was removed since. The file does not say so, and the dial is read with 50 although its offsets were made for the lower limit. The test is the same, because the harm is the same: 50 removes part of the needle. README and the comment in `config.yaml` say to calibrate again after `value_min` was changed or removed.
 
-The limit of 20 % lies between the two views that were read badly and the two that were not. Four views are few, so the text suggests and does not warn.
+The limit of 20 % lies between the two views that were read badly and the two that were not. Four views are few, so the text suggests and does not warn. With the finished code a dial is named in 100 % of the images of the current view and 95 % on 1 January, in none of October, and A4 in 7 % of December: there the note can come and go.
 
 ### D5 "No needle" counts the largest spot if the limit adapts
 
@@ -131,7 +146,7 @@ There is no stored offset to protect, and a dark needle can be lost completely. 
 
 ### D8 Cost
 
-One mask takes 1.3 ms instead of 0.6 ms (crop of 290 x 290 pixels). The detector calculates the limit once per dial and uses it for the value and for "no needle": about 3 ms more per reading with four dials. Correcting, aligning and cropping an image takes about 400 ms on the same machine.
+One mask takes 1.3 ms instead of 0.6 ms (crop of 290 x 290 pixels). The detector makes it once per dial and uses it for the value and for "no needle". Four calibrated dials take 7.5 ms instead of 6.6 ms, four without a calibration 18 ms instead of 12 ms. Correcting, aligning and cropping an image takes about 400 ms on the same machine.
 
 ## Risks / Trade-offs
 
