@@ -84,7 +84,8 @@ The new rule would help old calibrations in dark views and harm a good one: in O
 | Config | Dial in the file | Limit for this dial |
 |---|---|---|
 | set | any | the one of the config, as today |
-| not set | no key (earlier version) | 50, as today |
+| not set | no key (earlier version, made without the setting) | 50, as today |
+| removed after the calibration | no key (earlier version, made with 30, for example) | 50, as today. Wrong, but the file cannot tell: see D4 |
 | not set | `null` | D1 |
 | not set | a number (calibrated while it was set) | this number |
 
@@ -97,7 +98,9 @@ The new rule would help old calibrations in dark views and harm a good one: in O
 
 Otherwise the owner of a dark picture never learns that one click helps. For a dial without the key and with no `value_min` in the config, the Calibration page compares both masks of the last image. If 50 removes at least 20 % of the needle, it names the dial and suggests calibrating again. Nothing is added to Home, status or MQTT, and no reading becomes slower.
 
-Largest loss of a dial: current view 29 %, 1 January 26 %, December 12 %, October 10 %. The limit of 20 % lies between the two views that were read badly and the two that were not. Four views are few, so the text suggests and does not warn.
+Largest loss of a dial: current view 29 %, 1 January 26 %, December 12 %, October 10 %. The same hint covers a calibration that an earlier version made with a lower `value_min` that was removed since. The file does not say so, and the dial is read with 50 although its offsets were made for the lower limit. The test is the same, because the harm is the same: 50 removes part of the needle. README and the comment in `config.yaml` say to calibrate again after `value_min` was changed or removed.
+
+The limit of 20 % lies between the two views that were read badly and the two that were not. Four views are few, so the text suggests and does not warn.
 
 ### D5 "No needle" counts the largest spot if the limit adapts
 

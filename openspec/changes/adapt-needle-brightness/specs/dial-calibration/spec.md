@@ -41,6 +41,10 @@ If a dial is read with the limit of an earlier version and this removes at least
 - **WHEN** the limit removes 29 % of the needle of A4
 - **THEN** the page names A4 and says that a new calibration takes the dark picture into account
 
+#### Scenario: Setting removed after a calibration by an earlier version
+- **WHEN** an earlier version calibrated with `value_min: 30`, the owner removes the setting after the update, and 50 removes at least a fifth of a needle
+- **THEN** the dial is read with 50, and the page names it and suggests calibrating again
+
 #### Scenario: Light picture
 - **WHEN** the limit removes 10 % of a needle
 - **THEN** the page says nothing about it
