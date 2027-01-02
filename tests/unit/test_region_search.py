@@ -145,6 +145,28 @@ def test_a_red_spot_without_a_scale_is_no_dial():
     assert len(Meter(change=spot).found.dials) == 4
 
 
+def dark(image):
+    """The needles get a brightness of 44, darker than the usual limit."""
+    return (image * 0.22).astype(np.uint8)
+
+
+def test_dials_in_a_dark_picture():
+    meter = Meter(change=dark)
+    assert meter.off(meter.found.dials, CENTRES) < 2
+    usual = find_regions(meter.image, meter.geometry, NeedleColour(value_min=50))
+    assert usual.dials == [] and usual.digits == meter.found.digits
+
+
+def test_no_dials_in_a_dark_picture_without_needles():
+    def spots(image):
+        for x in (300, 560, 820):
+            cv2.circle(image, (x, 300), 45, (40, 40, 200), -1)
+        return dark(image)
+
+    housing = np.full((1200, 1600, 3), 205, np.uint8)
+    assert drawn(dark(housing)).dials == [] and drawn(spots(housing)).dials == []
+
+
 def test_without_dials_only_digits_and_markers_are_searched():
     meter = Meter()
     found = find_regions(meter.image, meter.geometry, RED, with_dials=False)

@@ -1152,8 +1152,8 @@ CONFIG_SCHEMA = {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 255,
-                            "description": "Minimum HSV value (brightness) for arrow pixels",
-                            "default": 50,
+                            "description": "Minimum HSV value (brightness) for arrow pixels. "
+                            "Without it, the limit follows the brightness of the needle: 50, or less in a dark picture",
                         },
                     },
                     "additionalProperties": False,

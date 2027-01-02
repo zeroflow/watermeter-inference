@@ -102,6 +102,13 @@
             'and was dropped. Set it again if the automatic one is wrong.' : '';
     }
 
+    /** Dials of an earlier calibration in a picture that is darker than its limit. */
+    function darkNeedles(st) {
+        const ids = st.needle_cut_off || [];
+        return ids.length ? `In a dark image, a part of the needle of ${ids.map(dialName).join(', ')} is not recognised, so the value ` +
+            'can be off. Calibrate again: the new calibration adapts to the dark image.' : '';
+    }
+
     function renderStatus(st) {
         const cal = st.calibration;
         const problems = [...problemsOf(st), ...doubtfulCentres(st)];
@@ -124,6 +131,7 @@
             texts.push('Collect images first. Until then the dials are read without correction.');
         }
         if (droppedCentres(st)) texts.push(droppedCentres(st));
+        if (darkNeedles(st)) texts.push(darkNeedles(st));
         setText($('cal-status-title'), jobBusy(st) ? 'Calibrating' : st.session.collecting ? 'Collecting images'
             : !cal ? 'Not calibrated' : cal.outdated ? 'The calibration is not used' : problems.length ? 'Calibrated with problems' : 'Calibrated');
         setText($('cal-status-text'), texts.join(' '));

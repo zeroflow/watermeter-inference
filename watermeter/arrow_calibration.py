@@ -38,7 +38,13 @@ import numpy as np
 
 from watermeter.camera_position import Picture
 from watermeter.image_pipeline import ImagePipeline
-from watermeter.opencv_arrows import OpenCVArrowDetector, detect_color_mask
+from watermeter.opencv_arrows import (
+    USUAL_VALUE_MIN,
+    OpenCVArrowDetector,
+    colour_settings,
+    detect_color_mask,
+    largest_spot,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +93,7 @@ class DialCalibration:
     offset: float = 0.0  # added to the value (dial units)
     n_ticks: int = 0
     n_frames: int = 0
+    value_min: int | None = None  # brightness limit it was made with, None: adapts to the image
     _interp: tuple | None = field(default=None, init=False, repr=False, compare=False)
 
     def rect_matrix(self) -> np.ndarray:
@@ -122,6 +129,7 @@ class DialCalibration:
 
     @classmethod
     def from_dict(cls, d: dict) -> "DialCalibration":
+        value_min = d.get("value_min", USUAL_VALUE_MIN)  # a file of an earlier version has no such key
         return cls(
             roi=dict(d["roi"]),
             crop_size=tuple(d["crop_size"]),
@@ -135,20 +143,26 @@ class DialCalibration:
             offset=float(d.get("offset", 0.0)),
             n_ticks=int(d.get("n_ticks", 0)),
             n_frames=int(d.get("n_frames", 0)),
+            value_min=None if value_min is None else int(value_min),
         )
 
 
 # --- measurement -------------------------------------------------------------------------------
 
 
-def needle_mask(img_bgr: np.ndarray, hue_ranges=None, saturation_min: int = 50, value_min: int = 50) -> np.ndarray:
+def needle_mask(
+    img_bgr: np.ndarray, hue_ranges=None, saturation_min: int = 50, value_min: float | None = None
+) -> np.ndarray:
     """Boolean needle mask: HSV colour threshold, 3x3 opening, largest connected component."""
-    mask = detect_color_mask(img_bgr, hue_ranges, saturation_min, value_min)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
-    if n < 2:
-        return np.zeros(mask.shape, dtype=bool)
-    return labels == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    return largest_spot(detect_color_mask(img_bgr, hue_ranges, saturation_min, value_min))
+
+
+def value_min_for(dial: DialCalibration, value_min: int | None) -> int | None:
+    """Brightness limit to read a dial with: the set one, otherwise the one its calibration was made with.
+
+    The offset of a calibration contains the error of a needle that is cut off, so another limit would not fit.
+    """
+    return dial.value_min if value_min is None else value_min
 
 
 def measure(mask: np.ndarray, dial: DialCalibration, tip_percentile: float = DEFAULT_TIP_PERCENTILE):
@@ -194,7 +208,7 @@ def render_overlay(
     dial: "DialCalibration | None",
     hue_ranges=None,
     saturation_min: int = 50,
-    value_min: int = 50,
+    value_min: int | None = None,
     tip_percentile: float = DEFAULT_TIP_PERCENTILE,
 ) -> np.ndarray:
     """Draw the calibration onto a crop: tick ellipse + ticks, pivot, tip pixels, value.
@@ -212,7 +226,7 @@ def render_overlay(
         t = np.deg2rad(ang)
         q = inv @ np.array([r0 * np.sin(t), -r0 * np.cos(t)]) + np.array([cx, cy])
         cv2.circle(out, (int(round(q[0])), int(round(q[1]))), 4, (255, 255, 255), -1, cv2.LINE_AA)
-    mask = needle_mask(crop_bgr, hue_ranges, saturation_min, value_min)
+    mask = needle_mask(crop_bgr, hue_ranges, saturation_min, value_min_for(dial, value_min))
     value, _conf = measure(mask, dial, tip_percentile)
     px, py = dial.pivot
     if value is not None:
@@ -234,7 +248,7 @@ def render_overlay(
 # --- calibration building blocks ----------------------------------------------------------------
 
 
-def background(crops: list, hue_ranges=None, saturation_min: int = 50, value_min: int = 50) -> np.ndarray:
+def background(crops: list, hue_ranges=None, saturation_min: int = 50, value_min: float | None = None) -> np.ndarray:
     """Grayscale dial background without the needle: per-pixel median over unmasked frames."""
     if not crops:
         raise CalibrationError("no crops for background")
@@ -467,7 +481,7 @@ def calibrate_dials(
     arrow_ids: list,
     hue_ranges=None,
     saturation_min: int = 50,
-    value_min: int = 50,
+    value_min: int | None = None,
     tip_percentile: float = DEFAULT_TIP_PERCENTILE,
     min_offset_frames: int = 30,
     pivot_overrides: dict | None = None,
@@ -549,7 +563,7 @@ def calibrate_dials(
         h, w = crops_by_id[rid][0].shape[:2]
         dials[rid] = DialCalibration(
             roi=dict(rois.get(rid, {})), crop_size=(int(w), int(h)), pivot=pivot, pivot_source=source,
-            n_frames=n_frames, **g,
+            n_frames=n_frames, value_min=value_min, **g,
         )  # fmt: skip
 
     # measure every frame with the fresh geometry, then fit the residual offsets
@@ -593,12 +607,24 @@ def calibrate_dials(
                 if off / (sum(d.ellipse_axes) / 4) * 10 / (2 * math.pi) > MAX_OVERRIDE_SHIFT:
                     report["dials"][rid]["override_off_px"] = round(off, 1)
     if previous:
-        report["previous"] = _compare(previous, dials, masks, corrected, cols, tip_percentile)
+        report["previous"] = _compare(previous, dials, crops_by_id, masks, color, corrected, cols, tip_percentile)
     return dials, report
 
 
-def _compare(previous: dict, dials: dict, masks: dict, new: np.ndarray, ids: list, tip_percentile: float) -> dict:
-    """Contradictions of the previous calibration and of the new one (``new``: its values) on the same frames."""
+def _compare(
+    previous: dict,
+    dials: dict,
+    crops_by_id: dict,
+    masks: dict,
+    color: dict,
+    new: np.ndarray,
+    ids: list,
+    tip_percentile: float,
+) -> dict:
+    """Contradictions of the previous calibration and of the new one (``new``: its values) on the same frames.
+
+    ``masks`` were made with the colour settings ``color``. A previous calibration with another limit gets its own.
+    """
     old = np.full(new.shape, np.nan)
     for j, rid in enumerate(ids):
         dial = previous.get(rid)
@@ -606,7 +632,11 @@ def _compare(previous: dict, dials: dict, masks: dict, new: np.ndarray, ids: lis
             continue
         if any(abs(a - b) > 2 for a, b in zip(dial.crop_size, dials[rid].crop_size)):
             continue
+        limit = value_min_for(dial, color["value_min"])
+        same = limit == color["value_min"]
         for i, mask in enumerate(masks[rid]):
+            if not same:
+                mask = needle_mask(crops_by_id[rid][i], **{**color, "value_min": limit})
             value, _ = measure(mask, dial, tip_percentile)
             old[i, j] = np.nan if value is None else value
     before, after = pair_contradictions(old, ids), pair_contradictions(new, ids)
@@ -728,7 +758,6 @@ def calibrate_from_archive(
         )
 
     inf = config.get("inference", {})
-    color_cfg = inf.get("opencv_arrows", {}) or {}
     cal_cfg = inf.get("calibrated_arrows", {}) or {}
     analogs = config.get("detection", {}).get("analogs", {})
     analog_rois = analogs.get("rois", [])[: analogs.get("count", len(analogs.get("rois", [])))]
@@ -738,9 +767,7 @@ def calibrate_from_archive(
         crops_by_id,
         rois,
         arrow_ids,
-        hue_ranges=color_cfg.get("hue_ranges"),
-        saturation_min=color_cfg.get("saturation_min", 50),
-        value_min=color_cfg.get("value_min", 50),
+        **colour_settings(inf),
         tip_percentile=cal_cfg.get("tip_percentile", DEFAULT_TIP_PERCENTILE),
         pivot_overrides=pivot_overrides,
         progress=progress,

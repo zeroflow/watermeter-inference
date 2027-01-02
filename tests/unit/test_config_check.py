@@ -129,13 +129,14 @@ class TestReplacing:
             ("plausibility.rate_history_size", 2.5, "missing"),
             ("correction.top_k", 0, "missing"),
             ("mqtt.port", 70000, "missing"),
+            ("inference.opencv_arrows.value_min", "dark", "missing"),
             ("logging.level", "loud", "INFO"),
             ("logging", "INFO", {"level": "INFO"}),
             ("inference.opencv_arrows", {"hue_ranges": [[0, 15, 20]]}, {}),
         ],
     )
     def test_unusable(self, setting, value, result):
-        name = setting + (".hue_ranges" if "opencv" in setting else "")
+        name = setting + (".hue_ranges" if setting.endswith("opencv_arrows") else "")
         assert used(setting, value) == (result, [name])
 
     def test_log_format_with_a_file(self):

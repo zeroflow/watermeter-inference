@@ -16,7 +16,7 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-from .opencv_arrows import detect_color_mask
+from .opencv_arrows import USUAL_VALUE_MIN, adapted_value_min, colour_settings, detect_color_mask
 from .picture_geometry import Geometry, ImpossibleView, View
 
 SIZE = 1600
@@ -54,12 +54,17 @@ class NeedleColour(NamedTuple):
 
     hue_ranges: list[list[int]] | None = None
     saturation_min: int = 50
-    value_min: int = 50
+    value_min: float | None = None  # not set: adapts to the picture
 
     @classmethod
     def from_config(cls, config: dict) -> "NeedleColour":
-        settings = (config.get("inference") or {}).get("opencv_arrows") or {}
-        return cls(settings.get("hue_ranges"), settings.get("saturation_min", 50), settings.get("value_min", 50))
+        return cls(**colour_settings(config.get("inference")))
+
+    def for_picture(self, image: np.ndarray) -> "NeedleColour":
+        """With the limit for this picture as a number, if none is set."""
+        if self.value_min is not None:
+            return self
+        return self._replace(value_min=adapted_value_min(image, self.hue_ranges, self.saturation_min))
 
 
 @dataclass(frozen=True)
@@ -110,6 +115,20 @@ def suggest(image: np.ndarray, rotation: float, colour: NeedleColour, with_tilt:
         NoSuggestion: there is no clear result.
     """
     scaled = _scaled(image)
+    if colour.value_min is not None:
+        return _suggest(scaled, image.shape, rotation, colour, with_tilt)
+    try:
+        return _suggest(scaled, image.shape, rotation, colour._replace(value_min=USUAL_VALUE_MIN), with_tilt)
+    except NoSuggestion:
+        # Not the other way round: a lower limit takes some scale marks for a part of the needle
+        adapted = colour.for_picture(scaled)
+        if adapted.value_min >= USUAL_VALUE_MIN:
+            raise
+    return _suggest(scaled, image.shape, rotation, adapted, with_tilt)
+
+
+def _suggest(scaled: np.ndarray, shape: tuple, rotation: float, colour: NeedleColour, with_tilt: bool) -> Suggestion:
+    """``suggest`` for the scaled image of a raw one of this ``shape``, with one limit."""
     height, width = scaled.shape[:2]
     needles = _needles(scaled, colour)
     if len(needles) < MIN_DIALS:
@@ -154,7 +173,7 @@ def suggest(image: np.ndarray, rotation: float, colour: NeedleColour, with_tilt:
     )
     try:
         view = View(suggestion.lens, suggestion.tilt_x, suggestion.tilt_y, suggestion.rotation)
-        Geometry(view, image.shape[1], image.shape[0])
+        Geometry(view, shape[1], shape[0])
     except ImpossibleView:
         raise NoSuggestion(NOT_CLEAR) from None
     return suggestion
@@ -163,6 +182,7 @@ def suggest(image: np.ndarray, rotation: float, colour: NeedleColour, with_tilt:
 def dial_centres(image: np.ndarray, colour: NeedleColour) -> np.ndarray:
     """Centres of the dials that are found in a raw image, in its own pixels (n x 2)."""
     scaled = _scaled(image)
+    colour = colour.for_picture(scaled)
     dials = _dials(scaled, _needles(scaled, colour), colour)
     factor = max(image.shape[:2]) / SIZE
     return np.array([dial.centre for dial in dials]).reshape(-1, 2) * factor
