@@ -12,7 +12,7 @@ from watermeter.calibrated_arrows import CalibratedArrowDetector
 from watermeter.camera_position import Picture
 from watermeter.dial_confidence import shift_confidence, shifted_copies
 from watermeter.model_outputs import model_classes
-from watermeter.opencv_arrows import OpenCVArrowDetector
+from watermeter.opencv_arrows import OpenCVArrowDetector, colour_settings
 from watermeter.recognition import HANG_S, WAIT_S, ModelLock
 
 logger = logging.getLogger(__name__)
@@ -246,12 +246,7 @@ def _create_arrows_backend(config: dict) -> OpenCVArrowDetector | CalibratedArro
     if mode != "opencv":
         return None
 
-    opencv_cfg = inference_cfg.get("opencv_arrows", {})
-    return OpenCVArrowDetector(
-        hue_ranges=opencv_cfg.get("hue_ranges"),
-        saturation_min=opencv_cfg.get("saturation_min", 50),
-        value_min=opencv_cfg.get("value_min", 50),
-    )
+    return OpenCVArrowDetector(**colour_settings(inference_cfg))
 
 
 def _load_model(model_type: str, path: str, inference_config: dict) -> Classifier | Regressor:

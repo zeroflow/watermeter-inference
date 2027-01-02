@@ -28,14 +28,65 @@ _TIP_PERCENTILE = 85
 # Default HSV thresholds for red arrow detection
 _DEFAULT_HUE_RANGES = [[0, 15], [165, 180]]
 _DEFAULT_SATURATION_MIN = 50
-_DEFAULT_VALUE_MIN = 50
+
+# Brightness limit without a setting: a share of the needle's own brightness. A fixed one loses the tip in a dark picture
+USUAL_VALUE_MIN = 50  # upper end, the fixed limit of earlier versions
+_LOWEST_VALUE_MIN = 25  # darker pixels have no reliable hue
+_SEED_VALUE_MIN = 20
+_NEEDLE_SHARE = 0.45
+_NEEDLE_PERCENTILE = 75  # not the part in the shade or under print
+
+
+def colour_settings(inference_cfg: dict | None) -> dict:
+    """Colour arguments of the functions here from the ``inference`` section. ``value_min`` is None if it is not set."""
+    settings = (inference_cfg or {}).get("opencv_arrows") or {}
+    return {
+        "hue_ranges": settings.get("hue_ranges"),
+        "saturation_min": settings.get("saturation_min", _DEFAULT_SATURATION_MIN),
+        "value_min": settings.get("value_min"),
+    }
+
+
+def largest_spot(mask: np.ndarray) -> np.ndarray:
+    """3x3 opening of a uint8 mask, then its largest connected component (boolean, empty if there is none)."""
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+    if n < 2:
+        return np.zeros(mask.shape, dtype=bool)
+    return labels == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+
+
+def _hsv_and_colour(image_bgr: np.ndarray, hue_ranges: list[list[int]] | None, saturation_min: int) -> tuple:
+    """Brightness of every pixel, and which ones have the hue and saturation of the needle."""
+    hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+    hue, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+
+    hue_mask = np.zeros(hue.shape, dtype=bool)
+    for lo, hi in _DEFAULT_HUE_RANGES if hue_ranges is None else hue_ranges:
+        hue_mask |= (hue >= lo) & (hue <= hi)
+    return val, hue_mask & (sat >= saturation_min)
+
+
+def _limit(val: np.ndarray, coloured: np.ndarray) -> float:
+    spot = largest_spot((coloured & (val >= _SEED_VALUE_MIN)).astype(np.uint8))
+    if not spot.any():
+        return USUAL_VALUE_MIN
+    share = _NEEDLE_SHARE * float(np.percentile(val[spot], _NEEDLE_PERCENTILE))
+    return min(max(share, _LOWEST_VALUE_MIN), USUAL_VALUE_MIN)
+
+
+def adapted_value_min(
+    image_bgr: np.ndarray, hue_ranges: list[list[int]] | None = None, saturation_min: int = _DEFAULT_SATURATION_MIN
+) -> float:
+    """The brightness limit that applies to this image if none is set."""
+    return _limit(*_hsv_and_colour(image_bgr, hue_ranges, saturation_min))
 
 
 def detect_color_mask(
     image_bgr: np.ndarray,
     hue_ranges: list[list[int]] | None = None,
     saturation_min: int = _DEFAULT_SATURATION_MIN,
-    value_min: int = _DEFAULT_VALUE_MIN,
+    value_min: float | None = None,
 ) -> np.ndarray:
     """Create binary mask of colored pixels using HSV thresholding.
 
@@ -44,22 +95,13 @@ def detect_color_mask(
         hue_ranges: List of [low, high] hue ranges (OpenCV 0-179 scale).
             Defaults to red: [[0, 15], [165, 180]].
         saturation_min: Minimum saturation (0-255).
-        value_min: Minimum value/brightness (0-255).
+        value_min: Minimum value/brightness (0-255). None: follows the brightness of the needle in this image.
 
     Returns:
         Binary mask (uint8, 0 or 255).
     """
-    if hue_ranges is None:
-        hue_ranges = _DEFAULT_HUE_RANGES
-
-    hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
-    hue, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
-
-    hue_mask = np.zeros(hue.shape, dtype=bool)
-    for lo, hi in hue_ranges:
-        hue_mask |= (hue >= lo) & (hue <= hi)
-
-    mask = hue_mask & (sat >= saturation_min) & (val >= value_min)
+    val, coloured = _hsv_and_colour(image_bgr, hue_ranges, saturation_min)
+    mask = coloured & (val >= (_limit(val, coloured) if value_min is None else value_min))
     return mask.astype(np.uint8) * 255
 
 
@@ -74,7 +116,7 @@ class OpenCVArrowDetector:
         self,
         hue_ranges: list[list[int]] | None = None,
         saturation_min: int = _DEFAULT_SATURATION_MIN,
-        value_min: int = _DEFAULT_VALUE_MIN,
+        value_min: int | None = None,
     ):
         self.hue_ranges = hue_ranges if hue_ranges is not None else _DEFAULT_HUE_RANGES
         self.saturation_min = saturation_min

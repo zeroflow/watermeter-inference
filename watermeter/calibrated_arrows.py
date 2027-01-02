@@ -24,7 +24,7 @@ from watermeter.arrow_calibration import (
     needle_mask,
 )
 from watermeter.camera_position import Picture, get_camera_position
-from watermeter.opencv_arrows import OpenCVArrowDetector, detect_color_mask
+from watermeter.opencv_arrows import OpenCVArrowDetector, colour_settings, detect_color_mask
 from watermeter.position_utils import DialDoubts
 
 logger = logging.getLogger(__name__)
@@ -88,9 +88,19 @@ def matching_dial(raw: dict | None, crop: np.ndarray, roi: dict | None) -> DialC
     return dial
 
 
-def lacks_needle(crop: np.ndarray, hue_ranges=None, saturation_min: int = 50, value_min: int = 50) -> bool:
-    """Whether hardly anything in the crop has the needle colour. A value read from it means nothing."""
-    return float(np.mean(detect_color_mask(crop, hue_ranges, saturation_min, value_min) > 0)) < MIN_NEEDLE_SHARE
+def lacks_needle(
+    crop: np.ndarray, hue_ranges=None, saturation_min: int = 50, value_min: int | None = None, needle=None
+) -> bool:
+    """Whether hardly anything in the crop has the needle colour. A value read from it means nothing.
+
+    Without a set ``value_min`` only the largest spot counts: a low limit also admits scattered print and dirt.
+    ``needle`` is the ``needle_mask`` of the crop, if it is known already.
+    """
+    if value_min is not None:
+        found = detect_color_mask(crop, hue_ranges, saturation_min, value_min) > 0
+    else:
+        found = needle_mask(crop, hue_ranges, saturation_min) if needle is None else needle
+    return float(np.mean(found)) < MIN_NEEDLE_SHARE
 
 
 def dial_doubts(config: dict, detector: object, progress: str = "") -> DialDoubts:
@@ -135,7 +145,7 @@ class CalibratedArrowDetector:
         rois: dict[str, dict] | None = None,
         hue_ranges: list[list[int]] | None = None,
         saturation_min: int = 50,
-        value_min: int = 50,
+        value_min: int | None = None,
         tip_percentile: float = DEFAULT_TIP_PERCENTILE,
         made_for: Picture | None = None,
     ):
@@ -184,7 +194,6 @@ class CalibratedArrowDetector:
     @classmethod
     def from_config(cls, config: dict) -> "CalibratedArrowDetector":
         inference_cfg = config.get("inference", {})
-        color_cfg = inference_cfg.get("opencv_arrows", {}) or {}
         cal_cfg = inference_cfg.get("calibrated_arrows", {}) or {}
         try:
             path = calibration_path(config)
@@ -199,9 +208,7 @@ class CalibratedArrowDetector:
         detector = cls(
             calibrations,
             rois=rois,
-            hue_ranges=color_cfg.get("hue_ranges"),
-            saturation_min=color_cfg.get("saturation_min", 50),
-            value_min=color_cfg.get("value_min", 50),
+            **colour_settings(inference_cfg),
             tip_percentile=cal_cfg.get("tip_percentile", DEFAULT_TIP_PERCENTILE),
             made_for=load_picture(path) if calibrations else None,
         )

@@ -4,10 +4,10 @@ Work only in the own worktree. The instances on 8001 and 8002, their data and th
 
 ## 1. The rule (D1, D2, D5, D7)
 
-- [ ] 1.1 Limit from the needle in `opencv_arrows.py`, `value_min: int | None`, one helper for the colour settings of the config, used by `inference.py` and the detectors. Verify with drawn dials at brightness factors 1, 0.75 and 0.5: tip over a printed number is part of the mask; light needle gives the same mask as 50; the limit stays between 25 and 50; noise changes it by no more than 3; blue needle with set hue; empty and black crops give 50
-- [ ] 1.2 Set limit. Verify: masks identical to those of the present code for 0, 30, 50 and 255, in both detectors
-- [ ] 1.3 `lacks_needle`: largest spot if the limit adapts, all pixels otherwise, and `routes/roi.py`. Verify: light and dark face without a needle, scattered red pixels of more than 2 % in total, a dark needle is not reported as missing
-- [ ] 1.4 Schema without default, comment in `config.yaml`, README (`value_min`, dark pictures, needles of other colours). Comment and README say to calibrate again after `value_min` was changed or removed. Verify: config without the setting, with 50 and with an unusable value; the shipped config is valid
+- [x] 1.1 Limit from the needle in `opencv_arrows.py`, `value_min: int | None`, one helper for the colour settings of the config, used by `inference.py` and the detectors. Verify with drawn dials at brightness factors 1, 0.75 and 0.5: tip over a printed number is part of the mask; light needle gives the same mask as 50; the limit stays between 25 and 50; noise changes it by no more than 3; blue needle with set hue; empty and black crops give 50
+- [x] 1.2 Set limit. Verify: masks identical to those of the present code for 0, 30, 50 and 255, in both detectors
+- [x] 1.3 `lacks_needle`: largest spot if the limit adapts, all pixels otherwise, and `routes/roi.py`. Verify: light and dark face without a needle, scattered red pixels of more than 2 % in total, a dark needle is not reported as missing
+- [x] 1.4 Schema without default, comment in `config.yaml`, README (`value_min`, dark pictures, needles of other colours). Comment and README say to calibrate again after `value_min` was changed or removed. Verify: config without the setting, with 50 and with an unusable value; the shipped config is valid
 
 ## 2. Calibration (D3, D4)
 

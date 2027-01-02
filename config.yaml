@@ -102,7 +102,8 @@ inference:
   # opencv_arrows:               # Colour settings for arrows_mode "opencv" and "calibrated"
   #   hue_ranges: [[0, 15], [165, 180]]  # HSV hue ranges (red default)
   #   saturation_min: 50
-  #   value_min: 50
+  #   value_min: 50              # Lowest brightness of the needle. Without this line it adapts to dark pictures.
+  #                              # After setting, changing or removing it, calibrate the dials again.
   # calibrated_arrows:           # Settings for arrows_mode "calibrated"
   #   calibration_file: "/data/arrow_calibration.json"
   #   tip_percentile: 95         # outermost 5 % of needle pixels = tip

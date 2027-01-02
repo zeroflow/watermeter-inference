@@ -311,4 +311,4 @@ class TestInferenceServiceOpenCVMode:
         backend = _create_arrows_backend(config)
         assert isinstance(backend, OpenCVArrowDetector)
         assert backend.saturation_min == 50
-        assert backend.value_min == 50
+        assert backend.value_min is None  # adapts to the picture

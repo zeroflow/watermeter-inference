@@ -38,7 +38,11 @@ import numpy as np
 
 from watermeter.camera_position import Picture
 from watermeter.image_pipeline import ImagePipeline
-from watermeter.opencv_arrows import OpenCVArrowDetector, detect_color_mask
+from watermeter.opencv_arrows import (
+    OpenCVArrowDetector,
+    detect_color_mask,
+    largest_spot,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -141,14 +145,9 @@ class DialCalibration:
 # --- measurement -------------------------------------------------------------------------------
 
 
-def needle_mask(img_bgr: np.ndarray, hue_ranges=None, saturation_min: int = 50, value_min: int = 50) -> np.ndarray:
+def needle_mask(img_bgr: np.ndarray, hue_ranges=None, saturation_min: int = 50, value_min: float | None = None) -> np.ndarray:
     """Boolean needle mask: HSV colour threshold, 3x3 opening, largest connected component."""
-    mask = detect_color_mask(img_bgr, hue_ranges, saturation_min, value_min)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
-    if n < 2:
-        return np.zeros(mask.shape, dtype=bool)
-    return labels == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    return largest_spot(detect_color_mask(img_bgr, hue_ranges, saturation_min, value_min))
 
 
 def measure(mask: np.ndarray, dial: DialCalibration, tip_percentile: float = DEFAULT_TIP_PERCENTILE):
@@ -194,7 +193,7 @@ def render_overlay(
     dial: "DialCalibration | None",
     hue_ranges=None,
     saturation_min: int = 50,
-    value_min: int = 50,
+    value_min: int | None = None,
     tip_percentile: float = DEFAULT_TIP_PERCENTILE,
 ) -> np.ndarray:
     """Draw the calibration onto a crop: tick ellipse + ticks, pivot, tip pixels, value.
@@ -234,7 +233,7 @@ def render_overlay(
 # --- calibration building blocks ----------------------------------------------------------------
 
 
-def background(crops: list, hue_ranges=None, saturation_min: int = 50, value_min: int = 50) -> np.ndarray:
+def background(crops: list, hue_ranges=None, saturation_min: int = 50, value_min: float | None = None) -> np.ndarray:
     """Grayscale dial background without the needle: per-pixel median over unmasked frames."""
     if not crops:
         raise CalibrationError("no crops for background")
@@ -467,7 +466,7 @@ def calibrate_dials(
     arrow_ids: list,
     hue_ranges=None,
     saturation_min: int = 50,
-    value_min: int = 50,
+    value_min: int | None = None,
     tip_percentile: float = DEFAULT_TIP_PERCENTILE,
     min_offset_frames: int = 30,
     pivot_overrides: dict | None = None,
