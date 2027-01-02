@@ -150,7 +150,9 @@ class DialCalibration:
 # --- measurement -------------------------------------------------------------------------------
 
 
-def needle_mask(img_bgr: np.ndarray, hue_ranges=None, saturation_min: int = 50, value_min: float | None = None) -> np.ndarray:
+def needle_mask(
+    img_bgr: np.ndarray, hue_ranges=None, saturation_min: int = 50, value_min: float | None = None
+) -> np.ndarray:
     """Boolean needle mask: HSV colour threshold, 3x3 opening, largest connected component."""
     return largest_spot(detect_color_mask(img_bgr, hue_ranges, saturation_min, value_min))
 
